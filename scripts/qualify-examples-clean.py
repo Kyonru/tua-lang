@@ -39,7 +39,10 @@ def main():
     tua = args.tua.resolve()
     if not tua.is_file():
         raise ValueError(f"Missing CLI: {tua}")
-    with tempfile.TemporaryDirectory(prefix="tua-clean-examples-") as directory:
+    # Windows short paths contain a tilde. Exercise equivalent URI encodings
+    # on every host when checking LSP links and definitions.
+    prefix = "tua-clean-examples~" if args.features_lsp else "tua-clean-examples-"
+    with tempfile.TemporaryDirectory(prefix=prefix) as directory:
         destination = Path(directory)
         if args.features_lsp:
             project = copy_project("features", destination)

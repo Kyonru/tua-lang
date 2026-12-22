@@ -3,12 +3,18 @@
 const childProcess = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { pathToFileURL } = require("url");
+const { fileURLToPath, pathToFileURL } = require("url");
 const { resolveCommand } = require("./lsp-profile-common");
 
 const command = resolveCommand(process.argv[2] || "target/release/tua");
 const root = path.resolve(process.argv[3] || "examples/features");
 const src = path.join(root, "src");
+
+// Node and the LSP can encode unreserved characters differently, such as
+// the tilde in a Windows short path. Compare the referred file paths.
+function sameFile(actual, expected) {
+  return typeof actual === "string" && fileURLToPath(actual) === fileURLToPath(expected);
+}
 const child = childProcess.spawn(command, ["lsp"], {
   cwd: root,
   env: {
@@ -278,7 +284,7 @@ request("initialize", {
         fail(`document links did not include require("legacy"): ${JSON.stringify(links)}`);
       }
 
-      if (legacyLink.target !== legacy.uri) {
+      if (!sameFile(legacyLink.target, legacy.uri)) {
         fail(`document link expected ${legacy.uri}, got ${legacyLink.target}`);
       }
     }),
@@ -292,7 +298,7 @@ request("initialize", {
         position: positionAt(modules.text, "legacy\")"),
       },
       (message) => {
-        if (message.result?.uri !== legacy.uri) {
+        if (!sameFile(message.result?.uri, legacy.uri)) {
           fail(`require definition expected ${legacy.uri}, got ${message.result?.uri}`);
         }
       },
@@ -307,7 +313,7 @@ request("initialize", {
         position: positionAfter(inference.text, "Legacy."),
       },
       (message) => {
-        if (message.result?.uri !== legacy.uri) {
+        if (!sameFile(message.result?.uri, legacy.uri)) {
           fail(`definition expected ${legacy.uri}, got ${message.result?.uri}`);
         }
 
@@ -327,7 +333,7 @@ request("initialize", {
         position: positionAt(modules.text, "makePlayer"),
       },
       (message) => {
-        if (message.result?.uri !== functions.uri) {
+        if (!sameFile(message.result?.uri, functions.uri)) {
           fail(`unopened module definition expected ${functions.uri}, got ${message.result?.uri}`);
         }
 
@@ -363,7 +369,7 @@ request("initialize", {
         position: positionAfter(cheatsheet.text, "outside_function."),
       },
       (message) => {
-        if (message.result?.uri !== cheatsheet.uri) {
+        if (!sameFile(message.result?.uri, cheatsheet.uri)) {
           fail(`cheatsheet field definition expected ${cheatsheet.uri}, got ${message.result?.uri}`);
         }
 
@@ -464,7 +470,7 @@ async function testClosedModuleAndFreshInlayHints() {
       position: positionAt(modules.text, "makePlayer"),
     },
     (message) => {
-      if (message.result?.uri !== functions.uri) {
+      if (!sameFile(message.result?.uri, functions.uri)) {
         fail(`closed module definition expected ${functions.uri}, got ${message.result?.uri}`);
       }
     },
