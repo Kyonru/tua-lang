@@ -30,9 +30,13 @@ async function pointerTools(view) {
   let modifiers = 0;
   async function alt(held) {
     modifiers = held ? 1 : 0;
-    await browser.send("Input.dispatchKeyEvent", {
-      type: held ? "keyDown" : "keyUp", key: "Alt", code: "AltLeft", windowsVirtualKeyCode: 18, modifiers,
-    });
+    // Deliver the stationary modifier change to the webview. The Linux
+    // workbench can consume a synthetic Alt key-up in its menu bar before
+    // it reaches the iframe. The drag and release still use native mouse
+    // input with the corresponding modifier mask.
+    await view.evaluate(`window.dispatchEvent(new KeyboardEvent(${JSON.stringify(held ? "keydown" : "keyup")}, {
+      key: "Alt", code: "AltLeft", altKey: ${held}, bubbles: true,
+    }))`);
     await frames();
   }
   async function feedback(title, detail) {

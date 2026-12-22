@@ -263,18 +263,41 @@ async function verifyDialogueGraphEdit(mainPath) {
       const sourceEditor = await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
       const speaker = document.positionAt(document.getText().indexOf("Cast.Guide"));
       sourceEditor.revealRange(new vscode.Range(speaker, speaker), vscode.TextEditorRevealType.InCenter);
-      // Monaco renders border decorations in an overlay separate from token spans.
+      // Monaco can split a speaker across multiple grammar tokens, and renders
+      // its border decoration in a separate overlay. Measure the text range
+      // itself so the check is independent of how the host splits its spans.
       await waitFor(() => colorPage.evaluate(`(() => {
-        const speaker = [...document.querySelectorAll(".view-line span")].find(element => element.textContent === "Cast.Guide");
-        if (!speaker) return false;
-        const token = speaker.getBoundingClientRect();
-        return [...speaker.closest(".monaco-editor").querySelectorAll("*")].some(element => {
-          const style = getComputedStyle(element);
-          if (style.borderBottomColor !== "rgb(52, 120, 188)" || parseFloat(style.borderBottomWidth) < 1) return false;
-          const box = element.getBoundingClientRect();
-          return box.width > 0 && box.left < token.right && box.right > token.left &&
-            box.top < token.bottom && box.bottom > token.top;
-        });
+        const name = "Cast.Guide";
+        for (const line of document.querySelectorAll(".view-line")) {
+          const start = line.textContent.indexOf(name);
+          if (start < 0 || line.getBoundingClientRect().width === 0) continue;
+          const range = document.createRange();
+          const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          let offset = 0;
+          let hasStart = false;
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const end = offset + node.length;
+            if (!hasStart && start < end) {
+              range.setStart(node, start - offset);
+              hasStart = true;
+            }
+            if (hasStart && start + name.length <= end) {
+              range.setEnd(node, start + name.length - offset);
+              break;
+            }
+            offset = end;
+          }
+          const token = range.getBoundingClientRect();
+          if ([...line.closest(".monaco-editor").querySelectorAll("*")].some(element => {
+            const style = getComputedStyle(element);
+            if (style.borderBottomColor !== "rgb(52, 120, 188)" || parseFloat(style.borderBottomWidth) < 1) return false;
+            const box = element.getBoundingClientRect();
+            return box.width > 0 && box.left < token.right && box.right > token.left &&
+              box.top < token.bottom && box.bottom > token.top;
+          })) return true;
+        }
+        return false;
       })()`), "authored character color in dialogue source highlighting", 15000);
     } finally {
       colorPage.dispose();

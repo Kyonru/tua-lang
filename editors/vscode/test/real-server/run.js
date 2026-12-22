@@ -63,6 +63,7 @@ async function main() {
     fs.mkdirSync(userSettings, { recursive: true });
     fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({
       "window.menuStyle": "custom",
+      "window.customMenuBarAltFocus": false,
       "workbench.startupEditor": "none",
       "chat.disableAIFeatures": true,
       ...(process.env.TUA_LOGGING_DOCS_LOVE ? { "tua.love.command": process.env.TUA_LOGGING_DOCS_LOVE } : {}),
