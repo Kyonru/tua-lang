@@ -147,10 +147,17 @@ jobs:
             --archive "dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.target }}.${suffix}" \
             --vsix "dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.vsce }}.vsix" \
             --version "${{ needs.validate.outputs.version }}" --target "${{ matrix.target }}"
+      - name: Install LOVE for native shader validation
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y love
       - name: Install and exercise packaged VSIX
         if: runner.os == 'Linux'
         env:
           TUA_TEST_VSIX: ${{ github.workspace }}/dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.vsce }}.vsix
+          TUA_LOVE: /usr/bin/love
+          ALSOFT_DRIVERS: "null"
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" node editors/vscode/test/real-server/run.js
           TUA_TEST_DOWNLOAD_VSCODE=1 xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
