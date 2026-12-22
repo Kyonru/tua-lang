@@ -237,7 +237,7 @@ async function pointerTools(view) {
   return { browser, run, wait, frames, screenshot, click, mouse, press, still, point, drag, paletteDrop, alt, feedback };
 }
 
-async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser }) {
+async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser, still }) {
   // The earlier debug-info command leaves a workbench notification over
   // the bottom-right canvas tools, outside the webview's hit-test area.
   await vscode.commands.executeCommand("notifications.clearAll");
@@ -251,6 +251,13 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
   await wait("!!document.querySelector('.node[data-label=\"sin(uv.x)\"]')", "load three users of X");
   await frames();
   await click("#fit");
+  // On a wide, maximized workbench Fit may already produce the same camera
+  // as Frame. Begin from a different zoom so this assertion exercises a
+  // meaningful camera change on both installed and development hosts.
+  const fitView = await run("return document.querySelector('.react-flow__viewport').style.transform");
+  await click("#zoom-out");
+  await wait("document.querySelector('.react-flow__viewport').style.transform !== " + JSON.stringify(fitView), "zoom out before framing");
+  await still();
   const before = wave.version;
   const geometry = () => run(`
     return [...document.querySelectorAll(".react-flow__viewport, .react-flow__node")].map(el => el.style.transform);
@@ -312,6 +319,7 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
   assert.equal(await run("return document.querySelector('#trace-detail span').textContent"), labels[1]);
   await screenshot("trace-step");
   await key("f", "KeyF", 70);
+  await wait("document.querySelector('.react-flow__viewport').style.transform !== " + JSON.stringify(initial[0]), "frame changes the camera");
   const framed = await geometry();
   assert.notEqual(framed[0], initial[0], "frame moves the viewport");
   assert.deepEqual(framed.slice(1), initial.slice(1), "frame leaves every card in place");
@@ -357,7 +365,7 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
 }
 
 async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
-  const { browser, run, wait, frames, screenshot, click, mouse, press, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
+  const { browser, run, wait, frames, screenshot, click, mouse, press, still, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
   const inspect = () => run(`
     const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
     return JSON.stringify({
@@ -372,7 +380,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.32 }, { size: 0.68 }] });
-    await exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser });
+    await exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser, still });
     await undo(original.toString(), "0.01");
     assert(!wave.isDirty, "one undo removes the fixture after tracing");
     await replace(wave, original.toString(), source);
