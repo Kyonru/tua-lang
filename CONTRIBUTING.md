@@ -33,6 +33,24 @@ cargo build -p tua-cli
 npm ci --prefix editors/vscode
 ```
 
+To work on a second branch alongside your checkout, create a worktree that
+shares its build caches:
+
+```sh
+scripts/worktree.sh create feature/my-change
+cd ../tlua-my-change
+source internal/worktree.env
+```
+
+The script clones `target/debug` and the extension's `node_modules`
+copy-on-write, so the first build reuses compiled dependencies and the
+worktree uses extra disk only for what it rebuilds. The environment file
+points the native Luau libraries and the docs virtual environment at your
+main checkout. A branch that changes `scripts/luau-migration/analyzer` runs
+`scripts/worktree.sh native` first, so it rebuilds its own copy rather than
+the shared one. `scripts/worktree.sh remove ../tlua-my-change` deletes the
+worktree and its caches and keeps the branch.
+
 When updating extension dependencies, run `npm audit --prefix editors/vscode`
 without omitting development dependencies: the language client is bundled from
 that dependency set. Packaging tools use patched `minimatch` 11.x. The language client has a scoped
