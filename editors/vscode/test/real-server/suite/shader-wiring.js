@@ -36,7 +36,7 @@ async function pointerTools(view) {
     await frames();
   }
   async function feedback(title, detail) {
-    const shown = await run(`
+    const read = () => run(`
       const panel = document.querySelector(".wire-feedback");
       if (!panel) return null;
       const box = panel.getBoundingClientRect();
@@ -48,7 +48,12 @@ async function pointerTools(view) {
           && box.top >= graph.top && box.bottom <= graph.bottom && getComputedStyle(panel).pointerEvents === "none",
       };
     `);
-    assert.equal(shown?.title, title);
+    let shown;
+    await waitFor(async () => {
+      shown = await read();
+      return shown?.title === title;
+    }, `wire feedback ${title}`);
+    assert.equal(shown.title, title);
     assert(shown.visible && shown.detail.includes(detail), JSON.stringify(shown));
   }
   const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {

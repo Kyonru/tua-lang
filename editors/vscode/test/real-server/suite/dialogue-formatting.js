@@ -71,6 +71,7 @@ async function verifyDialogueFormatting(mainPath) {
     }
   }
   async function ready(active = []) {
+    await browser.focusActiveTextEditor();
     await waitFor(async () => {
       const items = await state();
       return items.length === 6 && items.every(item => !item.disabled &&

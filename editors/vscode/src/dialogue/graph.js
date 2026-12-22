@@ -326,7 +326,7 @@ function dialogueGraphLayout(preview) {
   return { nodes, edges, omitted, width: x, height: bottom + returns.length * bandGap + 20 };
 }
 
-function dialogueGraph(preview, link, uri = "", registerSource, speakers = new Map(), savedLayout = []) {
+function dialogueGraph(preview, link, uri = "", registerSource, speakers = new Map(), savedLayout = [], appliedSection) {
   if (!preview?.sections?.length) return { html: "", styles: "", script: "" };
   const graph = dialogueGraphLayout(preview);
   const fonts = fontPresentation(preview.typography);
@@ -495,7 +495,7 @@ function dialogueGraph(preview, link, uri = "", registerSource, speakers = new M
       setZoom(state.scale);
       const authoring = (${installGraphAuthoring.toString()})(
         ${jsonForHtml(uri)}, ${jsonForHtml(editableSections)}, ${jsonForHtml(editableRoutes)}, nodes, layout, ${jsonForHtml(preview.projectEntries || [])}, ${jsonForHtml(preview.authoringSpeakers || [])}, ${jsonForHtml(preview.authoringCasts || [])}, ${jsonForHtml(preview.richText === true)}, ${jsonForHtml(preview.authoringContracts || {})}, ${jsonForHtml(preview.documentId || "")}, ${jsonForHtml(preview.authoringSettings || null)},
-        (${createPayloadEditor.toString()}), next => { layout = next; render(); }
+        (${createPayloadEditor.toString()}), next => { layout = next; render(); }, ${jsonForHtml(appliedSection || "")}
       );
       function displayGraph(temporary) {
         const arranged = arrange(nodes, edges, temporary || layout, !!temporary, routeShape);

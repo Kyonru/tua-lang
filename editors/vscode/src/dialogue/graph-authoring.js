@@ -604,7 +604,7 @@ const AUTHORING_STYLES = `
 `;
 
 // Executed inside the preview document. Graph edits are proposals owned by the host.
-function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, settings, createPayloadEditor, onLayoutChange) {
+function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, projectEntries, authoringSpeakers, authoringCasts, richText, contracts, documentId, settings, createPayloadEditor, onLayoutChange, appliedSection) {
   const $ = id => document.getElementById(id);
   let selected = 0;
   let selectedCardKeys = [];
@@ -3962,6 +3962,16 @@ function installGraphAuthoring(uri, sections, routes, nodes, initialLayout, proj
     $("graph-apply").focus({ preventScroll: true });
   });
   initialized = true;
+  // The host can replace the webview before the old view processes the
+  // applied-edit message. Finish the matching section draft before the
+  // reader restores its selection in the newly rendered document.
+  if (appliedSection && drafts.get("section:new")?.label?.trim() === appliedSection &&
+      sections.some(entry => entry.label === appliedSection)) {
+    drafts.delete("section:new");
+    saveDrafts();
+    creatingSection = false;
+    vscode.setState({ ...vscode.getState(), dialoguePendingSection: { uri, label: appliedSection } });
+  }
   renderCastManager();
   select(0);
   return {

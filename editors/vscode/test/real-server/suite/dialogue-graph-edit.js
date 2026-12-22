@@ -106,7 +106,9 @@ async function verifyDialogueGraphEdit(mainPath) {
       await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       await mouse("mouseMoved", 58, 44, true);
       await mouse("mouseReleased", 58, 44, false);
-      await waitFor(async () => (await position()) !== initial, "dragged section position");
+      await waitFor(async () => (await position()) !== initial &&
+        !await evalView('!!document.querySelector(".react-flow__node.dragging")'), "completed section drag");
+      await evalView("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
       const moved = await position();
       assert.equal(document.getText(), source);
       const tab = vscode.window.tabGroups.all.flatMap(group => group.tabs).find(tab => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith("tuaDialoguePreview"));
@@ -117,7 +119,7 @@ async function verifyDialogueGraphEdit(mainPath) {
       webview = await previewContext(port, "Dialogue Preview");
       context = webview.context;
       await openTools();
-      assert.equal(await position(), moved, "dragged position survives reopening");
+      await waitFor(async () => await position() === moved, "dragged position survives reopening");
       await wait('document.querySelector(".dialogue-graph-group")?.textContent === "Harbor"', "group survives reopening");
     } finally {
       page.dispose();
@@ -258,6 +260,9 @@ async function verifyDialogueGraphEdit(mainPath) {
     const colorTargets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     const colorPage = await BrowserSession.connect(colorTargets.find(target => target.type === "page").webSocketDebuggerUrl);
     try {
+      const sourceEditor = await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.One, preview: false });
+      const speaker = document.positionAt(document.getText().indexOf("Cast.Guide"));
+      sourceEditor.revealRange(new vscode.Range(speaker, speaker), vscode.TextEditorRevealType.InCenter);
       // Monaco renders border decorations in an overlay separate from token spans.
       await waitFor(() => colorPage.evaluate(`(() => {
         const speaker = [...document.querySelectorAll(".view-line span")].find(element => element.textContent === "Cast.Guide");

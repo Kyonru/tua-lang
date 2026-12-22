@@ -42,6 +42,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let renderedSections = [];
   let renderedDocumentIdRange;
   let pendingEntry;
+  let appliedSection;
   let projectEntriesAvailable = false;
   let watcher;
   let sourceDeleted = false;
@@ -438,6 +439,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (!await vscode.workspace.applyEdit(replacement)) throw new Error("Could not apply the source edit.");
       if (proposal.document !== document) return;
       const applied = proposal.edit.kind.startsWith("paste") ? { kind: proposal.edit.kind } : proposal.edit;
+      if (["addControlSection", "addSection"].includes(applied.kind)) appliedSection = applied.label;
       await panel?.webview.postMessage({ type: "dialogueGraphApplied", edit: applied });
       if (proposal.edit.kind === "pasteSections" && checked.pastedSections?.length) {
         const added = checked.pastedSections.map((section, index) => ({ key: section.layoutKey, ...proposal.decorations?.[index] }));
@@ -567,7 +569,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
       const model = JSON.stringify([document.uri.toString(), response.preview, response.initialView, mockDraft, appliedMock, mockError]);
-      if (renderedModel !== model || pendingEntry) {
+      if (renderedModel !== model || pendingEntry || appliedSection) {
         renderedModel = model;
         portraitSerial++;
         portraitCache.clear();
@@ -575,8 +577,9 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         graphProposal = undefined;
         proposalSerial += 1;
         panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
-          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion, { initialSection: pendingEntry });
+          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion, { initialSection: pendingEntry, appliedSection });
         pendingEntry = undefined;
+        appliedSection = undefined;
       } else {
         await panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString(), version: renderedVersion });
       }
@@ -604,6 +607,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       graphLayout = normalizeLayout(workspaceState?.get("tua.dialogue.layout:" + active.uri.toString(), []));
       graphProposal = undefined;
       projectEntriesAvailable = false;
+      appliedSection = undefined;
     }
     document = active;
     pendingEntry = typeof options?.section === "string" ? options.section : undefined;
