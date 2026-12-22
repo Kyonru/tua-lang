@@ -435,7 +435,15 @@ async function verifyAssetInventory(root) {
   await eventually(() => vscode.window.tabGroups.all.flatMap(group => group.tabs),
     tabs => tabs.some(tab => tab.input?.uri?.toString() === imageUri.toString()), "the stock image preview opens the asset");
   await vscode.commands.executeCommand("tua.assets.openReference", { reference: reference(inventory) });
-  await eventually(() => vscode.window.activeTextEditor,
+  // In a workbench with many preview groups VS Code can retain the previous
+  // activeTextEditor while the tab group and selected source are current.
+  await eventually(() => {
+    const group = vscode.window.tabGroups.activeTabGroup;
+    if (!(group.activeTab?.input instanceof vscode.TabInputText) ||
+        group.activeTab.input.uri.toString() !== textures.uri.toString()) return undefined;
+    return vscode.window.visibleTextEditors.find(editor => editor.viewColumn === group.viewColumn &&
+      editor.document.uri.toString() === textures.uri.toString());
+  },
     editor => editor?.document.uri.toString() === textures.uri.toString() && editor.selection.contains(pathPosition),
     "Asset Explorer opens the exact authored loader literal");
   const original = textures.getText();
