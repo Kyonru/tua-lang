@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const vscode = require("vscode");
 const { BrowserSession, waitFor } = require("../webview/cdp");
-const { fixtures } = require("./support");
+const { fixtures, readEvents, waitUntil } = require("./support");
 
 async function runRunOptionsTests() {
   const targets = await (await fetch(`http://127.0.0.1:${process.env.TUA_TEST_CDP_PORT}/json/list`)).json();
@@ -39,8 +39,20 @@ async function runTerminalReuseTests() {
   const previousLoveCommand = command.inspect("love.command").globalValue;
   const opened = [];
   const listener = vscode.window.onDidOpenTerminal(terminal => opened.push(terminal));
+  async function setLoveCommand(value) {
+    const previous = vscode.workspace.getConfiguration("tua").get("love.command");
+    const eventCount = readEvents().length;
+    await command.update("love.command", value, vscode.ConfigurationTarget.Global);
+    if (vscode.workspace.getConfiguration("tua").get("love.command") === previous) return;
+    await waitUntil(() => readEvents().slice(eventCount).some(event => event.type === "initialize"),
+      "language server restart after changing the LÖVE executable", 15000);
+    await waitUntil(async () => {
+      await vscode.commands.executeCommand("tua.copyDebugInfo");
+      return /Server state: running/.test(await vscode.env.clipboard.readText());
+    }, "restarted language server to finish initializing", 15000);
+  }
   try {
-    await command.update("love.command", path.join(fixtures.workspaceOne, "missing-love"), vscode.ConfigurationTarget.Global);
+    await setLoveCommand(path.join(fixtures.workspaceOne, "missing-love"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(fixtures.suggestions));
     const run = async presentation => {
       let dispose;
@@ -71,7 +83,7 @@ async function runTerminalReuseTests() {
   } finally {
     listener.dispose();
     for (const terminal of opened) terminal.dispose();
-    await command.update("love.command", previousLoveCommand, vscode.ConfigurationTarget.Global);
+    await setLoveCommand(previousLoveCommand);
   }
 }
 
