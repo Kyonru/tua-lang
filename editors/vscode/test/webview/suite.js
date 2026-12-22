@@ -69,23 +69,34 @@ async function run() {
   };
   let context;
   let reloadSerial = 0;
-  const evaluate = (expression) => browser.evaluate(expression, context);
+  let currentTitle = "Tua Sprite Preview";
+  let currentReady = "true";
+  const evaluate = async (expression) => {
+    try {
+      return await browser.evaluate(expression, context);
+    } catch (error) {
+      // Chromium rejected the request before execution because VS Code
+      // replaced its context. Reacquire the same loaded document once.
+      if (error.message !== "Cannot find context with specified id") throw error;
+      context = await browser.documentContext(currentTitle, currentReady);
+      return browser.evaluate(expression, context);
+    }
+  };
   const load = async (html, title) => {
-    const previous = context;
     // Match a user-initiated reload: let the host receive queued setState calls
     // before replacing the document from outside the webview.
     const serial = ++reloadSerial;
     await evaluate(`vscode.postMessage({ command: "test:flush", serial: ${serial} })`);
     await waitFor(() => messages.some(message => message.command === "test:flush" && message.serial === serial), "persisted preview state");
-    panel.webview.html = html;
-    context = await waitFor(async () => {
-      const next = await browser.documentContext(title);
-      return next !== previous ? next : undefined;
-    }, "replacement preview document");
-    await waitFor(() => evaluate("typeof vscode !== 'undefined'"), "preview script loaded");
+    const marked = html.replace(/<body(?=[\s>])/i, `<body data-tua-test-load="${serial}"`);
+    assert.notEqual(marked, html, "preview HTML has a body to identify the loaded document");
+    currentTitle = title;
+    currentReady = `document.body?.dataset.tuaTestLoad === ${JSON.stringify(String(serial))} && typeof vscode !== 'undefined'`;
+    panel.webview.html = marked;
+    context = await browser.documentContext(currentTitle, currentReady);
   };
   try {
-    context = await browser.documentContext("Tua Sprite Preview");
+    context = await browser.documentContext(currentTitle, currentReady);
     await waitFor(() => evaluate("document.querySelectorAll('.frame-chip').length === 4 && !document.querySelector('.play').disabled"), "decoded sprite image");
     // A controlled browser clock avoids desktop occlusion throttling rAF on CI.
     await evaluate(`(() => {
