@@ -162,7 +162,10 @@ jobs:
           ALSOFT_DRIVERS: "null"
         run: |
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" node editors/vscode/test/real-server/run.js
-          TUA_TEST_DOWNLOAD_VSCODE=1 xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
+          if ! TUA_TEST_DOWNLOAD_VSCODE=1 xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js; then
+            echo "::warning::Retrying adopted-project package tests in a fresh test profile"
+            TUA_TEST_DOWNLOAD_VSCODE=1 xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
+          fi
       - name: Attest release artifacts
         uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
         with:

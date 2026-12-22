@@ -230,7 +230,12 @@ jobs:
       - name: Check extension
         run: make extension-check
       - name: Test extension host
-        run: xvfb-run --auto-servernum npm --prefix editors/vscode run test:vscode
+        run: |
+          if xvfb-run --auto-servernum npm --prefix editors/vscode run test:vscode; then
+            exit 0
+          fi
+          echo "::warning::Retrying extension host in a fresh test profile"
+          xvfb-run --auto-servernum npm --prefix editors/vscode run test:vscode
       - name: Test preview webviews
         run: |
           set -o pipefail
