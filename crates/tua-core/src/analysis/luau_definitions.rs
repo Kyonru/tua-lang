@@ -1101,6 +1101,9 @@ const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer
 const FIXED_STEP_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuafixedstep.contract.d.luau");
 const HEX_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuahex.contract.d.luau");
+const GRID_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuagrid.contract.d.luau");
+const PRIORITY_QUEUE_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuapriorityqueue.contract.d.luau");
 
 const ASSETS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaassets.contract.d.luau");
@@ -1471,6 +1474,16 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::HEX.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::GRID.runtime,
+        &[crate::builtin_module::GRID.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::PRIORITY_QUEUE.runtime,
+        &[crate::builtin_module::PRIORITY_QUEUE.name],
+        true,
+    ));
     if crate::ProjectTarget::parse(&config.target)
         .love_version
         .is_some()
@@ -1529,6 +1542,8 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
         "FixedStep" => Some(crate::builtin_module::FIXED_STEP.runtime),
         "Hex" => Some(crate::builtin_module::HEX.runtime),
+        "Grid" => Some(crate::builtin_module::GRID.runtime),
+        "PriorityQueue" => Some(crate::builtin_module::PRIORITY_QUEUE.runtime),
         "Assets"
             if crate::ProjectTarget::parse(&config.target)
                 .love_version
@@ -1565,6 +1580,10 @@ fn append_qualified_game_definitions(
     source.push_str(FIXED_STEP_DEFINITION);
     source.push('\n');
     source.push_str(HEX_DEFINITION);
+    source.push('\n');
+    source.push_str(GRID_DEFINITION);
+    source.push('\n');
+    source.push_str(PRIORITY_QUEUE_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');

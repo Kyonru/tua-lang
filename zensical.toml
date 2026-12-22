@@ -59,9 +59,13 @@ nav = [
       { "Audio API reference" = "audio/reference.md" },
     ] },
     { "Behavior Trees" = "behavior-trees.md" },
-    { "Bounded Queues" = "bounded-queues.md" },
     { "Camera" = "camera.md" },
     { "Cleanup scopes" = "scope.md" },
+    { "Data Structures" = [
+      { "Overview" = "data-structures.md" },
+      { "Bounded Queues" = "bounded-queues.md" },
+      { "Priority Queues" = "priority-queues.md" },
+    ] },
     { "Dialogue" = [
       { "Overview" = "dialogue/index.md" },
       { "Dialect And Semantics" = [
@@ -123,6 +127,7 @@ nav = [
     ] },
     { "Signals" = "signals.md" },
     { "Sprites And Animation" = "sprites.md" },
+    { "Square Grids" = "square-grids.md" },
     { "State Machines" = "state-machines.md" },
     { "State Stores" = "stores.md" },
     { "Timers" = "timers.md" },

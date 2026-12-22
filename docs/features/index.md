@@ -14,7 +14,8 @@ runtime modules when used.
 | --- | --- |
 | Animate a sprite sheet | [Sprites and animation](../sprites.md) |
 | Work with vectors and game math | [Vectors and game math](../vectors.md) |
-| Pick cells, show movement ranges and find routes on a hex map | [Hex grids](../hex-grids.md) |
+| Pick cells, show movement ranges and sight, and find routes on a hex map | [Hex grids](../hex-grids.md) |
+| Show movement ranges and find routes on a square map, in four or eight directions | [Square grids](../square-grids.md) |
 | Animate values over time | [Tweening](../tweening.md) |
 | Track a player or control a view | [Camera](../camera.md) |
 | Design and preview GLSL effects | [Shader Graph](../shader-graph/index.md) |
@@ -40,8 +41,14 @@ runtime modules when used.
 | Choose an actor's behavior | [Behavior Trees](../behavior-trees.md) |
 | Process many objects by component | [Entity Component Systems](../ecs.md) |
 | Reuse objects | [Object Pooling](../object-pooling.md) |
-| Limit queued work per frame | [Bounded Queues](../bounded-queues.md) |
 | Record gameplay diagnostics | [Game logging](../debugging/logs.md) |
+
+## Data structures
+
+| I want to… | Feature |
+| --- | --- |
+| Limit queued work per frame | [Bounded Queues](../bounded-queues.md) |
+| Order turns or scheduled events by time | [Priority Queues](../priority-queues.md) |
 
 ## Sound and storytelling
 

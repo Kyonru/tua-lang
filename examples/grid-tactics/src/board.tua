@@ -1,0 +1,350 @@
+-- The map, the explorers, their turn order and two searches. main.tua draws
+-- this state, and the replay test reads it.
+export type Terrain = "floor" | "rubble" | "wall"
+export type Unit = {
+  name: string,
+  x: number,
+  y: number,
+  -- Movement points for each action.
+  moves: number,
+  -- Time until the unit acts again.
+  delay: number,
+}
+
+local COLUMNS = 16
+local ROWS = 9
+local CELL = 40
+local ORIGIN_X = 40
+local ORIGIN_Y = 72
+local STEP_SECONDS = 0.1
+
+-- Movement points to enter each kind of cell. Walls cannot be entered.
+local ENTER_COST: { [string]: number } = {
+  floor = 1,
+  rubble = 2,
+}
+
+local GEMS = {
+  { 14, 1 },
+  { 10, 4 },
+  { 6, 1 },
+  { 13, 7 },
+  { 8, 7 },
+}
+
+local board = {
+  columns = COLUMNS,
+  rows = ROWS,
+  cell = CELL,
+  stepSeconds = STEP_SECONDS,
+  seed = 1,
+  terrain = {} :: { [number]: Terrain },
+  gems = {} :: { [number]: boolean },
+  gemsLeft = 0,
+  units = {} :: { Unit },
+  -- Cells taken by every unit except the active one.
+  occupied = {} :: { [number]: boolean },
+  -- The unit with the lowest time acts next. Units with the same time act
+  -- in the order they were queued.
+  queue = PriorityQueue.new() :: PriorityQueue<Unit>,
+  active = nil :: Unit?,
+  clock = 0,
+  actions = 0,
+  won = false,
+  -- Every cell the active unit can reach with this action's moves.
+  reach = Grid.search({
+    diagonals = true,
+  }),
+  -- Routes to cells beyond this action's moves.
+  plan = Grid.search({
+    diagonals = true,
+  }),
+  -- Four-way routes keep carved passages open to eight-way movement, which
+  -- cannot squeeze between two walls.
+  carve = Grid.search(),
+  hovering = false,
+  hoverX = 0,
+  hoverY = 0,
+  planned = false,
+  walking = false,
+  routeX = {} :: { number },
+  routeY = {} :: { number },
+  routeLength = 0,
+  routeIndex = 0,
+  routeCost = 0,
+  stepTimer = 0,
+  pointerX = -1,
+  pointerY = -1,
+}
+
+-- The cost of moving into a neighboring cell.
+local function enter(
+  x: number,
+  y: number,
+  _fromX: number,
+  _fromY: number,
+  terrain: { [number]: Terrain },
+  occupied: { [number]: boolean }
+): number?
+  local key = Grid.key(x, y)
+  local kind: Terrain? = terrain[key]
+  if kind == nil or kind == "wall" or occupied[key] then
+    return nil
+  end
+  return ENTER_COST[kind]
+end
+
+-- Used only to carve passages: walls can be dug through at a high cost.
+local function carveCost(
+  x: number,
+  y: number,
+  _fromX: number,
+  _fromY: number,
+  terrain: { [number]: Terrain }
+): number?
+  local kind: Terrain? = terrain[Grid.key(x, y)]
+  if kind == nil then
+    return nil
+  end
+  if kind == "wall" then
+    return 6
+  end
+  return ENTER_COST[kind]
+end
+
+local function dig(x: number, y: number, terrain: { [number]: Terrain })
+  if terrain[Grid.key(x, y)] == "wall" then
+    terrain[Grid.key(x, y)] = "rubble"
+  end
+end
+
+local function terrainAt(x: number, y: number, seed: number): Terrain
+  local height = love.math.noise(x * 0.31 + seed * 7.31, y * 0.33 + seed * 3.17)
+  if height < 0.25 then
+    return "wall"
+  elseif height > 0.72 then
+    return "rubble"
+  end
+  return "floor"
+end
+
+local function collectRoute(x: number, y: number)
+  board.routeLength += 1
+  board.routeX[board.routeLength] = x
+  board.routeY[board.routeLength] = y
+end
+
+-- The cell under a screen position, and the center of a cell.
+function board.cellAt(screenX: number, screenY: number): (number, number)
+  return math.floor((screenX - ORIGIN_X) / CELL), math.floor((screenY - ORIGIN_Y) / CELL)
+end
+
+function board.center(x: number, y: number): (number, number)
+  return ORIGIN_X + (x + 0.5) * CELL, ORIGIN_Y + (y + 0.5) * CELL
+end
+
+-- Recompute the hovered cell's route after the pointer or a unit moves.
+local function plan(force: boolean)
+  local active = board.active
+  local x, y = board.cellAt(board.pointerX, board.pointerY)
+  local hovering = x >= 0 and y >= 0 and x < COLUMNS and y < ROWS
+  if not force and hovering == board.hovering and x == board.hoverX and y == board.hoverY then
+    return
+  end
+  board.hovering = hovering
+  board.hoverX = x
+  board.hoverY = y
+  board.planned = false
+  if active and hovering and not board.reach:reached(x, y) then
+    board.planned =
+      board.plan:find(active.x, active.y, x, y, math.huge, enter, board.terrain, board.occupied)
+  end
+end
+
+local function refresh()
+  local active = board.active
+  if active == nil then
+    return
+  end
+  local occupied: { [number]: boolean } = {}
+  for _, unit in ipairs(board.units) do
+    if unit ~= active then
+      occupied[Grid.key(unit.x, unit.y)] = true
+    end
+  end
+  board.occupied = occupied
+  board.reach:range(active.x, active.y, active.moves, enter, board.terrain, occupied)
+  plan(true)
+end
+
+-- The active unit's action is over: queue it again and start the next one.
+local function finishAction()
+  local active = board.active
+  if active == nil then
+    return
+  end
+  board.queue:push(active, board.clock + active.delay)
+  local unit, time = board.queue:pop()
+  if unit == nil or time == nil then
+    return
+  end
+  board.active = unit
+  board.clock = time
+  board.actions += 1
+  refresh()
+end
+
+local function newUnit(name: string, x: number, y: number, moves: number, delay: number): Unit
+  return {
+    name = name,
+    x = x,
+    y = y,
+    moves = moves,
+    delay = delay,
+  }
+end
+
+function board.generate(seed: number)
+  board.seed = seed
+  local terrain: { [number]: Terrain } = {}
+  board.terrain = terrain
+  for y = 0, ROWS - 1 do
+    for x = 0, COLUMNS - 1 do
+      terrain[Grid.key(x, y)] = terrainAt(x, y, seed)
+    end
+  end
+  board.units = {
+    newUnit("Ada", 1, 6, 5, 3),
+    newUnit("Bram", 1, 8, 6, 4),
+    newUnit("Cyd", 3, 7, 8, 5),
+  }
+  local first = board.units[1]
+  for _, unit in ipairs(board.units) do
+    terrain[Grid.key(unit.x, unit.y)] = "floor"
+  end
+  board.gems = {}
+  board.gemsLeft = 0
+  for _, place in ipairs(GEMS) do
+    local key = Grid.key(place[1], place[2])
+    terrain[key] = "floor"
+    board.gems[key] = true
+    board.gemsLeft += 1
+  end
+  -- Dig through any walls on the cheapest passage, so every unit and gem
+  -- connects to the first unit.
+  for _, unit in ipairs(board.units) do
+    if board.carve:find(first.x, first.y, unit.x, unit.y, math.huge, carveCost, terrain) then
+      board.carve:path(unit.x, unit.y, dig, terrain)
+    end
+  end
+  for _, place in ipairs(GEMS) do
+    local x = place[1]
+    local y = place[2]
+    if board.carve:find(first.x, first.y, x, y, math.huge, carveCost, terrain) then
+      board.carve:path(x, y, dig, terrain)
+    end
+  end
+  -- Everyone starts at time 0, so they act in the order they are queued.
+  board.queue:clear()
+  for _, unit in ipairs(board.units) do
+    board.queue:push(unit, 0)
+  end
+  local unit, time = board.queue:pop()
+  board.active = unit
+  board.clock = time or 0
+  board.actions = 1
+  board.won = false
+  board.walking = false
+  refresh()
+end
+
+function board.pointer(x: number, y: number)
+  board.pointerX = x
+  board.pointerY = y
+  plan(false)
+end
+
+-- Move to the hovered cell, or as far toward it as this action's moves allow.
+function board.click()
+  local active = board.active
+  if active == nil or board.walking or board.won or not board.hovering then
+    return
+  end
+  local x = board.hoverX
+  local y = board.hoverY
+  local search = board.reach
+  if not search:reached(x, y) then
+    if not board.planned then
+      return
+    end
+    search = board.plan
+  end
+  board.routeLength = 0
+  search:path(x, y, collectRoute)
+  -- The path includes the unit's own cell; stop at the last cell paid for.
+  while board.routeLength > 1 do
+    local last = board.routeLength
+    local cost = search:costTo(board.routeX[last], board.routeY[last]) or math.huge
+    if cost <= active.moves then
+      board.routeCost = cost
+      break
+    end
+    board.routeLength -= 1
+  end
+  if board.routeLength < 2 then
+    return
+  end
+  board.routeIndex = 1
+  board.stepTimer = 0
+  board.walking = true
+end
+
+-- Skip the active unit's move.
+function board.wait()
+  if board.walking or board.won then
+    return
+  end
+  finishAction()
+end
+
+function board.update(dt: number)
+  local active = board.active
+  if active == nil or not board.walking then
+    return
+  end
+  board.stepTimer += dt
+  while board.walking and board.stepTimer >= STEP_SECONDS do
+    board.stepTimer -= STEP_SECONDS
+    board.routeIndex += 1
+    active.x = board.routeX[board.routeIndex]
+    active.y = board.routeY[board.routeIndex]
+    local key = Grid.key(active.x, active.y)
+    if board.gems[key] then
+      board.gems[key] = false
+      board.gemsLeft -= 1
+    end
+    if board.routeIndex == board.routeLength then
+      board.walking = false
+      board.won = board.gemsLeft == 0
+      if board.won then
+        refresh()
+      else
+        finishAction()
+      end
+    end
+  end
+end
+
+-- A unit's drawn position, between cells while walking.
+function board.unitPosition(unit: Unit): (number, number)
+  local x, y = board.center(unit.x, unit.y)
+  if board.walking and unit == board.active then
+    local following = board.routeIndex + 1
+    local nextX, nextY = board.center(board.routeX[following], board.routeY[following])
+    local amount = board.stepTimer / STEP_SECONDS
+    return math.lerp(x, nextX, amount), math.lerp(y, nextY, amount)
+  end
+  return x, y
+end
+
+return board

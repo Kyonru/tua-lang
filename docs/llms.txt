@@ -328,18 +328,29 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   `Hex.neighbor(q, r, direction)` (1 to 6, counterclockwise from east on a
   pointy layout; loop `for direction = 1, 6`), `Hex.direction(q1, r1, q2, r2)`
   (1 to 6 for adjacent cells, else nil), `Hex.rotate(q, r, turns, centerQ?,
-  centerR?)` (counterclockwise 60 degree steps), `Hex.round(q, r)` for
+  centerR?)` (counterclockwise 60 degree steps), `Hex.diagonal(q, r, index)`
+  (two steps away, between directions index and index + 1),
+  `Hex.reflect(q, r, "q" | "r" | "s", centerQ?, centerR?)` (keeps that cube
+  coordinate; "r" mirrors left/right on pointy layouts), `Hex.round(q, r)` for
   fractional coordinates, and `Hex.key(q, r)`/`Hex.unkey(key)` for integer
-  table keys (never string keys). `Hex.line(q1, r1, q2, r2, visit, ...args)`,
+  table keys (never string keys). `Hex.edgeKey(q, r, direction)` gives both
+  cells beside an edge the same integer key, for walls and rivers;
+  `Hex.unkeyEdge(key)` returns q, r and a direction from 1 to 3. `Hex.line(q1, r1, q2, r2, visit, ...args)`,
   `Hex.ring(q, r, radius, visit, ...args)` and
   `Hex.range(q, r, radius, visit, ...args)` call `visit(q, r, ...args)` per
   cell, nearest ring first for range; `visit` returning false stops the walk,
-  which then returns false. `Hex.layout({ size | width, height, orientation?
+  which then returns false. `Hex.visible(q, r, radius, blocks, visit,
+  ...args)` visits each cell in sight, nearest first; `blocks(q, r, ...args)`
+  returns true for cells that hide what lies behind them (they are seen
+  themselves). Sight is symmetric. `Hex.layout({ size | width, height, orientation?
   = "pointy" | "flat", originX?, originY?, stagger? = "odd" | "even" })`
   returns a `HexLayout` with colon methods `toPixel(q, r)`, `fromPixel(x, y)`,
   `corners(q, r)` (12 numbers for `love.graphics.polygon`),
-  `toOffset(q, r)`, and `fromOffset(column, row)` (0-based offset rows or
-  columns, as in Tiled). `Hex.range` counts steps; use a search for
+  `edge(q, r, direction)` (x1, y1, x2, y2 for `love.graphics.line`),
+  `toOffset(q, r)`, `fromOffset(column, row)` (0-based offset rows or
+  columns, as in Tiled) and `offsetBounds(x, y, width, height)` (first
+  column, first row, last column, last row covering a pixel rectangle, for
+  drawing only what is on screen; clamp to the map). `Hex.range` counts steps; use a search for
   movement costs. `Hex.search({ minStepCost? })` returns a reusable
   `HexSearch`. `search:range(q, r, budget, cost, ...args)` finds every cell
   reachable within the budget (the start at cost 0) and returns the count;
@@ -351,9 +362,38 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   stay until the next search on that object: `reached(q, r)`,
   `costTo(q, r)` (nil if not reached), `path(q, r, visit, ...args)` (start
   first, false if not reached), `each(visit, ...args)` with
-  `visit(q, r, cost, ...args)` cheapest first, and `count()`. Use one search
-  object per result to keep, such as a unit's range and a planned route.
+  `visit(q, r, cost, ...args)` cheapest first, `previous(q, r)` (the cell
+  before it on its route, nil for the start), and `count()`. Use one search
+  object per result to keep, such as a unit's range and a planned route. For
+  many units heading to one target, range once from the target with a cost
+  function for the reverse step and let each unit follow `previous`.
   Runtime `tuahex` is bundled only when referenced.
+
+- `Grid` handles square grids with plain `x, y` numbers (y grows downward).
+  `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way
+  when true), `Grid.neighbor(x, y, direction)` (1 to 8 counterclockwise from
+  east; odd orthogonal, even diagonal), `Grid.direction(x1, y1, x2, y2)` (1 to
+  8 for adjacent cells, else nil), `Grid.key(x, y)`/`Grid.unkey(key)`, and
+  `Grid.edgeKey(x, y, direction)`/`Grid.unkeyEdge(key)` for walls between
+  orthogonal neighbors (directions 1, 3, 5, 7).
+  `Grid.search({ diagonals?, diagonalCost? = math.sqrt(2) (1 to 2),
+  cutCorners? = false, minStepCost? = 1 })` returns a reusable `GridSearch`
+  with the same methods as `HexSearch`: `range(x, y, budget, cost, ...args)`,
+  `find(x, y, goalX, goalY, budget, cost, ...args)`, `reached`, `costTo`,
+  `path`, `each`, `previous` and `count`, with
+  `cost(x, y, fromX, fromY, ...args)` returning a positive cost or nil. A diagonal step costs the entered cell's
+  cost times `diagonalCost`, and needs both cells beside it enterable unless
+  `cutCorners` is true. Prefer `Grid.search` over `Rot.Path` for movement
+  costs, ranges or eight-way movement. Runtime `tuagrid` is bundled only
+  when referenced.
+
+- `PriorityQueue.new()` returns a queue; annotate the variable as
+  `local queue: PriorityQueue<Item> = PriorityQueue.new()` to type its items.
+  Colon methods `push(item, priority)`, `pop()` and `peek()` (both return
+  `item?, priority?`, lowest priority first; equal priorities in the order
+  added), `count()` and `clear()`. Items cannot be nil; priorities are
+  numbers, not NaN. There is no decrease-key or remove: push again and skip
+  stale entries. Runtime `tuapriorityqueue` is bundled only when referenced.
 
 - `Timer.new()` creates an independent `TimerGroup`. Use `group:after(delay, fn)`,
   `group:every(interval, fn, count?)`, `group:during(duration, step, complete?)`,

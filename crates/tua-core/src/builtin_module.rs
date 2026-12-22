@@ -183,6 +183,22 @@ pub(crate) const HEX: BuiltinModule = BuiltinModule {
     documentation: "Cells are axial `q, r` numbers. Use `Hex.distance`, `Hex.neighbor`, `Hex.line`, `Hex.ring` and `Hex.range` on cells, and `Hex.key(q, r)` to store them in tables. `Hex.search()` finds movement ranges and cheapest routes over terrain costs. `Hex.layout({ size = 32 })` converts between cells, pixels and offset coordinates.",
 };
 
+pub(crate) const GRID: BuiltinModule = BuiltinModule {
+    name: "Grid",
+    runtime: "tuagrid",
+    source: include_str!("../../../vendor/runtime/tuagrid.lua"),
+    summary: "square grid cells and weighted searches",
+    documentation: "Cells are integer `x, y` numbers. Use `Grid.distance`, `Grid.neighbor`, `Grid.direction` and `Grid.key(x, y)` on cells. `Grid.search({ diagonals = true })` finds movement ranges and cheapest routes over terrain costs, in four or eight directions.",
+};
+
+pub(crate) const PRIORITY_QUEUE: BuiltinModule = BuiltinModule {
+    name: "PriorityQueue",
+    runtime: "tuapriorityqueue",
+    source: include_str!("../../../vendor/runtime/tuapriorityqueue.lua"),
+    summary: "typed priority queue",
+    documentation: "Create a queue with `PriorityQueue.new()`. `queue:push(item, priority)` adds an item; `queue:pop()` removes the item with the lowest priority, and equal priorities leave in the order they were added.",
+};
+
 pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
     name: "Assets",
     runtime: "tuaassets",
@@ -210,6 +226,8 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     TIMER,
     FIXED_STEP,
     HEX,
+    GRID,
+    PRIORITY_QUEUE,
     ASSETS,
     SHOVE,
     PGM,

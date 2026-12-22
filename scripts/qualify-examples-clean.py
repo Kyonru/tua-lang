@@ -9,7 +9,7 @@ import tempfile
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = ("pause-input", "love-minimal", "love-full", "love-save", "love-tua",
             "audio-system", "features", "logging", "project-model", "starfall", "resources", "fixed-step",
-            "hex-scout")
+            "hex-scout", "grid-tactics")
 
 
 def copy_project(name, destination):

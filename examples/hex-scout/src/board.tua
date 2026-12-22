@@ -1,4 +1,4 @@
--- The map, the scout and its two searches. main.tua draws this state, and the
+-- The map, the scout and its searches. main.tua draws this state, and the
 -- replay test reads it.
 export type Terrain = "road" | "grass" | "forest" | "hills" | "water"
 
@@ -6,6 +6,10 @@ local COLUMNS = 15
 local ROWS = 10
 local MOVES_PER_TURN = 6
 local STEP_SECONDS = 0.12
+local SIGHT_RADIUS = 4
+-- The river runs along the edges between this row and the next.
+local RIVER_ROW = 5
+local RIVER_CROSSING_COST = 2
 
 -- Movement points to enter each kind of cell. Water cannot be entered.
 local ENTER_COST: { [string]: number } = {
@@ -27,6 +31,7 @@ local board = {
   rows = ROWS,
   movesPerTurn = MOVES_PER_TURN,
   stepSeconds = STEP_SECONDS,
+  riverCrossingCost = RIVER_CROSSING_COST,
   layout = Hex.layout({
     width = 40,
     height = 46,
@@ -35,6 +40,15 @@ local board = {
   }),
   seed = 1,
   terrain = {} :: { [number]: Terrain },
+  -- River and bridge edges, keyed by Hex.edgeKey.
+  rivers = {} :: { [number]: boolean },
+  bridges = {} :: { [number]: boolean },
+  -- Cells the scout has seen, and the cells in sight now.
+  explored = {} :: { [number]: boolean },
+  inSight = {} :: { [number]: boolean },
+  -- Keys of explored cells in the order the scout first saw them.
+  discovered = {} :: { number },
+  discoveredCount = 0,
   towers = {} :: { [number]: boolean },
   towersLeft = 0,
   unitQ = 0,
@@ -51,6 +65,11 @@ local board = {
   plan = Hex.search({
     minStepCost = 0.5,
   }),
+  -- One search outward from the hovered cell gives every explored cell its
+  -- first step toward it.
+  flow = Hex.search(),
+  showFlow = false,
+  flowReady = false,
   hovering = false,
   hoverQ = 0,
   hoverR = 0,
@@ -67,23 +86,49 @@ local board = {
 }
 
 -- The cost of moving from one cell into a neighbor. Climbing onto hills from
--- lower ground costs one more, so the cell moved from matters too.
+-- lower ground costs one more, and so does wading across the river. The scout
+-- plans only through cells it has explored.
 local function enter(
   q: number,
   r: number,
   fromQ: number,
   fromR: number,
-  terrain: { [number]: Terrain }
+  terrain: { [number]: Terrain },
+  rivers: { [number]: boolean },
+  explored: { [number]: boolean }
 ): number?
-  local kind: Terrain? = terrain[Hex.key(q, r)]
-  if kind == nil or kind == "water" then
+  local key = Hex.key(q, r)
+  local kind: Terrain? = terrain[key]
+  if kind == nil or kind == "water" or not explored[key] then
     return nil
   end
   local cost = ENTER_COST[kind]
   if kind == "hills" and terrain[Hex.key(fromQ, fromR)] ~= "hills" then
     cost += 1
   end
+  local direction = Hex.direction(fromQ, fromR, q, r)
+  if direction ~= nil and rivers[Hex.edgeKey(fromQ, fromR, direction)] then
+    cost += RIVER_CROSSING_COST
+  end
   return cost
+end
+board.enter = enter
+
+-- The flow search runs outward from its target, so it asks what the step from
+-- q, r back to fromQ, fromR costs a unit standing on q, r.
+local function toward(
+  q: number,
+  r: number,
+  fromQ: number,
+  fromR: number,
+  terrain: { [number]: Terrain },
+  rivers: { [number]: boolean },
+  explored: { [number]: boolean }
+): number?
+  if enter(q, r, fromQ, fromR, terrain, rivers, explored) == nil then
+    return nil
+  end
+  return enter(fromQ, fromR, q, r, terrain, rivers, explored)
 end
 
 -- Used only to place bridges: water is passable but expensive.
@@ -129,10 +174,101 @@ local function bridge(q: number, r: number, terrain: { [number]: Terrain })
   end
 end
 
+-- The river follows the zigzag of edges below one row. It flows into lakes,
+-- and roads cross it on bridges.
+local function placeRiver(terrain: { [number]: Terrain })
+  local rivers: { [number]: boolean } = {}
+  local bridges: { [number]: boolean } = {}
+  board.rivers = rivers
+  board.bridges = bridges
+  for column = 0, COLUMNS - 1 do
+    local q, r = board.layout:fromOffset(column, RIVER_ROW)
+    -- Directions 5 and 6 lead to the row below on a pointy layout.
+    for direction = 5, 6 do
+      local belowQ, belowR = Hex.neighbor(q, r, direction)
+      local here: Terrain? = terrain[Hex.key(q, r)]
+      local below: Terrain? = terrain[Hex.key(belowQ, belowR)]
+      if here ~= nil and below ~= nil and here ~= "water" and below ~= "water" then
+        local key = Hex.edgeKey(q, r, direction)
+        if here == "road" and below == "road" then
+          bridges[key] = true
+        else
+          rivers[key] = true
+        end
+      end
+    end
+  end
+end
+
+-- Forests and hills block sight beyond them.
+local function blocksSight(q: number, r: number, terrain: { [number]: Terrain }): boolean
+  local kind: Terrain? = terrain[Hex.key(q, r)]
+  return kind == "forest" or kind == "hills"
+end
+
+local function see(
+  q: number,
+  r: number,
+  _terrain: { [number]: Terrain },
+  explored: { [number]: boolean },
+  inSight: { [number]: boolean }
+)
+  local key = Hex.key(q, r)
+  if not explored[key] then
+    explored[key] = true
+    board.discoveredCount += 1
+    board.discovered[board.discoveredCount] = key
+  end
+  inSight[key] = true
+end
+
+local function look()
+  local inSight = board.inSight
+  for key in pairs(inSight) do
+    inSight[key] = nil
+  end
+  Hex.visible(
+    board.unitQ,
+    board.unitR,
+    SIGHT_RADIUS,
+    blocksSight,
+    see,
+    board.terrain,
+    board.explored,
+    inSight
+  )
+end
+
 local function collectRoute(q: number, r: number)
   board.routeLength += 1
   board.routeQ[board.routeLength] = q
   board.routeR[board.routeLength] = r
+end
+
+local function updateFlow()
+  board.flowReady = board.showFlow
+    and board.hovering
+    and enter(
+        board.hoverQ,
+        board.hoverR,
+        board.hoverQ,
+        board.hoverR,
+        board.terrain,
+        board.rivers,
+        board.explored
+      )
+      ~= nil
+  if board.flowReady then
+    board.flow:range(
+      board.hoverQ,
+      board.hoverR,
+      math.huge,
+      toward,
+      board.terrain,
+      board.rivers,
+      board.explored
+    )
+  end
 end
 
 -- Recompute the hovered cell's route after the pointer or the scout moves.
@@ -147,13 +283,32 @@ local function plan(force: boolean)
   board.hoverQ = q
   board.hoverR = r
   board.planned = false
-  if hovering and kind ~= "water" and not board.reach:reached(q, r) then
-    board.planned = board.plan:find(board.unitQ, board.unitR, q, r, math.huge, enter, board.terrain)
+  if hovering and not board.reach:reached(q, r) then
+    board.planned = board.plan:find(
+      board.unitQ,
+      board.unitR,
+      q,
+      r,
+      math.huge,
+      enter,
+      board.terrain,
+      board.rivers,
+      board.explored
+    )
   end
+  updateFlow()
 end
 
 local function refresh()
-  board.reach:range(board.unitQ, board.unitR, board.moves, enter, board.terrain)
+  board.reach:range(
+    board.unitQ,
+    board.unitR,
+    board.moves,
+    enter,
+    board.terrain,
+    board.rivers,
+    board.explored
+  )
   plan(true)
 end
 
@@ -162,6 +317,9 @@ function board.generate(seed: number)
   local terrain: { [number]: Terrain } = {}
   board.terrain = terrain
   board.towers = {}
+  board.explored = {}
+  board.discovered = {}
+  board.discoveredCount = 0
   for row = 0, ROWS - 1 do
     for column = 0, COLUMNS - 1 do
       local q, r = board.layout:fromOffset(column, row)
@@ -191,11 +349,13 @@ function board.generate(seed: number)
       board.plan:path(q, r, bridge, terrain)
     end
   end
+  placeRiver(terrain)
   board.facing = 1
   board.moves = MOVES_PER_TURN
   board.turn = 1
   board.won = false
   board.walking = false
+  look()
   refresh()
 end
 
@@ -248,6 +408,11 @@ function board.endTurn()
   refresh()
 end
 
+function board.toggleFlow()
+  board.showFlow = not board.showFlow
+  updateFlow()
+end
+
 function board.update(dt: number)
   if not board.walking then
     return
@@ -261,6 +426,7 @@ function board.update(dt: number)
     board.facing = Hex.direction(board.unitQ, board.unitR, q, r) or board.facing
     board.unitQ = q
     board.unitR = r
+    look()
     local key = Hex.key(q, r)
     if board.towers[key] then
       board.towers[key] = false

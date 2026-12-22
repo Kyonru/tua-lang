@@ -21,6 +21,17 @@ local function enter(
   return cost
 end
 
+local seen = 0
+
+-- The costliest cells also block sight.
+local function blocksSight(q: number, r: number, map: { [number]: number }): boolean
+  return map[Hex.key(q, r)] == 3
+end
+
+local function countSeen()
+  seen += 1
+end
+
 -- A rectangle of cells; one in ten cannot be entered.
 local function build(layout: HexLayout, size: number): { [number]: number }
   local map: { [number]: number } = {}
@@ -84,6 +95,13 @@ function smoke.run()
     end)
     -- The estimate saves work without changing the route's cost.
     assert(routeCost == flood:costTo(toQ, toR))
+    measure("  field of view, radius 10", 200, function()
+      Hex.visible(centerQ, centerR, 10, blocksSight, countSeen, map)
+    end)
+    seen = 0
+    Hex.visible(centerQ, centerR, 10, blocksSight, countSeen, map)
+    print("  " .. seen .. " of 331 cells within 10 steps are in sight")
+    assert(seen > 1 and seen < 331)
     print(
       "  " .. reachable .. " cells reachable; the route settles " .. search:count() .. " of them"
     )

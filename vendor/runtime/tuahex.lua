@@ -3,21 +3,28 @@ local Hex = {}
 local Layout = {}
 Layout.__index = Layout
 
+local Cells = require("tuagridsearch")
+
 local abs = math.abs
 local floor = math.floor
 local SQRT3 = math.sqrt(3)
-
--- Keys pack each coordinate into 26 bits, so every key is an exact integer
--- below 2^52 in a Lua 5.1 double.
-local KEY_OFFSET = 33554432
-local KEY_STRIDE = 67108864
-local KEY_LIMIT = KEY_OFFSET - 1
-local KEY_MAX = KEY_STRIDE * KEY_STRIDE - 1
+local describe = Cells.describe
+local finite = Cells.finite
+local visitorOf = Cells.visitorOf
+local cellKey = Cells.cellKey
 
 -- Axial offsets, counterclockwise from east on a pointy layout:
 -- east, northeast, northwest, west, southwest, southeast.
 local DIRECTION_Q = { 1, 1, 0, -1, -1, 0 }
 local DIRECTION_R = { 0, -1, -1, 0, 1, 1 }
+
+-- Diagonal offsets: the cell two steps away between direction i and i + 1.
+local DIAGONAL_Q = { 2, 1, -1, -2, -1, 1 }
+local DIAGONAL_R = { -1, -2, -1, 1, 2, 1 }
+
+-- Sight lines are nudged to either side of cell edges and corners.
+local NUDGE_Q = 0.000001
+local NUDGE_R = 0.000002
 
 -- Unit corner offsets: pointy cells start at 30 degrees, flat cells at 0.
 local HALF_SQRT3 = SQRT3 / 2
@@ -26,23 +33,9 @@ local POINTY_CORNER_Y = { 0.5, 1, 0.5, -0.5, -1, -0.5 }
 local FLAT_CORNER_X = { 1, 0.5, -0.5, -1, -0.5, 0.5 }
 local FLAT_CORNER_Y = { 0, HALF_SQRT3, HALF_SQRT3, 0, -HALF_SQRT3, -HALF_SQRT3 }
 
-local function describe(value)
-  return type(value) == "number" and string.format("%.17g", value) or tostring(value)
-end
-
-local function finite(value)
-  return type(value) == "number" and value == value and value > -math.huge and value < math.huge
-end
-
 local function radiusOf(radius, name)
   if not finite(radius) or radius < 0 or radius % 1 ~= 0 then
     error("hex " .. name .. " radius must be a non-negative integer, got " .. describe(radius), 3)
-  end
-end
-
-local function visitorOf(visit, name)
-  if type(visit) ~= "function" then
-    error("hex " .. name .. " needs a visit function, got " .. type(visit), 3)
   end
 end
 
@@ -64,49 +57,15 @@ local function round(q, r)
   return roundedQ, roundedR
 end
 
-local function validCell(q, r)
-  return type(q) == "number"
-    and type(r) == "number"
-    and q % 1 == 0
-    and r % 1 == 0
-    and q >= -KEY_LIMIT
-    and q <= KEY_LIMIT
-    and r >= -KEY_LIMIT
-    and r <= KEY_LIMIT
-end
-
--- Level 3 reports the error at the caller of the public function.
-local function cellKey(q, r, name, level)
-  if not validCell(q, r) then
-    error(
-      "hex "
-        .. name
-        .. " needs integer coordinates between -"
-        .. KEY_LIMIT
-        .. " and "
-        .. KEY_LIMIT
-        .. ", got "
-        .. describe(q)
-        .. ", "
-        .. describe(r),
-      level
-    )
-  end
-  return (q + KEY_OFFSET) * KEY_STRIDE + r + KEY_OFFSET
-end
-
 function Hex.key(q, r)
   -- Not a tail call, which would drop this frame and shift the error level.
-  local key = cellKey(q, r, "key", 3)
+  local key = cellKey(q, r, "hex key", 3)
   return key
 end
 
 function Hex.unkey(key)
-  if not finite(key) or key % 1 ~= 0 or key < 0 or key > KEY_MAX then
-    error("hex unkey needs a key from Hex.key, got " .. describe(key), 2)
-  end
-  local r = key % KEY_STRIDE
-  return floor(key / KEY_STRIDE) - KEY_OFFSET, r - KEY_OFFSET
+  local q, r = Cells.unkey(key, "hex unkey", "Hex.key")
+  return q, r
 end
 
 function Hex.distance(fromQ, fromR, toQ, toR)
@@ -155,18 +114,63 @@ function Hex.rotate(q, r, turns, centerQ, centerR)
   return x + centerQ, y + centerR
 end
 
+function Hex.diagonal(q, r, index)
+  local dq = DIAGONAL_Q[index]
+  if dq == nil then
+    error("hex diagonal must be an integer from 1 to 6, got " .. describe(index), 2)
+  end
+  return q + dq, r + DIAGONAL_R[index]
+end
+
+function Hex.reflect(q, r, axis, centerQ, centerR)
+  centerQ = centerQ or 0
+  centerR = centerR or 0
+  local x = q - centerQ
+  local y = r - centerR
+  local z = 0 - x - y
+  -- Keep the named cube coordinate and swap the other two.
+  if axis == "q" then
+    return x + centerQ, z + centerR
+  elseif axis == "r" then
+    return z + centerQ, y + centerR
+  elseif axis == "s" then
+    return y + centerQ, x + centerR
+  end
+  error('hex reflect axis must be "q", "r" or "s", got ' .. describe(axis), 2)
+end
+
+function Hex.edgeKey(q, r, direction)
+  local dq = DIRECTION_Q[direction]
+  if dq == nil then
+    error("hex direction must be an integer from 1 to 6, got " .. describe(direction), 2)
+  end
+  local key = cellKey(q, r, "hex edgeKey", 3)
+  -- Directions 4 to 6 name the same edges as directions 1 to 3 of the neighbor.
+  if direction > 3 then
+    key = cellKey(q + dq, r + DIRECTION_R[direction], "hex edgeKey", 3)
+    direction = direction - 3
+  end
+  key = Cells.edgeKey(key, direction)
+  return key
+end
+
+function Hex.unkeyEdge(key)
+  local q, r, direction = Cells.unkeyEdge(key, "hex unkeyEdge", "Hex.edgeKey")
+  return q, r, direction
+end
+
 Hex.round = round
 
 function Hex.line(fromQ, fromR, toQ, toR, visit, ...)
-  visitorOf(visit, "line")
+  visitorOf(visit, "hex line")
   local steps = Hex.distance(fromQ, fromR, toQ, toR)
   if steps == 0 then
     return visit(fromQ, fromR, ...) ~= false
   end
   -- Nudge both ends off cell edges, so a line along an edge does not alternate
   -- between the two cells it touches.
-  local startQ = fromQ + 0.000001
-  local startR = fromR + 0.000002
+  local startQ = fromQ + NUDGE_Q
+  local startR = fromR + NUDGE_R
   local deltaQ = toQ - fromQ
   local deltaR = toR - fromR
   for step = 0, steps do
@@ -204,13 +208,13 @@ end
 
 function Hex.ring(q, r, radius, visit, ...)
   radiusOf(radius, "ring")
-  visitorOf(visit, "ring")
+  visitorOf(visit, "hex ring")
   return walkRing(q, r, radius, visit, ...)
 end
 
 function Hex.range(q, r, radius, visit, ...)
   radiusOf(radius, "range")
-  visitorOf(visit, "range")
+  visitorOf(visit, "hex range")
   for ring = 0, radius do
     if not walkRing(q, r, ring, visit, ...) then
       return false
@@ -219,223 +223,63 @@ function Hex.range(q, r, radius, visit, ...)
   return true
 end
 
--- Weighted search: Dijkstra for movement ranges, A* toward a goal. Results stay
--- in the search object, keyed by cell, and its tables are reused by the next
--- run instead of being rebuilt.
-local Search = {}
-Search.__index = Search
-
-local function budgetOf(budget, name)
-  if type(budget) ~= "number" or not (budget >= 0) then
-    error(
-      "hex search " .. name .. " budget must be a non-negative number, got " .. describe(budget),
-      3
-    )
-  end
-end
-
-local function costFunctionOf(cost, name)
-  if type(cost) ~= "function" then
-    error("hex search " .. name .. " needs a cost function, got " .. type(cost), 3)
-  end
-end
-
-local function stepError(step, q, r)
-  error(
-    "hex search cost must return a positive finite number, or nil for a cell that cannot be entered; got "
-      .. describe(step)
-      .. " for "
-      .. describe(q)
-      .. ", "
-      .. describe(r),
-    4
-  )
-end
-
-local function clear(self)
-  if self.running then
-    -- The last search stopped with an error before recording which cells it
-    -- touched, so start from empty tables.
-    self.costs = {}
-    self.parents = {}
-    self.closed = {}
-  else
-    local costs = self.costs
-    local parents = self.parents
-    local closed = self.closed
-    local touched = self.touched
-    for index = 1, self.touchedCount do
-      local key = touched[index]
-      costs[key] = nil
-      parents[key] = nil
-      closed[key] = nil
+-- Whether nothing blocks the cells strictly between two cells, along a line
+-- nudged by nudgeQ, nudgeR.
+local function clearLine(fromQ, fromR, toQ, toR, steps, nudgeQ, nudgeR, blocks, ...)
+  local startQ = fromQ + nudgeQ
+  local startR = fromR + nudgeR
+  local deltaQ = toQ - fromQ
+  local deltaR = toR - fromR
+  for step = 1, steps - 1 do
+    local t = step / steps
+    local q, r = round(startQ + deltaQ * t, startR + deltaR * t)
+    if blocks(q, r, ...) then
+      return false
     end
   end
-  self.touchedCount = 0
-  self.settledCount = 0
+  return true
 end
 
--- Binary heap in three parallel arrays, ordered by estimate, then by larger
--- cost so ties favor cells nearer the goal. The caller keeps the size.
-local function push(keys, estimates, costs, size, key, estimate, cost)
-  local index = size + 1
-  while index > 1 do
-    local parent = floor(index / 2)
-    local parentEstimate = estimates[parent]
-    if parentEstimate < estimate or (parentEstimate == estimate and costs[parent] >= cost) then
-      break
-    end
-    keys[index] = keys[parent]
-    estimates[index] = parentEstimate
-    costs[index] = costs[parent]
-    index = parent
+-- A cell is visible when a line to it, nudged to either side, passes no
+-- blocking cell. Testing both sides keeps sight symmetric: if one cell sees
+-- another, the other sees it. Blocking cells are visible themselves.
+function Hex.visible(q, r, radius, blocks, visit, ...)
+  radiusOf(radius, "visible")
+  if type(blocks) ~= "function" then
+    error("hex visible needs a blocks function, got " .. type(blocks), 2)
   end
-  keys[index] = key
-  estimates[index] = estimate
-  costs[index] = cost
-end
-
--- Removes the first entry and returns it; the heap then holds size - 1.
-local function pop(keys, estimates, costs, size)
-  local topKey = keys[1]
-  local topCost = costs[1]
-  local lastKey = keys[size]
-  local lastEstimate = estimates[size]
-  local lastCost = costs[size]
-  size = size - 1
-  local index = 1
-  while true do
-    local child = index * 2
-    if child > size then
-      break
-    end
-    local childEstimate = estimates[child]
-    if child < size then
-      local rightEstimate = estimates[child + 1]
-      if
-        rightEstimate < childEstimate
-        or (rightEstimate == childEstimate and costs[child + 1] > costs[child])
-      then
-        child = child + 1
-        childEstimate = rightEstimate
-      end
-    end
-    if
-      lastEstimate < childEstimate or (lastEstimate == childEstimate and lastCost >= costs[child])
-    then
-      break
-    end
-    keys[index] = keys[child]
-    estimates[index] = childEstimate
-    costs[index] = costs[child]
-    index = child
+  visitorOf(visit, "hex visible")
+  if visit(q, r, ...) == false then
+    return false
   end
-  if size > 0 then
-    keys[index] = lastKey
-    estimates[index] = lastEstimate
-    costs[index] = lastCost
-  end
-  return topKey, topCost
-end
-
--- Without a goal, weight is 0 and every cell within the budget is settled.
-local function explore(self, startKey, goalKey, goalQ, goalR, weight, budget, costOf, ...)
-  clear(self)
-  self.running = true
-  local costs = self.costs
-  local parents = self.parents
-  local closed = self.closed
-  local touched = self.touched
-  local settled = self.settled
-  local heapKeys = self.heapKeys
-  local heapEstimates = self.heapEstimates
-  local heapCosts = self.heapCosts
-  costs[startKey] = 0
-  parents[startKey] = false
-  touched[1] = startKey
-  local touchedCount = 1
-  local settledCount = 0
-  local startQ = floor(startKey / KEY_STRIDE) - KEY_OFFSET
-  local startR = startKey % KEY_STRIDE - KEY_OFFSET
-  local startEstimate = weight * Hex.distance(startQ, startR, goalQ, goalR)
-  push(heapKeys, heapEstimates, heapCosts, 0, startKey, startEstimate, 0)
-  local heapSize = 1
-  local found = false
-  while heapSize > 0 do
-    local key, cost = pop(heapKeys, heapEstimates, heapCosts, heapSize)
-    heapSize = heapSize - 1
-    -- A cell is pushed again when a cheaper route is found; skip old entries.
-    if not closed[key] and cost == costs[key] then
-      closed[key] = true
-      settledCount = settledCount + 1
-      settled[settledCount] = key
-      if key == goalKey then
-        found = true
-        break
-      end
-      local q = floor(key / KEY_STRIDE) - KEY_OFFSET
-      local r = key % KEY_STRIDE - KEY_OFFSET
-      for direction = 1, 6 do
-        local nextQ = q + DIRECTION_Q[direction]
-        local nextR = r + DIRECTION_R[direction]
-        local nextKey = (nextQ + KEY_OFFSET) * KEY_STRIDE + nextR + KEY_OFFSET
+  for ring = 1, radius do
+    -- Walk the ring as walkRing does: east first, then counterclockwise.
+    local cellQ = q + ring
+    local cellR = r
+    for side = 0, 5 do
+      local direction = (side + 2) % 6 + 1
+      local dq = DIRECTION_Q[direction]
+      local dr = DIRECTION_R[direction]
+      for _ = 1, ring do
         if
-          not closed[nextKey]
-          and nextQ >= -KEY_LIMIT
-          and nextQ <= KEY_LIMIT
-          and nextR >= -KEY_LIMIT
-          and nextR <= KEY_LIMIT
+          clearLine(q, r, cellQ, cellR, ring, NUDGE_Q, NUDGE_R, blocks, ...)
+          or clearLine(q, r, cellQ, cellR, ring, -NUDGE_Q, -NUDGE_R, blocks, ...)
         then
-          local step = costOf(nextQ, nextR, q, r, ...)
-          if step then
-            if type(step) ~= "number" or not (step > 0) or step == math.huge then
-              stepError(step, nextQ, nextR)
-            end
-            if step < weight then
-              error(
-                "hex search step cost "
-                  .. describe(step)
-                  .. " is below minStepCost "
-                  .. describe(weight)
-                  .. "; create the search with a lower minStepCost",
-                3
-              )
-            end
-            local total = cost + step
-            local estimate = total
-            if goalKey then
-              local dq = abs(goalQ - nextQ)
-              local dr = abs(goalR - nextR)
-              local ds = abs(goalQ - nextQ + goalR - nextR)
-              local distance = dq >= dr and dq >= ds and dq or (dr >= ds and dr or ds)
-              estimate = total + weight * distance
-            end
-            if estimate <= budget then
-              local known = costs[nextKey]
-              if known == nil or total < known then
-                if known == nil then
-                  touchedCount = touchedCount + 1
-                  touched[touchedCount] = nextKey
-                end
-                costs[nextKey] = total
-                parents[nextKey] = key
-                push(heapKeys, heapEstimates, heapCosts, heapSize, nextKey, estimate, total)
-                heapSize = heapSize + 1
-              end
-            end
+          if visit(cellQ, cellR, ...) == false then
+            return false
           end
         end
+        cellQ = cellQ + dq
+        cellR = cellR + dr
       end
     end
   end
-  self.touchedCount = touchedCount
-  self.settledCount = settledCount
-  self.running = false
-  return found
+  return true
 end
 
 local SEARCH_OPTIONS = { minStepCost = true }
 
+-- Searches run on the shared cell search engine with the six hex neighbors.
 function Hex.search(options)
   local minStepCost = 1
   if options ~= nil then
@@ -457,101 +301,8 @@ function Hex.search(options)
       end
     end
   end
-  return setmetatable({
-    minStepCost = minStepCost,
-    costs = {},
-    parents = {},
-    closed = {},
-    touched = {},
-    touchedCount = 0,
-    settled = {},
-    settledCount = 0,
-    heapKeys = {},
-    heapEstimates = {},
-    heapCosts = {},
-    route = {},
-    running = false,
-  }, Search)
-end
-
-function Search:range(q, r, budget, cost, ...)
-  local startKey = cellKey(q, r, "search range", 3)
-  budgetOf(budget, "range")
-  costFunctionOf(cost, "range")
-  explore(self, startKey, nil, 0, 0, 0, budget, cost, ...)
-  return self.settledCount
-end
-
-function Search:find(q, r, goalQ, goalR, budget, cost, ...)
-  local startKey = cellKey(q, r, "search find", 3)
-  local goalKey = cellKey(goalQ, goalR, "search find", 3)
-  budgetOf(budget, "find")
-  costFunctionOf(cost, "find")
-  -- Not a tail call: errors inside count frames up to the caller.
-  local found = explore(self, startKey, goalKey, goalQ, goalR, self.minStepCost, budget, cost, ...)
-  return found
-end
-
-function Search:reached(q, r)
-  return not self.running
-    and validCell(q, r)
-    and self.closed[(q + KEY_OFFSET) * KEY_STRIDE + r + KEY_OFFSET] == true
-end
-
-function Search:costTo(q, r)
-  if self.running or not validCell(q, r) then
-    return nil
-  end
-  local key = (q + KEY_OFFSET) * KEY_STRIDE + r + KEY_OFFSET
-  if self.closed[key] then
-    return self.costs[key]
-  end
-  return nil
-end
-
-function Search:count()
-  return self.running and 0 or self.settledCount
-end
-
-function Search:each(visit, ...)
-  visitorOf(visit, "search each")
-  if self.running then
-    return false
-  end
-  local settled = self.settled
-  local costs = self.costs
-  for index = 1, self.settledCount do
-    local key = settled[index]
-    local q = floor(key / KEY_STRIDE) - KEY_OFFSET
-    local r = key % KEY_STRIDE - KEY_OFFSET
-    if visit(q, r, costs[key], ...) == false then
-      return false
-    end
-  end
-  return true
-end
-
-function Search:path(q, r, visit, ...)
-  visitorOf(visit, "search path")
-  if not self:reached(q, r) then
-    return false
-  end
-  local route = self.route
-  local parents = self.parents
-  local key = (q + KEY_OFFSET) * KEY_STRIDE + r + KEY_OFFSET
-  local count = 0
-  while key do
-    count = count + 1
-    route[count] = key
-    key = parents[key]
-  end
-  for index = count, 1, -1 do
-    key = route[index]
-    if visit(floor(key / KEY_STRIDE) - KEY_OFFSET, key % KEY_STRIDE - KEY_OFFSET, ...) == false then
-      return false
-    end
-  end
-  return true
+  local search = Cells.newSearch("hex search", Cells.HEX, minStepCost)
+  return search
 end
 
 local OPTIONS = {
@@ -652,6 +403,25 @@ function Hex.layout(options)
     layout["cornerX" .. corner] = sizeX * unitX[corner]
     layout["cornerY" .. corner] = sizeY * unitY[corner]
   end
+  -- The edge toward a neighbor joins two corners next to each other. On a
+  -- pointy layout the pair for direction d starts at corner 7 - d; on a flat
+  -- layout it starts one corner later.
+  local edgeX1 = {}
+  local edgeY1 = {}
+  local edgeX2 = {}
+  local edgeY2 = {}
+  for direction = 1, 6 do
+    local first = pointy and 7 - direction or (7 - direction) % 6 + 1
+    local second = first % 6 + 1
+    edgeX1[direction] = sizeX * unitX[first]
+    edgeY1[direction] = sizeY * unitY[first]
+    edgeX2[direction] = sizeX * unitX[second]
+    edgeY2[direction] = sizeY * unitY[second]
+  end
+  layout.edgeX1 = edgeX1
+  layout.edgeY1 = edgeY1
+  layout.edgeX2 = edgeX2
+  layout.edgeY2 = edgeY2
   return layout
 end
 
@@ -682,6 +452,16 @@ function Layout:corners(q, r)
     y + self.cornerY6
 end
 
+-- The two ends of the edge between a cell and its neighbor in a direction.
+function Layout:edge(q, r, direction)
+  local x1 = self.edgeX1[direction]
+  if x1 == nil then
+    error("hex direction must be an integer from 1 to 6, got " .. describe(direction), 2)
+  end
+  local x, y = self:toPixel(q, r)
+  return x + x1, y + self.edgeY1[direction], x + self.edgeX2[direction], y + self.edgeY2[direction]
+end
+
 -- Offset coordinates stagger rows on a pointy layout and columns on a flat
 -- one, counted from 0. With "odd", odd rows sit half a cell right of even
 -- rows, or odd columns half a cell below even columns; "even" is the reverse.
@@ -701,6 +481,46 @@ function Layout:fromOffset(column, row)
   end
   local shift = self.odd and floor(column / 2) or floor((column + 1) / 2)
   return column, row - shift
+end
+
+local min = math.min
+local max = math.max
+
+local function widen(layout, x, y, firstColumn, firstRow, lastColumn, lastRow)
+  local column, row = layout:toOffset(layout:fromPixel(x, y))
+  return min(firstColumn, column), min(firstRow, row), max(lastColumn, column), max(lastRow, row)
+end
+
+-- Columns and rows that cover a rectangle of pixels, such as the screen.
+function Layout:offsetBounds(x, y, width, height)
+  if
+    not (finite(x) and finite(y) and finite(width) and finite(height))
+    or width < 0
+    or height < 0
+  then
+    error(
+      "hex layout offsetBounds needs finite numbers and a non-negative width and height, got "
+        .. describe(x)
+        .. ", "
+        .. describe(y)
+        .. ", "
+        .. describe(width)
+        .. ", "
+        .. describe(height),
+      2
+    )
+  end
+  local column, row = self:toOffset(self:fromPixel(x, y))
+  local firstColumn, firstRow, lastColumn, lastRow = column, row, column, row
+  firstColumn, firstRow, lastColumn, lastRow =
+    widen(self, x + width, y, firstColumn, firstRow, lastColumn, lastRow)
+  firstColumn, firstRow, lastColumn, lastRow =
+    widen(self, x, y + height, firstColumn, firstRow, lastColumn, lastRow)
+  firstColumn, firstRow, lastColumn, lastRow =
+    widen(self, x + width, y + height, firstColumn, firstRow, lastColumn, lastRow)
+  -- Rows zigzag and staggered rows shift by half a cell, so a cell that
+  -- overlaps the rectangle can sit one column or row beyond its corners.
+  return firstColumn - 1, firstRow - 1, lastColumn + 1, lastRow + 1
 end
 
 return Hex

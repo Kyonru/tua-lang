@@ -1,0 +1,37 @@
+-- Feature: `PriorityQueue` hands out the item with the lowest priority first.
+-- Items with equal priorities leave in the order they were added.
+type Unit = {
+  name: string,
+  delay: number,
+}
+
+-- Annotate the queue with its item type.
+local turns: PriorityQueue<Unit> = PriorityQueue.new()
+local knight: Unit = {
+  name = "knight",
+  delay = 4,
+}
+local archer: Unit = {
+  name = "archer",
+  delay = 3,
+}
+turns:push(knight, 0)
+turns:push(archer, 0)
+
+-- Each unit acts, then waits its delay before acting again.
+local order: { string } = {}
+for _ = 1, 4 do
+  local unit, time = turns:pop()
+  if unit and time then
+    table.insert(order, unit.name)
+    turns:push(unit, time + unit.delay)
+  end
+end
+local upcoming, at = turns:peek()
+
+return {
+  order = order,
+  upcoming = upcoming,
+  at = at,
+  waiting = turns:count(),
+}

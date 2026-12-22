@@ -153,6 +153,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Sprites And Animation](sprites.md)
 - [Vectors And Game Math](vectors.md)
 - [Hex grids](hex-grids.md)
+- [Square grids](square-grids.md)
 - [Signals](signals.md)
 - [State Stores](stores.md)
 - [Typed Save Contracts](save-contracts.md)
@@ -172,7 +173,8 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Behavior Trees](behavior-trees.md)
 - [Entity Component Systems](ecs.md)
 - [Object Pooling](object-pooling.md)
-- [Bounded Queues](bounded-queues.md)
+- [Data structures](data-structures.md): [Bounded Queues](bounded-queues.md)
+  and [Priority Queues](priority-queues.md)
 - [Audio Systems](audio.md)
 - [Dialogue](dialogue/index.md) and its [script dialect](dialogue/dialect.md)
 

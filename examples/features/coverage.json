@@ -10,6 +10,7 @@
   "scope.md": ["src/cleanup_scope.tua"],
   "fixed-step.md": ["src/fixed_step.tua"],
   "hex-grids.md": ["src/hex.tua"],
+  "square-grids.md": ["src/grid.tua"],
   "timers.md": ["src/timers.tua"],
   "input.md": ["src/input.tua"],
   "tweening.md": ["src/tweening.tua"],
@@ -22,7 +23,7 @@
   "behavior-trees.md": ["src/behavior_tree.tua"],
   "ecs.md": ["src/ecs.tua"],
   "object-pooling.md": ["src/object_pool.tua"],
-  "bounded-queues.md": ["src/bounded_queue.tua"],
+  "data-structures.md": ["src/bounded_queue.tua", "src/priority_queue.tua"],
   "audio.md": ["src/audio.tua", "src/audio_design.tua"],
   "localization.md": ["src/localization.tua"],
   "dialogue/index.md": ["src/dialogue.tua"]

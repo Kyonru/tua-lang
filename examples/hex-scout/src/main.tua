@@ -1,6 +1,8 @@
--- Hex scout: reach every tower. Highlighted cells are this turn's movement
--- range. Hover a cell to preview the cheapest route, and click to walk it.
+-- Hex scout: find and reach every tower. Highlighted cells are this turn's
+-- movement range. Hover a cell to preview the cheapest route, and click to
+-- walk it. Dark cells are unexplored; F shows the way to the hovered cell.
 local board = require("board")
+local reveal = require("reveal")
 local smoke = require("smoke")
 
 local TERRAIN_COLOR: { [string]: { number } } = {
@@ -18,6 +20,12 @@ local TERRAIN_NAME: { [string]: string } = {
   water = "Water",
 }
 local OUTLINE = love.math.rgba(20, 28, 24, 90)
+local UNEXPLORED = love.math.rgb(44, 52, 56)
+local REMEMBERED = love.math.rgba(28, 36, 40, 120)
+local RIVER = love.math.rgb(84, 150, 214)
+local BRIDGE = love.math.rgb(150, 112, 70)
+local BRIDGE_RAIL = love.math.rgb(84, 62, 44)
+local FLOW = love.math.rgba(255, 255, 255, 190)
 local REACHABLE = love.math.rgba(255, 255, 255, 84)
 local HOVER = love.math.rgb(255, 255, 255)
 local ROUTE = love.math.rgb(255, 236, 140)
@@ -29,9 +37,33 @@ local INK = love.math.rgb(28, 36, 40)
 local TEXT = love.math.rgb(236, 236, 228)
 local MUTED = love.math.rgb(160, 168, 164)
 local LEGEND =
-  "Moves to enter: road 0.5, grass 1, forest 2, hills 2 (3 when climbing). Water blocks."
+  "Moves: road 0.5, grass 1, forest 2, hills 2 (3 uphill), crossing the river +2. Water blocks."
 
 local layout = board.layout
+
+-- How much of the current cell has faded in, while the board appears.
+local fade = 1
+
+local function paint(color: { number })
+  love.graphics.setColor(color[1], color[2], color[3], (color[4] or 1) * fade)
+end
+
+-- Draw what follows with a cell's fade and drop while the board appears.
+-- Returns false while the cell is not visible yet.
+local function lift(alpha: number, offsetY: number): boolean
+  if alpha <= 0 then
+    return false
+  end
+  fade = alpha
+  love.graphics.push()
+  love.graphics.translate(0, offsetY)
+  return true
+end
+
+local function land()
+  love.graphics.pop()
+  fade = 1
+end
 
 local function formatMoves(value: number): string
   if value % 1 == 0 then
@@ -84,27 +116,104 @@ local function drawRoute()
   love.graphics.setLineWidth(1)
 end
 
+-- A deck across the river where a road crosses it.
+local function drawBridge(q: number, r: number, direction: number)
+  local x1, y1, x2, y2 = layout:edge(q, r, direction)
+  local middleX = (x1 + x2) / 2
+  local middleY = (y1 + y2) / 2
+  local x, y = layout:toPixel(q, r)
+  local otherX, otherY = layout:toPixel(Hex.neighbor(q, r, direction))
+  local length = math.sqrt((otherX - x) ^ 2 + (otherY - y) ^ 2)
+  local dx = (otherX - x) / length * 10
+  local dy = (otherY - y) / length * 10
+  paint(BRIDGE_RAIL)
+  love.graphics.setLineWidth(16)
+  love.graphics.line(middleX - dx, middleY - dy, middleX + dx, middleY + dy)
+  paint(BRIDGE)
+  love.graphics.setLineWidth(10)
+  love.graphics.line(middleX - dx, middleY - dy, middleX + dx, middleY + dy)
+end
+
+-- Rivers and bridges lie on the edges between cells. Each shows once a cell on
+-- either side has been explored.
+local function drawRiver()
+  local explored = board.explored
+  for key in pairs(board.rivers) do
+    local q, r, direction = Hex.unkeyEdge(key)
+    local otherQ, otherR = Hex.neighbor(q, r, direction)
+    if
+      (explored[Hex.key(q, r)] or explored[Hex.key(otherQ, otherR)])
+      and lift(reveal.edge(q, r, otherQ, otherR))
+    then
+      paint(RIVER)
+      love.graphics.setLineWidth(5)
+      love.graphics.line(layout:edge(q, r, direction))
+      land()
+    end
+  end
+  for key in pairs(board.bridges) do
+    local q, r, direction = Hex.unkeyEdge(key)
+    local otherQ, otherR = Hex.neighbor(q, r, direction)
+    if
+      (explored[Hex.key(q, r)] or explored[Hex.key(otherQ, otherR)])
+      and lift(reveal.edge(q, r, otherQ, otherR))
+    then
+      drawBridge(q, r, direction)
+      land()
+    end
+  end
+  love.graphics.setLineWidth(1)
+end
+
+-- An arrow from each explored cell toward its next step to the hovered cell.
+local function drawFlow(firstColumn: number, firstRow: number, lastColumn: number, lastRow: number)
+  if not board.flowReady then
+    return
+  end
+  love.graphics.setColor(FLOW)
+  love.graphics.setLineWidth(2)
+  for row = firstRow, lastRow do
+    for column = firstColumn, lastColumn do
+      local q, r = layout:fromOffset(column, row)
+      local nextQ, nextR = board.flow:previous(q, r)
+      if nextQ ~= nil and nextR ~= nil and not reveal.isOverFog(q, r) then
+        local x, y = layout:toPixel(q, r)
+        local nextX, nextY = layout:toPixel(nextQ, nextR)
+        local tipX = math.lerp(x, nextX, 0.45)
+        local tipY = math.lerp(y, nextY, 0.45)
+        love.graphics.line(x, y, tipX, tipY)
+        love.graphics.circle("fill", tipX, tipY, 3)
+      end
+    end
+  end
+  love.graphics.setLineWidth(1)
+end
+
 local function drawTower(x: number, y: number)
-  love.graphics.setColor(TOWER)
+  paint(TOWER)
   love.graphics.rectangle("fill", x - 5, y - 14, 10, 22)
-  love.graphics.setColor(TOWER_LIGHT)
+  paint(TOWER_LIGHT)
   love.graphics.circle("fill", x, y - 16, 5)
 end
 
 local function drawScout()
+  if not lift(reveal.cell(board.unitQ, board.unitR)) then
+    return
+  end
   local x, y = board.unitPosition()
   local centerX, centerY = layout:toPixel(board.unitQ, board.unitR)
   local aheadX, aheadY = layout:toPixel(Hex.neighbor(board.unitQ, board.unitR, board.facing))
   local dx = aheadX - centerX
   local dy = aheadY - centerY
   local length = math.sqrt(dx * dx + dy * dy)
-  love.graphics.setColor(SCOUT)
+  paint(SCOUT)
   love.graphics.circle("fill", x, y, 11)
-  love.graphics.setColor(INK)
+  paint(INK)
   love.graphics.setLineWidth(3)
   love.graphics.circle("line", x, y, 11)
   love.graphics.line(x, y, x + dx / length * 11, y + dy / length * 11)
   love.graphics.setLineWidth(1)
+  land()
 end
 
 local function drawHud()
@@ -118,20 +227,24 @@ local function drawHud()
     .. "    Towers left "
     .. board.towersLeft
   love.graphics.print(status, 24, 18)
-  local hint = "Click a cell to walk there. Space ends the turn. N makes a new map."
+  local hint = "Click a cell to walk there. Space ends the turn. F shows flow. N makes a new map."
   if board.won then
     hint = "Every tower reached in " .. board.turn .. " turns. Press N for a new map."
   end
   love.graphics.print(hint, 24, 38)
   if board.hovering then
-    local kind = board.terrain[Hex.key(board.hoverQ, board.hoverR)]
-    local detail = TERRAIN_NAME[kind]
-    local search = hoveredSearch()
-    if search ~= nil then
-      local cost = search:costTo(board.hoverQ, board.hoverR) or 0
-      detail ..= " - route costs " .. formatMoves(cost)
-    elseif kind ~= "water" and not board.walking then
-      detail ..= " - no route"
+    local key = Hex.key(board.hoverQ, board.hoverR)
+    local kind = board.terrain[key]
+    local detail = "Unexplored"
+    if board.explored[key] then
+      detail = TERRAIN_NAME[kind]
+      local search = hoveredSearch()
+      if search ~= nil then
+        local cost = search:costTo(board.hoverQ, board.hoverR) or 0
+        detail ..= " - route costs " .. formatMoves(cost)
+      elseif kind ~= "water" and not board.walking then
+        detail ..= " - no route"
+      end
     end
     love.graphics.print(detail, 24, 444)
   end
@@ -149,40 +262,107 @@ local function drawHover()
   love.graphics.setLineWidth(1)
 end
 
+-- Cells the scout sees while walking stay under the fog until it lands, then
+-- appear in a wave from where it stopped.
+local held = 0
+
+local function holdDiscovered()
+  while held < board.discoveredCount do
+    held += 1
+    reveal.hold(board.discovered[held])
+  end
+end
+
+-- A new map appears in a wave from its center, including what the scout
+-- already sees.
+local function newMap(seed: number)
+  board.generate(seed)
+  held = board.discoveredCount
+  reveal.start(layout, board.columns, board.rows)
+end
+
 function love.load()
   if smoke.enabled then
     smoke.run()
     love.event.quit(0)
     return
   end
-  board.generate(1)
+  newMap(1)
 end
 
 function love.update(dt: number)
+  reveal.update(dt)
+  local walking = board.walking
   board.update(dt)
+  holdDiscovered()
+  if walking and not board.walking then
+    reveal.wave(board.unitQ, board.unitR)
+  end
+end
+
+local function drawFog(q: number, r: number)
+  paint(UNEXPLORED)
+  love.graphics.polygon("fill", layout:corners(q, r))
+  paint(OUTLINE)
+  love.graphics.polygon("line", layout:corners(q, r))
+end
+
+local function drawTerrain(q: number, r: number)
+  local key = Hex.key(q, r)
+  if not board.explored[key] then
+    drawFog(q, r)
+    return
+  end
+  paint(TERRAIN_COLOR[board.terrain[key]])
+  love.graphics.polygon("fill", layout:corners(q, r))
+  if not board.inSight[key] then
+    paint(REMEMBERED)
+    love.graphics.polygon("fill", layout:corners(q, r))
+  end
+  if not board.walking and board.reach:reached(q, r) then
+    paint(REACHABLE)
+    love.graphics.polygon("fill", layout:corners(q, r))
+  end
+  paint(OUTLINE)
+  love.graphics.polygon("line", layout:corners(q, r))
+  if board.towers[key] then
+    drawTower(layout:toPixel(q, r))
+  end
+end
+
+-- A cell being uncovered fades in over its fog tile.
+local function drawCell(q: number, r: number)
+  if reveal.isOverFog(q, r) then
+    drawFog(q, r)
+  end
+  if lift(reveal.cell(q, r)) then
+    drawTerrain(q, r)
+    land()
+  end
 end
 
 function love.draw()
   love.graphics.clear(INK[1], INK[2], INK[3])
-  for row = 0, board.rows - 1 do
-    for column = 0, board.columns - 1 do
-      local q, r = layout:fromOffset(column, row)
-      local key = Hex.key(q, r)
-      love.graphics.setColor(TERRAIN_COLOR[board.terrain[key]])
-      love.graphics.polygon("fill", layout:corners(q, r))
-      if not board.walking and board.reach:reached(q, r) then
-        love.graphics.setColor(REACHABLE)
-        love.graphics.polygon("fill", layout:corners(q, r))
-      end
-      love.graphics.setColor(OUTLINE)
-      love.graphics.polygon("line", layout:corners(q, r))
-      if board.towers[key] then
-        drawTower(layout:toPixel(q, r))
-      end
+  -- Visit only the rows and columns on screen. This map fits the window, but
+  -- the same loop keeps a large scrolling map cheap to draw.
+  local width, height = love.graphics.getDimensions()
+  local firstColumn, firstRow, lastColumn, lastRow = layout:offsetBounds(0, 0, width, height)
+  firstColumn = math.max(firstColumn, 0)
+  firstRow = math.max(firstRow, 0)
+  lastColumn = math.min(lastColumn, board.columns - 1)
+  lastRow = math.min(lastRow, board.rows - 1)
+  for row = firstRow, lastRow do
+    for column = firstColumn, lastColumn do
+      drawCell(layout:fromOffset(column, row))
     end
   end
-  drawHover()
-  drawRoute()
+  drawRiver()
+  -- Overlays wait until every cell has landed.
+  if not reveal.introRunning() then
+    drawFlow(firstColumn, firstRow, lastColumn, lastRow)
+    drawHover()
+    drawRoute()
+  end
   drawScout()
   drawHud()
 end
@@ -194,14 +374,20 @@ end
 function love.mousepressed(x: number, y: number, button: number)
   if button == 1 then
     board.pointer(x, y)
-    board.click()
+    if not reveal.introRunning() then
+      board.click()
+    end
   end
 end
 
 function love.keypressed(key: string)
-  if key == "space" or key == "return" then
+  if key == "n" then
+    newMap(board.seed + 1)
+  elseif reveal.introRunning() then
+    return
+  elseif key == "space" or key == "return" then
     board.endTurn()
-  elseif key == "n" then
-    board.generate(board.seed + 1)
+  elseif key == "f" then
+    board.toggleFlow()
   end
 end

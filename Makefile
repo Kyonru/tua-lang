@@ -669,8 +669,20 @@ hex-scout-replay: ## Replay the hex scout example in stock LÖVE (opens a window
 	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --package tua-cli
 	@run_dir=$$(mktemp -d "$(CURDIR)/target/hex-scout-replay.XXXXXX"); \
 	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/hex-scout \
-		--scenario examples/hex-scout/tests/replay.lua --frames 270 --fps 60 --output "$$run_dir/hex-scout" && \
+		--scenario examples/hex-scout/tests/replay.lua --frames 350 --fps 60 --output "$$run_dir/hex-scout" && \
 	echo "Hex scout replay passed: $$run_dir"
+
+.PHONY: grid-tactics-replay
+ifeq ($(strip $(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))),)
+grid-tactics-replay: luau-native
+grid-tactics-replay: TUA_LUAU_NATIVE_DIR = $(LUAU_DEPS_DIR)/native/static
+endif
+grid-tactics-replay: ## Replay the grid tactics example in stock LÖVE (opens a window; set LOVE to its path).
+	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --package tua-cli
+	@run_dir=$$(mktemp -d "$(CURDIR)/target/grid-tactics-replay.XXXXXX"); \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/grid-tactics \
+		--scenario examples/grid-tactics/tests/replay.lua --frames 230 --fps 60 --output "$$run_dir/grid-tactics" && \
+	echo "Grid tactics replay passed: $$run_dir"
 
 .PHONY: build-pause-input
 build-pause-input: ## Check formatting and compile the pause/input routing example.

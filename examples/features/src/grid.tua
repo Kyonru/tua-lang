@@ -1,0 +1,77 @@
+-- Feature: `Grid` finds movement ranges and cheapest routes on square maps,
+-- in four or eight directions. Cells are plain `x, y` numbers.
+local terrain: { [number]: string } = {}
+for y = 0, 7 do
+  for x = 0, 7 do
+    terrain[Grid.key(x, y)] = if x == 3 and y < 6 then "wall" else "floor"
+  end
+end
+terrain[Grid.key(5, 2)] = "rubble"
+
+-- The cost to enter a cell, or nil for walls and cells outside the map.
+local function enter(
+  x: number,
+  y: number,
+  _fromX: number,
+  _fromY: number,
+  map: { [number]: string }
+): number?
+  local kind: string? = map[Grid.key(x, y)]
+  if kind == nil or kind == "wall" then
+    return nil
+  end
+  if kind == "rubble" then
+    return 2
+  end
+  return 1
+end
+
+-- Eight-way movement: diagonal steps cost about 1.41 times as much and
+-- cannot pass between a wall and its neighbor.
+local search: GridSearch = Grid.search({
+  diagonals = true,
+})
+local inRange: number = search:range(1, 1, 4, enter, terrain)
+local routeFound = search:find(1, 1, 6, 1, math.huge, enter, terrain)
+local routeCost: number? = search:costTo(6, 1)
+
+-- The route starts at the first cell. Extra arguments reach the visit
+-- function, so one defined once creates no closure per call.
+local function collect(x: number, y: number, route: { number })
+  table.insert(route, Grid.key(x, y))
+end
+local route: { number } = {}
+search:path(6, 1, collect, route)
+
+-- Four-way searches and distances count orthogonal steps only.
+local fourWay: GridSearch = Grid.search()
+local fourWayRange: number = fourWay:range(1, 1, 4, enter, terrain)
+local steps: number = Grid.distance(1, 1, 6, 1)
+local kingSteps: number = Grid.distance(1, 1, 6, 4, true)
+
+-- Directions run counterclockwise from east; even numbers are diagonal.
+local northeastX, northeastY = Grid.neighbor(1, 1, 2)
+local facing: number? = Grid.direction(1, 1, northeastX, northeastY)
+
+-- previous gives each reached cell's step back toward the start.
+local backX, backY = search:previous(6, 1)
+
+-- An edge key names the wall between two orthogonal neighbors from either
+-- side.
+local walls: { [number]: boolean } = {}
+walls[Grid.edgeKey(1, 1, 1)] = true
+local sameWall = walls[Grid.edgeKey(2, 1, 5)] == true
+
+return {
+  inRange = inRange,
+  routeFound = routeFound,
+  routeCost = routeCost,
+  route = route,
+  fourWayRange = fourWayRange,
+  steps = steps,
+  kingSteps = kingSteps,
+  facing = facing,
+  backX = backX,
+  backY = backY,
+  sameWall = sameWall,
+}

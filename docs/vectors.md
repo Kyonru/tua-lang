@@ -314,6 +314,12 @@ For hexagonal maps, the built-in `Hex` module adds cell distance, neighbors,
 lines, rings and ranges, and converts between cells, pixels and offset
 coordinates. See [Hex grids](hex-grids.md).
 
+### Square grids
+
+For square maps, the built-in `Grid` module finds movement ranges and routes
+over terrain costs in four or eight directions. See
+[Square grids](square-grids.md).
+
 ## Runtime And Overrides
 
 `vec2(...)` lowers to a cached `require("brinevector")` constructor, and builds

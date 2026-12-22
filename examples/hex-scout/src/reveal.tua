@@ -1,0 +1,110 @@
+-- Cells appear in waves. A new map appears from its center, and the cells the
+-- scout uncovers appear from the cell where it lands. Each cell fades in a
+-- little above its place, then drops into it. A cell's look comes from the
+-- clock and the time its wave reaches it, which grows with its distance from
+-- where the wave starts.
+local WAVE_STEP = 0.06 -- seconds between rings
+local FADE = 0.25 -- seconds to fade in
+local DROP = 0.3 -- seconds to fall into place
+local LIFT = 18 -- pixels above its place while fading in
+local SETTLE = FADE + DROP
+
+local reveal = {
+  clock = 0,
+  -- When the new map has fully appeared. Input waits until then.
+  introEnd = 0,
+  centerQ = 0,
+  centerR = 0,
+  lift = LIFT,
+}
+
+-- When each cell's wave reaches it, by cell key.
+local startAt: { [number]: number } = {}
+-- Cells the scout has seen on its walk, waiting for it to land.
+local waiting: { number } = {}
+-- Cells being uncovered. The fog stays drawn beneath them until they settle.
+local uncovering: { number } = {}
+local overFog: { [number]: boolean } = {}
+
+function reveal.start(layout: HexLayout, columns: number, rows: number)
+  local centerQ, centerR = layout:fromOffset(math.floor(columns / 2), math.floor(rows / 2))
+  reveal.centerQ = centerQ
+  reveal.centerR = centerR
+  reveal.clock = 0
+  reveal.introEnd = 0
+  startAt = {}
+  waiting = {}
+  uncovering = {}
+  overFog = {}
+  for row = 0, rows - 1 do
+    for column = 0, columns - 1 do
+      local q, r = layout:fromOffset(column, row)
+      local start = Hex.distance(centerQ, centerR, q, r) * WAVE_STEP
+      startAt[Hex.key(q, r)] = start
+      reveal.introEnd = math.max(reveal.introEnd, start + SETTLE)
+    end
+  end
+end
+
+-- Keep a newly seen cell under the fog until the scout lands.
+function reveal.hold(key: number)
+  startAt[key] = math.huge
+  overFog[key] = true
+  table.insert(waiting, key)
+end
+
+-- Uncover the waiting cells in a wave from the cell where the scout landed.
+function reveal.wave(q: number, r: number)
+  for index = #waiting, 1, -1 do
+    local key = waiting[index]
+    local cellQ, cellR = Hex.unkey(key)
+    startAt[key] = reveal.clock + Hex.distance(q, r, cellQ, cellR) * WAVE_STEP
+    table.insert(uncovering, key)
+    waiting[index] = nil
+  end
+end
+
+function reveal.update(dt: number)
+  reveal.clock += dt
+  -- Stop drawing the fog under cells that have settled.
+  for index = #uncovering, 1, -1 do
+    local key = uncovering[index]
+    if reveal.clock >= startAt[key] + SETTLE then
+      overFog[key] = nil
+      uncovering[index] = uncovering[#uncovering]
+      uncovering[#uncovering] = nil
+    end
+  end
+end
+
+function reveal.introRunning(): boolean
+  return reveal.clock < reveal.introEnd
+end
+
+function reveal.isOverFog(q: number, r: number): boolean
+  return overFog[Hex.key(q, r)] == true
+end
+
+local function startOf(q: number, r: number): number
+  return startAt[Hex.key(q, r)] or -math.huge
+end
+
+-- A cell's alpha and vertical offset now. Once its wave has passed, a cell is
+-- fully shown at its place: alpha 1 and offset 0.
+function reveal.cell(q: number, r: number): (number, number)
+  local time = reveal.clock - startOf(q, r)
+  local alpha = math.smoothstep(0, FADE, time)
+  -- "backout" overshoots a little below the cell's place and settles back.
+  local fall = Tween.easing.backout(math.clamp((time - FADE) / DROP, 0, 1))
+  return alpha, -LIFT * (1 - fall)
+end
+
+-- An edge between two cells moves with the one its wave reaches later.
+function reveal.edge(q: number, r: number, otherQ: number, otherR: number): (number, number)
+  if startOf(otherQ, otherR) > startOf(q, r) then
+    return reveal.cell(otherQ, otherR)
+  end
+  return reveal.cell(q, r)
+end
+
+return reveal

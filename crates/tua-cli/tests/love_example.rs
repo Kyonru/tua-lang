@@ -123,6 +123,7 @@ fn hex_scout_example_packages_and_optionally_runs_with_love() {
         "src/main.tua",
         "src/conf.tua",
         "src/board.tua",
+        "src/reveal.tua",
         "src/smoke.tua",
     ] {
         fs::copy(example.join(file), project.path().join(file)).unwrap();
@@ -135,6 +136,9 @@ fn hex_scout_example_packages_and_optionally_runs_with_love() {
     assert!(result.status.success(), "{result:?}");
     assert!(project.path().join("dist/hex-scout.love").is_file());
     assert!(project.path().join("build/tuahex.lua").is_file());
+    assert!(project.path().join("build/tuagridsearch.lua").is_file());
+    assert!(project.path().join("build/tuatween.lua").is_file());
+    assert!(!project.path().join("build/tuagrid.lua").exists());
     assert!(!project.path().join("build/tuafixedstep.lua").exists());
 
     if let Some(love) = love_executable() {
@@ -151,6 +155,52 @@ fn hex_scout_example_packages_and_optionally_runs_with_love() {
         let output = wait_for_child_output(child, Duration::from_secs(30));
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("Hex native smoke passed"));
+    }
+}
+
+#[test]
+fn grid_tactics_example_packages_and_optionally_runs_with_love() {
+    let project = TempDir::new("grid-tactics-example");
+    let example = example_root("grid-tactics");
+    fs::create_dir_all(project.path().join("src")).unwrap();
+    for file in [
+        "tua.toml",
+        "src/main.tua",
+        "src/conf.tua",
+        "src/board.tua",
+        "src/smoke.tua",
+    ] {
+        fs::copy(example.join(file), project.path().join(file)).unwrap();
+    }
+    let result = tua()
+        .args(["package", "--target", "love", "--name", "grid-tactics"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(project.path().join("dist/grid-tactics.love").is_file());
+    for runtime in ["tuagrid", "tuagridsearch", "tuapriorityqueue", "tuarot"] {
+        assert!(project
+            .path()
+            .join(format!("build/{runtime}.lua"))
+            .is_file());
+    }
+    assert!(!project.path().join("build/tuahex.lua").exists());
+
+    if let Some(love) = love_executable() {
+        let mut command = Command::new(love);
+        command.arg(project.path().join("dist/grid-tactics.love"));
+        #[cfg(target_os = "macos")]
+        command.args(["-ApplePersistenceIgnoreState", "YES"]);
+        let child = command
+            .env("TUA_GRID_SMOKE", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = wait_for_child_output(child, Duration::from_secs(60));
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Grid native smoke passed"));
     }
 }
 

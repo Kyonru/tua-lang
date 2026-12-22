@@ -26,7 +26,7 @@ The remaining areas have no assigned release version or implementation order.
 | F15 | [Cinematic timelines](#f15-cinematic-timelines) | Future release | Author a coordinated sequence of game events |
 | F16 | [Navigation meshes and paths](#f16-navigation-meshes-and-paths) | Future release | Route agents through an authored level |
 | F17 | [Extensions and library ecosystem](#f17-extensions-and-library-ecosystem) | Future release | Reusable third-party helpers with typed APIs |
-| F18 | [Grid navigation and hex grids](#f18-grid-navigation-and-hex-grids) | Alongside F5 | Show a unit's movement range on a hex map and preview its route |
+| F18 | [Grid navigation and hex grids](#f18-grid-navigation-and-hex-grids) | Available | Show a unit's movement range on a hex or square map and preview its route |
 | F19 | [Turn-order scheduling](#f19-turn-order-scheduling) | Exploratory | Preview upcoming turns that match the order they then happen in |
 
 Use the same stock LÖVE compatibility, opt-in runtime inclusion, typed contracts,
@@ -313,24 +313,26 @@ and hexagonal maps.
 
 | Candidate capability | Purpose |
 | --- | --- |
-| Weighted search | Available for hex maps as [`Hex.search`](../hex-grids.md#movement-ranges-and-routes), with per-cell costs, costs that depend on the cell moved from, and impassable cells. Square grids with optional eight-way movement remain |
-| Movement range | Available for hex maps: `search:range` returns every cell within a budget, with the cost to reach it |
-| Reusable search results | Available for hex maps: `path`, `costTo` and `each` read the last search without searching again |
-| Priority queue | A binary heap backs `Hex.search` internally. A typed heap for game code remains |
+| Weighted search | Available as [`Hex.search`](../hex-grids.md#movement-ranges-and-routes) and [`Grid.search`](../square-grids.md#movement-ranges-and-routes), with per-cell costs, costs that depend on the cell moved from, and impassable cells. Square grids move four-way or [eight-way](../square-grids.md#diagonal-movement) |
+| Movement range | Available: `search:range` returns every cell within a budget, with the cost to reach it |
+| Reusable search results | Available: `path`, `costTo` and `each` read the last search without searching again |
+| Priority queue | Available as the typed [`PriorityQueue`](../priority-queues.md). The searches share their own internal heap |
 | Hex coordinates | Available as [`Hex`](../hex-grids.md): axial coordinates, integer keys, neighbors, distance, lines, rings and ranges |
 | Hex layout | Available as [`Hex.layout`](../hex-grids.md#draw-a-grid-and-pick-a-cell): pointy and flat layouts, hex to pixel, pixel to hex and offset coordinates |
 
-Square-grid searches should follow `Hex.search`: key cells by integer, reuse
-search buffers rather than building string keys, and measure searches on large
-maps under LuaJIT. The game supplies the cost of entering each cell. Terrain
-rules, unit abilities and movement animation stay in game code.
+Hex and square searches share one engine: they key cells by integer and reuse
+their buffers rather than building string keys. The game supplies the cost of
+entering each cell. Terrain rules, unit abilities and movement animation stay
+in game code.
 
 **Acceptance:** on a hex map with several terrain costs, highlight the cells a
 unit can reach with its movement points, preview the cheapest route to the
 hovered cell, then walk it. Repeat on a square map with eight-way movement.
 Compare search time and allocations with the current four-way search at the
-largest supported map size. The hex scout example and its replay meet the hex
-half, and its smoke mode measures hex searches on large maps.
+largest supported map size. The hex scout and grid tactics examples and their
+replays meet both halves. The grid tactics smoke mode compares `Grid.search`
+with `Rot.Path` on a 500 by 500 map: [the results](../square-grids.md#compared-with-rotpath)
+show faster searches and no allocation for repeated searches.
 
 ## F19 · Turn-order scheduling {#f19-turn-order-scheduling}
 
@@ -346,7 +348,9 @@ status effects and stat modifiers stay in game code.
 
 A preview runs the same step as a real turn, on a copy of the timeline. A
 preview that advances time in a different order from real turns shows the wrong
-turn order whenever a speed change expires.
+turn order whenever a speed change expires. [`PriorityQueue`](../priority-queues.md)
+already orders actors by time with ties in queue order, as the grid tactics
+example shows; a scheduler would add the preview and the extra-turn rules.
 
 **Acceptance:** preview the next ten turns for actors with different speeds,
 apply a speed change that expires after one turn, and verify that the preview
@@ -355,8 +359,8 @@ join or leave.
 
 ## Prioritization
 
-F5 and then F6 are the first proposed additions after 1.0, with F18 alongside
-them. F8 depends on none of them, so it can proceed separately. F19 is
+F5 and then F6 are the first proposed additions after 1.0. F18 is
+available. F8 depends on none of them, so it can proceed separately. F19 is
 exploratory. The remaining areas are evaluated against concrete
 game needs, supported platform scope, maintenance cost and performance. Existing
 production fixes and compatibility work continue across 1.x, and the

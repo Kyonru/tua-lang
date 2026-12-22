@@ -5,12 +5,14 @@ icon: lucide/hexagon
 # Hex grids
 
 `Hex` extends the [game math helpers](vectors.md) to hexagonal maps. It
-measures distance between cells, walks lines, rings and ranges, finds
-movement ranges and cheapest routes over terrain costs, and converts between
-cells, pixels and the offset coordinates of rectangular map files. Cells are
+measures distance between cells, walks lines, rings and ranges, works out
+what a unit can see, finds movement ranges and cheapest routes over terrain
+costs, and converts between cells, pixels and the offset coordinates of
+rectangular map files. Cells are
 plain numbers, so the helpers allocate nothing and suit per-frame picking and
 searches. `Hex` works in ordinary Lua and LÖVE games, and Tua
-bundles its runtime only when referenced.
+bundles its runtime only when referenced. [Square grids](square-grids.md)
+offer the same searches on square maps.
 
 ## Cells and directions
 
@@ -61,6 +63,17 @@ for _, cell in ipairs(CONE) do
 end
 ```
 
+`Hex.diagonal(q, r, index)` returns one of the six cells two steps away that
+sit between two neighbors. Diagonal `index`, from 1 to 6, lies between
+directions `index` and `index + 1`.
+
+`Hex.reflect(q, r, axis, centerQ, centerR)` mirrors a cell across a line
+through a center, which defaults to cell `0, 0`. `axis` is `"q"`, `"r"` or
+`"s"`, the cube coordinate the mirror keeps. On a pointy layout, `"r"`
+mirrors left and right; on a flat layout, `"q"` mirrors top and bottom. The
+other two axes mirror across lines turned 60 degrees. To mirror the other
+way, turn the reflected cell half a circle with `Hex.rotate(q, r, 3)`.
+
 ## Store cells in tables
 
 `Hex.key(q, r)` returns an integer for a cell, and `Hex.unkey(key)` returns
@@ -79,6 +92,43 @@ end
 
 Keys need whole-number coordinates between -33554431 and 33554431, and raise
 an error otherwise.
+
+## Walls and rivers between cells
+
+`Hex.edgeKey(q, r, direction)` returns an integer for the edge between a cell
+and its neighbor in a direction. Both cells give the same key, so a wall or a
+river stored once applies to moves in both directions:
+
+```luau
+local rivers: { [number]: boolean } = {}
+rivers[Hex.edgeKey(2, 0, 6)] = true
+
+local function enter(
+  q: number,
+  r: number,
+  fromQ: number,
+  fromR: number,
+  rivers: { [number]: boolean }
+): number?
+  local direction = Hex.direction(fromQ, fromR, q, r)
+  if direction ~= nil and rivers[Hex.edgeKey(fromQ, fromR, direction)] then
+    return 3 -- wading across costs more
+  end
+  return 1
+end
+```
+
+`Hex.unkeyEdge(key)` returns a cell and a direction from 1 to 3 that name the
+edge. Edge keys never equal cell keys, so one table can hold both.
+`layout:edge(q, r, direction)` returns the x and y of the edge's two ends,
+ready for `love.graphics.line`:
+
+```luau
+for key in pairs(rivers) do
+  local q, r, direction = Hex.unkeyEdge(key)
+  love.graphics.line(layout:edge(q, r, direction))
+end
+```
 
 ## Lines, rings and ranges
 
@@ -103,7 +153,8 @@ end)
 
 Extra arguments after the function are passed to it after `q` and `r`. A
 function defined once and given its data this way avoids creating a closure
-on every call:
+on every call. The checker types `q` and `r` but not the extra arguments, so
+annotate their parameters:
 
 ```luau
 local function mark(q: number, r: number, cells: { [number]: boolean })
@@ -119,6 +170,41 @@ ignores terrain; for movement costs and blocked cells, use a
 
 `Hex.round(q, r)` returns the cell nearest to fractional axial coordinates,
 such as a position between two cell centers.
+
+## Field of view
+
+`Hex.visible(q, r, radius, blocks, visit, ...)` calls `visit` for each cell
+within `radius` steps that a viewer on cell `q, r` can see. `blocks(q, r, ...)`
+says whether a cell blocks sight. A blocking cell is seen itself but hides
+the cells behind it. The viewer's cell comes first, then each ring outward.
+Extra arguments go to both functions, and returning `false` from `visit`
+stops early:
+
+```luau
+local function blocksSight(q: number, r: number, terrain: { [number]: string }): boolean
+  return terrain[Hex.key(q, r)] == "forest"
+end
+
+local function reveal(
+  q: number,
+  r: number,
+  _terrain: { [number]: string },
+  explored: { [number]: boolean }
+)
+  explored[Hex.key(q, r)] = true
+end
+
+Hex.visible(unitQ, unitR, 4, blocksSight, reveal, terrain, explored)
+```
+
+A cell is visible when a straight line from the viewer's cell to it passes no
+blocking cell. Where the line runs exactly between two cells, it counts as
+clear if it is clear on either side. Sight is therefore symmetric: when one
+open cell sees another, the other sees it too.
+
+Each cell checks its own line, so the work grows with the cube of the radius.
+In LÖVE on an Apple Silicon Mac, a radius of 10 took about 0.5 ms with
+LuaJIT's compiler off, LÖVE's default there, and about 0.1 ms with it on.
 
 ## Movement ranges and routes
 
@@ -187,6 +273,7 @@ end
 | `search:costTo(q, r)` | Cheapest cost to reach a cell, or `nil` |
 | `search:path(q, r, visit, ...)` | Visits the route from the start to a reached cell, start first; `false` if the cell was not reached |
 | `search:each(visit, ...)` | Visits each reached cell with its cost, cheapest first |
+| `search:previous(q, r)` | The cell before this one on its cheapest route, or `nil` for the start and cells not reached |
 | `search:count()` | Number of cells reached |
 
 `search:find(q, r, goalQ, goalR, budget, cost, ...)` finds the cheapest route
@@ -209,11 +296,48 @@ its `path` or `each` function.
 Zones of control, occupied cells and other unit rules stay in game code.
 Express them in the cost function, which can read the extra arguments.
 
+### Many units, one target
+
+To send many units to one cell, search once outward from the target. Each
+unit then reads `search:previous` on its own cell to find its next step, and
+`search:costTo` gives its remaining cost. The search runs backward, so the
+cost function returns the cost of the step a unit takes from `q, r` toward
+`fromQ, fromR`, and `nil` when a unit cannot stand on `q, r`:
+
+```luau
+local flow = Hex.search()
+
+local function toward(
+  q: number,
+  r: number,
+  fromQ: number,
+  fromR: number,
+  terrain: { [number]: string }
+): number?
+  if enter(q, r, fromQ, fromR, terrain) == nil then
+    return nil
+  end
+  return enter(fromQ, fromR, q, r, terrain)
+end
+
+flow:range(targetQ, targetR, math.huge, toward, terrain)
+
+for _, unit in ipairs(units) do
+  local nextQ, nextR = flow:previous(unit.q, unit.r)
+  if nextQ ~= nil and nextR ~= nil then
+    -- step the unit to nextQ, nextR
+  end
+end
+```
+
+When every step costs the same in both directions, the ordinary cost function
+works unchanged.
+
 In LÖVE on an Apple Silicon Mac, where LÖVE runs LuaJIT with its compiler
 off, a 12-point movement range on a 256 by 256 map with random terrain costs
 took about 0.5 ms. A route between opposite corners of that map took about
-100 ms, or about 30 ms with the compiler on. Run the hex scout example with `TUA_HEX_SMOKE=1` to measure
-on your own machine.
+110 ms, or about 25 ms with the compiler on. Run the hex scout example with
+`TUA_HEX_SMOKE=1` to measure on your own machine.
 
 ## Draw a grid and pick a cell
 
@@ -247,8 +371,10 @@ end
 | `layout:toPixel(q, r)` | Pixel center of a cell |
 | `layout:fromPixel(x, y)` | Cell under a pixel |
 | `layout:corners(q, r)` | Twelve numbers: the x and y of each corner, ready for `love.graphics.polygon` |
+| `layout:edge(q, r, direction)` | Four numbers: the x and y of each end of the edge toward a neighbor |
 | `layout:toOffset(q, r)` | Column and row of a cell |
 | `layout:fromOffset(column, row)` | Cell at a column and row |
+| `layout:offsetBounds(x, y, width, height)` | First column, first row, last column and last row that cover a rectangle of pixels |
 
 With `width` and `height`, cell spacing matches the sprite exactly. A pointy
 layout places cells `width` apart in a row and rows `height * 0.75` apart; a
@@ -290,11 +416,30 @@ simpler there, and back with `layout:toOffset(q, r)` to read the map again.
 Subtract 1 from Lua's 1-based array indices before converting, as above, so
 that the odd and even rows stay the same.
 
+`layout:offsetBounds(x, y, width, height)` returns the columns and rows that
+cover a rectangle of pixels. Loop over those instead of the whole map to draw
+only what is on screen:
+
+```luau
+local firstColumn, firstRow, lastColumn, lastRow =
+  layout:offsetBounds(cameraX, cameraY, screenWidth, screenHeight)
+for row = math.max(firstRow, 0), math.min(lastRow, rows - 1) do
+  for column = math.max(firstColumn, 0), math.min(lastColumn, columns - 1) do
+    local q, r = layout:fromOffset(column, row)
+    -- draw cell q, r
+  end
+end
+```
+
+The bounds include a margin of one cell, so they cover every cell that
+overlaps the rectangle. They can lie outside the map; limit them to the map,
+as above.
+
 ## API reference
 
 `Hex.layout(options)` returns a `HexLayout`. Its options table has the type
 `HexLayoutOptions`, with `HexOrientation` and `HexStagger` for its two
-choices. `Hex.search(options)` returns a `HexSearch`, with options of type
+choices. `HexAxis` names the axes of `Hex.reflect`. `Hex.search(options)` returns a `HexSearch`, with options of type
 `HexSearchOptions`. Each name can annotate game code. Layout and search
 methods use colon calls.
 For plain Lua, `local Hex = require("tuahex")` imports the same optional
@@ -307,13 +452,18 @@ runtime.
 | `Hex.round(q, r)` | Nearest cell to fractional coordinates |
 | `Hex.direction(fromQ, fromR, toQ, toR)` | Direction 1 to 6 to an adjacent cell, or `nil` |
 | `Hex.rotate(q, r, turns, centerQ, centerR)` | Cell turned counterclockwise in 60 degree steps |
+| `Hex.diagonal(q, r, index)` | Cell two steps away, between directions `index` and `index + 1` |
+| `Hex.reflect(q, r, axis, centerQ, centerR)` | Cell mirrored across an axis through a center |
 | `Hex.key(q, r)`, `Hex.unkey(key)` | Integer key for a cell, and the cell for a key |
+| `Hex.edgeKey(q, r, direction)`, `Hex.unkeyEdge(key)` | Integer key for the edge between neighbors, and a cell and direction 1 to 3 for a key |
 | `Hex.line`, `Hex.ring`, `Hex.range` | Call a function for each cell; `true` unless it returned `false` |
+| `Hex.visible(q, r, radius, blocks, visit)` | Call a function for each cell in sight; `true` unless it returned `false` |
 | `Hex.layout(options)` | Layout for pixels and offset coordinates |
 | `Hex.search(options)` | Reusable search for movement ranges and routes |
 
-Directions, radii, keys, visit functions, layout and search options,
-search budgets and step costs are checked, and invalid values raise an error
+Directions, diagonals, reflection axes, radii, keys, visit and blocking
+functions, layout and search options, rectangles, search budgets and step
+costs are checked, and invalid values raise an error
 at the calling line. A search whose cost function raises an error keeps no
 results. The pure coordinate functions
 accept any numbers and do not check them.
@@ -321,10 +471,14 @@ accept any numbers and do not check them.
 ## Try it
 
 The hex scout example highlights a scout's movement range on terrain with
-different costs and previews the cheapest route to the hovered cell. Routes
-beyond this turn's moves are planned and walked as far as the moves allow.
+different costs and previews the cheapest route to the hovered cell. The
+scout cannot see through forests and hills, and plans only through cells it
+has explored. A river along cell edges costs extra to cross, except at the
+road's bridge. Routes beyond this turn's moves are planned and walked as far
+as the moves allow. Press F to show the next step toward the hovered cell
+from every explored cell.
 
-![Hex scout example showing a highlighted movement range and a route preview](assets/features/hex-grids.png)
+![Hex scout example showing explored terrain, a river, a planned route and arrows toward the hovered cell](assets/features/hex-grids.png)
 
 *Captured by the example's automated replay.*
 
@@ -335,5 +489,5 @@ love build
 ```
 
 The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/hex.tua)
-builds a layout, picks the cell under a point, marks a range and finds a
-route.
+builds a layout, picks the cell under a point, marks a range, checks sight,
+keys a river edge and finds a route.

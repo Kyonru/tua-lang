@@ -1,0 +1,120 @@
+-- Measures grid searches at Rot.Path's largest map size, 500 x 500 cells,
+-- prints the results and quits. The tests run it with TUA_GRID_SMOKE=1. You
+-- can delete this file in your own game.
+local smoke = {
+  enabled = os.getenv("TUA_GRID_SMOKE") == "1",
+}
+
+local SIZE = 500
+local COSTS = { 1, 1, 1, 1, 1, 2, 2, 2, 3 }
+
+-- Cells are numbered from 1 to match Rot's grids. 0 marks a wall.
+local function open(x: number, y: number, _fromX: number, _fromY: number, map: { number }): number?
+  if x < 1 or y < 1 or x > SIZE or y > SIZE or map[(y - 1) * SIZE + x] == 0 then
+    return nil
+  end
+  return 1
+end
+
+local function terrain(
+  x: number,
+  y: number,
+  _fromX: number,
+  _fromY: number,
+  map: { number }
+): number?
+  if x < 1 or y < 1 or x > SIZE or y > SIZE then
+    return nil
+  end
+  local cost = map[(y - 1) * SIZE + x]
+  if cost == 0 then
+    return nil
+  end
+  return cost
+end
+
+local function measure(name: string, runs: number, search: () -> ())
+  search()
+  collectgarbage("collect")
+  local before = collectgarbage("count")
+  collectgarbage("stop")
+  local start = love.timer.getTime()
+  for _ = 1, runs do
+    search()
+  end
+  local milliseconds = (love.timer.getTime() - start) * 1000 / runs
+  local allocated = (collectgarbage("count") - before) / runs
+  collectgarbage("restart")
+  print(string.format("  %-40s %9.2f ms %10.1f KiB per run", name, milliseconds, allocated))
+end
+
+function smoke.run()
+  print("JIT", if jit then tostring((jit.status())) else "unavailable")
+  -- One map for both libraries: one cell in ten is a wall.
+  local map: { number } = {}
+  local walls = Rot.Map.arena(SIZE, SIZE)
+  local random = love.math.newRandomGenerator(42)
+  for y = 1, SIZE do
+    for x = 1, SIZE do
+      local cost = if random:random(10) == 1 then 0 else COSTS[random:random(#COSTS)]
+      if (x == 1 and y == 1) or (x == SIZE and y == SIZE) then
+        cost = 1
+      end
+      map[(y - 1) * SIZE + x] = cost
+      walls:set(x, y, cost ~= 0)
+    end
+  end
+  local fourWay = Grid.search()
+  local flood = Grid.search({
+    minStepCost = 0,
+  })
+  local eightWay = Grid.search({
+    diagonals = true,
+  })
+  print(SIZE .. " x " .. SIZE .. " map, four-way, every step costs 1")
+  local rotSteps = 0
+  measure("Rot.Path.astar", 3, function()
+    local route = assert(Rot.Path.astar(walls, 1, 1, SIZE, SIZE))
+    rotSteps = #route - 1
+  end)
+  measure("Rot.Path.dijkstra", 3, function()
+    assert(Rot.Path.dijkstra(walls, 1, 1, SIZE, SIZE))
+  end)
+  measure("Grid.search():find", 3, function()
+    assert(fourWay:find(1, 1, SIZE, SIZE, math.huge, open, map))
+  end)
+  measure("find without the estimate", 3, function()
+    assert(flood:find(1, 1, SIZE, SIZE, math.huge, open, map))
+  end)
+  -- Both libraries find a route of the same length.
+  assert(fourWay:costTo(SIZE, SIZE) == rotSteps and flood:costTo(SIZE, SIZE) == rotSteps)
+
+  print(SIZE .. " x " .. SIZE .. " map, eight-way, terrain costs 1 to 3")
+  measure("movement range, 12 points", 100, function()
+    eightWay:range(SIZE / 2, SIZE / 2, 12, terrain, map)
+  end)
+  measure("route across the map", 3, function()
+    assert(eightWay:find(1, 1, SIZE, SIZE, math.huge, terrain, map))
+  end)
+  measure("every reachable cell", 2, function()
+    eightWay:range(1, 1, math.huge, terrain, map)
+  end)
+  print("  " .. eightWay:count() .. " cells reachable")
+
+  print("PriorityQueue, 10000 pushes then 10000 pops")
+  local queue: PriorityQueue<number> = PriorityQueue.new()
+  measure("push and pop", 20, function()
+    for index = 1, 10000 do
+      queue:push(index, (index * 7919) % 1000)
+    end
+    local last = -1
+    while queue:count() > 0 do
+      local _, priority = queue:pop()
+      assert(priority and priority >= last)
+      last = priority
+    end
+  end)
+  print("Grid native smoke passed")
+end
+
+return smoke

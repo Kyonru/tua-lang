@@ -104,7 +104,9 @@ cells. They return an ordered array of `{ x, y }` points from start to goal, or
 `nil` when no path exists. An optional `passable(cell, x, y)` callback can adapt
 the search to domain-specific grid data. Current paths use unit movement costs;
 Dijkstra is useful when you want an uninformed search or a baseline to compare
-against A-star.
+against A-star. For movement costs, movement ranges, eight-way movement or
+repeated searches without allocation, use [`Grid.search`](square-grids.md)
+with `grid:get(x, y)` in its cost function.
 
 Handle the no-route case before drawing or following a path. A route is an
 array of grid coordinates, not a LOVE pixel path; convert each point using your

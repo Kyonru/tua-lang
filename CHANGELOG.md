@@ -13,8 +13,30 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   pixels and the offset coordinates of rectangular map files, and returns
   cell corners ready for `love.graphics.polygon`. Cells are plain numbers, so
   the helpers allocate nothing, and repeated searches reuse their tables.
+  `Hex.visible` finds the cells a unit can see past blocking terrain, with
+  symmetric sight. `Hex.edgeKey` keys the edge between two cells for walls
+  and rivers, and `layout:edge` returns its ends for drawing.
+  `layout:offsetBounds` gives the columns and rows on screen.
+  `search:previous` gives each reached cell's step back toward the start, so
+  one search from a target guides many units. `Hex.diagonal` and
+  `Hex.reflect` complete the coordinate helpers.
 - Add the hex scout example: a movement range on terrain with different
-  costs, route previews, and routes walked across several turns.
+  costs, route previews, and routes walked across several turns. The scout
+  explores under fog of war, pays extra to cross a river except at its
+  bridge, and can show the step toward the hovered cell from every explored
+  cell. Each new map appears in a wave from its center, with every cell
+  fading in and dropping into place, and the cells the scout uncovers appear
+  in a wave from where it lands.
+- Add the optional `Grid` module for square grids. `Grid.search` finds
+  movement ranges and cheapest routes over terrain costs in four or eight
+  directions, with a configurable diagonal cost and no squeezing past wall
+  corners unless allowed. It shares its search engine with `Hex.search`. On a
+  500 by 500 map it finds routes faster than `Rot.Path`, and repeated searches
+  allocate nothing. `Grid.edgeKey` keys walls between orthogonal neighbors.
+- Add the optional `PriorityQueue` module: a typed queue that returns the item
+  with the lowest priority first, with equal priorities in the order added.
+- Add the grid tactics example: three units take turns in order of time from a
+  priority queue and move with eight-way movement ranges and route previews.
 
 ## [1.0.0] - 2026-12-22
 

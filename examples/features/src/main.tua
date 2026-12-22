@@ -108,6 +108,8 @@ local CleanupScope = require("cleanup_scope")
 local TimerExample = require("timers")
 local FixedStepExample = require("fixed_step")
 local HexExample = require("hex")
+local GridExample = require("grid")
+local PriorityQueueExample = require("priority_queue")
 local ResourceExample = require("resources")
 local Store = require("store")
 local Input = require("input")
@@ -137,6 +139,8 @@ return {
   timers = TimerExample,
   fixedStep = FixedStepExample,
   hex = HexExample,
+  grid = GridExample,
+  priorityQueue = PriorityQueueExample,
   resources = ResourceExample,
   boundedQueue = BoundedQueue,
   readonly = Readonly,

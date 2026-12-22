@@ -1,0 +1,234 @@
+-- Grid tactics: collect every gem. Units take turns in order of time; the
+-- highlighted cells are the active unit's movement range. Hover a cell to
+-- preview the cheapest route, and click to move there.
+local board = require("board")
+local smoke = require("smoke")
+
+local TERRAIN_COLOR: { [string]: { number } } = {
+  floor = love.math.rgb(196, 186, 160),
+  rubble = love.math.rgb(150, 132, 110),
+  wall = love.math.rgb(62, 58, 66),
+}
+local TERRAIN_NAME: { [string]: string } = {
+  floor = "Floor",
+  rubble = "Rubble",
+  wall = "Wall",
+}
+local UNIT_COLOR: { [string]: { number } } = {
+  Ada = love.math.rgb(232, 96, 84),
+  Bram = love.math.rgb(84, 148, 232),
+  Cyd = love.math.rgb(120, 196, 96),
+}
+local OUTLINE = love.math.rgba(20, 24, 28, 70)
+local REACHABLE = love.math.rgba(120, 200, 255, 120)
+local PEBBLE = love.math.rgba(92, 78, 64, 150)
+local HOVER = love.math.rgb(255, 255, 255)
+local ROUTE = love.math.rgb(255, 236, 140)
+local ROUTE_LATER = love.math.rgba(255, 236, 140, 100)
+local GEM = love.math.rgb(150, 110, 255)
+local GEM_LIGHT = love.math.rgb(220, 205, 255)
+local INK = love.math.rgb(28, 32, 38)
+local TEXT = love.math.rgb(236, 236, 228)
+local MUTED = love.math.rgb(160, 164, 168)
+local LEGEND =
+  "Moves to enter: floor 1, rubble 2. Diagonal steps cost 1.4 times as much and cannot pass a wall corner."
+
+local cell = board.cell
+
+local function formatMoves(value: number): string
+  if value % 1 == 0 then
+    return string.format("%d", value)
+  end
+  return string.format("%.1f", value)
+end
+
+-- Route drawing keeps the previous point between path visits, so drawing a
+-- route each frame creates no closures.
+local hasPrevious = false
+local previousX = 0
+local previousY = 0
+
+local function drawRouteStep(x: number, y: number, search: GridSearch, moves: number)
+  local centerX, centerY = board.center(x, y)
+  local cost = search:costTo(x, y) or math.huge
+  love.graphics.setColor(if cost <= moves then ROUTE else ROUTE_LATER)
+  if hasPrevious then
+    love.graphics.line(previousX, previousY, centerX, centerY)
+  end
+  love.graphics.circle("fill", centerX, centerY, 4)
+  hasPrevious = true
+  previousX = centerX
+  previousY = centerY
+end
+
+-- The search that holds a route to the hovered cell, if there is one.
+local function hoveredSearch(): GridSearch?
+  if board.walking or board.won or not board.hovering then
+    return nil
+  end
+  if board.reach:reached(board.hoverX, board.hoverY) then
+    return board.reach
+  end
+  if board.planned then
+    return board.plan
+  end
+  return nil
+end
+
+local function drawRoute()
+  local search = hoveredSearch()
+  local active = board.active
+  if search == nil or active == nil then
+    return
+  end
+  hasPrevious = false
+  love.graphics.setLineWidth(4)
+  search:path(board.hoverX, board.hoverY, drawRouteStep, search, active.moves)
+  love.graphics.setLineWidth(1)
+end
+
+local function drawGem(x: number, y: number)
+  local centerX, centerY = board.center(x, y)
+  love.graphics.setColor(GEM)
+  love.graphics.polygon(
+    "fill",
+    centerX,
+    centerY - 11,
+    centerX + 9,
+    centerY,
+    centerX,
+    centerY + 11,
+    centerX - 9,
+    centerY
+  )
+  love.graphics.setColor(GEM_LIGHT)
+  love.graphics.circle("fill", centerX - 2, centerY - 3, 2.5)
+end
+
+local function drawPebbles(x: number, y: number)
+  love.graphics.setColor(PEBBLE)
+  love.graphics.circle("fill", x - 9, y - 7, 3)
+  love.graphics.circle("fill", x + 8, y - 3, 2.5)
+  love.graphics.circle("fill", x - 2, y + 9, 3.5)
+end
+
+local function drawUnits()
+  for _, unit in ipairs(board.units) do
+    local x, y = board.unitPosition(unit)
+    love.graphics.setColor(UNIT_COLOR[unit.name])
+    love.graphics.circle("fill", x, y, 13)
+    love.graphics.setColor(INK)
+    love.graphics.setLineWidth(if unit == board.active then 4 else 2)
+    love.graphics.circle("line", x, y, 13)
+    love.graphics.setLineWidth(1)
+    love.graphics.print(string.sub(unit.name, 1, 1), x - 4, y - 7)
+  end
+end
+
+local function drawHud()
+  local active = board.active
+  love.graphics.setColor(TEXT)
+  local status = "Time " .. formatMoves(board.clock)
+  if active then
+    status ..= "    " .. active.name .. " moves " .. active.moves
+  end
+  local upcoming = board.queue:peek()
+  if upcoming then
+    status ..= "    Next " .. upcoming.name
+  end
+  status ..= "    Gems left " .. board.gemsLeft
+  love.graphics.print(status, 24, 18)
+  local hint = "Click a cell to move there. Space waits. N makes a new map."
+  if board.won then
+    hint = "Every gem collected at time " .. formatMoves(board.clock) .. ". Press N for a new map."
+  end
+  love.graphics.print(hint, 24, 38)
+  if board.hovering then
+    local kind = board.terrain[Grid.key(board.hoverX, board.hoverY)]
+    local detail = TERRAIN_NAME[kind]
+    local search = hoveredSearch()
+    if search ~= nil then
+      local cost = search:costTo(board.hoverX, board.hoverY) or 0
+      detail ..= " - route costs " .. formatMoves(cost)
+    elseif kind ~= "wall" and not board.walking and not board.won then
+      detail ..= " - no route"
+    end
+    love.graphics.print(detail, 24, 444)
+  end
+  love.graphics.setColor(MUTED)
+  love.graphics.print(LEGEND, 24, 462)
+end
+
+local function drawHover()
+  if not board.hovering then
+    return
+  end
+  local x, y = board.center(board.hoverX, board.hoverY)
+  love.graphics.setColor(HOVER)
+  love.graphics.setLineWidth(2)
+  love.graphics.rectangle("line", x - cell / 2 + 1, y - cell / 2 + 1, cell - 2, cell - 2)
+  love.graphics.setLineWidth(1)
+end
+
+function love.load()
+  if smoke.enabled then
+    smoke.run()
+    love.event.quit(0)
+    return
+  end
+  board.generate(1)
+end
+
+function love.update(dt: number)
+  board.update(dt)
+end
+
+function love.draw()
+  love.graphics.clear(INK[1], INK[2], INK[3])
+  for y = 0, board.rows - 1 do
+    for x = 0, board.columns - 1 do
+      local key = Grid.key(x, y)
+      local centerX, centerY = board.center(x, y)
+      local left = centerX - cell / 2
+      local top = centerY - cell / 2
+      local kind = board.terrain[key]
+      love.graphics.setColor(TERRAIN_COLOR[kind])
+      love.graphics.rectangle("fill", left, top, cell, cell)
+      if kind == "rubble" then
+        drawPebbles(centerX, centerY)
+      end
+      if not board.walking and not board.won and board.reach:reached(x, y) then
+        love.graphics.setColor(REACHABLE)
+        love.graphics.rectangle("fill", left, top, cell, cell)
+      end
+      love.graphics.setColor(OUTLINE)
+      love.graphics.rectangle("line", left, top, cell, cell)
+      if board.gems[key] then
+        drawGem(x, y)
+      end
+    end
+  end
+  drawHover()
+  drawRoute()
+  drawUnits()
+  drawHud()
+end
+
+function love.mousemoved(x: number, y: number)
+  board.pointer(x, y)
+end
+
+function love.mousepressed(x: number, y: number, button: number)
+  if button == 1 then
+    board.pointer(x, y)
+    board.click()
+  end
+end
+
+function love.keypressed(key: string)
+  if key == "space" or key == "return" then
+    board.wait()
+  elseif key == "n" then
+    board.generate(board.seed + 1)
+  end
+end
