@@ -7,9 +7,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
-- Forward LÖVE keyboard presses and releases to `input()` to catch short
-  taps between polls. The bundled player supports both key and scancode
-  bindings. Existing games can continue polling without callbacks.
+- Give a screen its own `controls` player or list of players. `Screens` handles
+  event forwarding, polling, overlay input and cleanup on scene changes.
+- Capture quick keyboard, mouse, gamepad and joystick button taps with
+  `input()`. Use `controls:attach()` in `love.load` or forward individual
+  events. Bind wheel directions to actions or read fractional scroll with
+  `controls:wheelDelta()`. Existing games can continue polling without callbacks.
 - Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
   and owners, reusable query and contact outputs, sensors, collision groups,
   one-way and moving platforms, a platformer character controller, native fixture

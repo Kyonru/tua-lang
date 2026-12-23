@@ -2,22 +2,31 @@ local flow = require("flow")
 local session = require("session")
 local ui = require("ui")
 
+local controls = input({
+  controls = {
+    resume = { "key:escape", "key:return" },
+    restart = { "key:r" },
+    title = { "key:t" },
+  },
+})
+
 local pause: Screen<> = {
+  controls = controls,
   drawBelow = true,
+  update = function(_dt: number)
+    if controls:pressed("resume") then
+      flow.resume()
+    elseif controls:pressed("restart") then
+      flow.restart(session.round)
+    elseif controls:pressed("title") then
+      flow.toTitle()
+    end
+  end,
   draw = function()
     love.graphics.setColor(0.03, 0.06, 0.09, 0.8)
     love.graphics.rectangle("fill", 0, 0, love.graphics.getDimensions())
     ui.heading("Paused")
     ui.hint("Escape or Enter to resume   R: restart   T: title")
-  end,
-  keypressed = function(key: string)
-    if key == "escape" or key == "return" then
-      flow.resume()
-    elseif key == "r" then
-      flow.restart(session.round)
-    elseif key == "t" then
-      flow.toTitle()
-    end
   end,
 }
 

@@ -45,6 +45,7 @@ local scene = stateMachine({
 })
 
 function love.load(args)
+  player.controls:attach()
   game.best = save.load()
   world.reset()
   player.reset(world.width / 2, world.height / 2)
@@ -61,14 +62,6 @@ function love.load(args)
       scene:play()
     end
   end
-end
-
-function love.keypressed(key: string, scancode: string, repeated: boolean)
-  player.controls:keypressed(key, scancode, repeated)
-end
-
-function love.keyreleased(key: string, scancode: string)
-  player.controls:keyreleased(key, scancode)
 end
 
 function love.update(dt: number)

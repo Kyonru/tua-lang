@@ -9,16 +9,23 @@ icon: lucide/gamepad-2
 controller inputs to names like `jump` and `move`. Tua checks those names
 and infers whether a read returns one number or two.
 
-Create the player once during setup, call `controls:update()` once near the
+Using [Screens](screens.md#give-a-screen-its-own-controls)? Assign the player
+to the screen's `controls` field. The stack handles event forwarding, polling,
+pause and cleanup. Read actions directly in the screen's `update` callback.
+
+For standalone input, create the player once and call `controls:update()` near the
 start of each `love.update`, then read values and edge states for that frame.
-Polling alone can miss a key pressed and released between updates.
-[Forward keyboard events](#catch-short-keyboard-taps) for short taps.
+For short taps and scrolling, call [`controls:attach()`](#capture-short-taps)
+once in `love.load`. Polling alone can miss a press and release between frames.
 For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#preserve-input-between-ticks).
 
 | Task | Start with… |
 | --- | --- |
+| Activate controls only while a scene is playing | [Screen controls](screens.md#give-a-screen-its-own-controls) |
 | Define actions and directional movement | [Controls and pairs](#controls-and-pairs) |
-| Catch a quick press and release between frames | [Keyboard events](#catch-short-keyboard-taps) |
+| Catch a quick press and release between frames | [Automatic forwarding](#capture-short-taps) |
+| Route events yourself | [Manual forwarding](#forward-events-manually) |
+| Scroll a menu or zoom smoothly | [Mouse wheel](#mouse-wheel) |
 | Bind keyboard, mouse or controller inputs | [Source strings](#source-strings) |
 | Track pointer movement for aiming | [Pointer position and movement](#pointer-position-and-movement) |
 | Read the complete runtime surface | [Runtime API](#runtime-api) |
@@ -32,13 +39,18 @@ For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#
         right = { "key:right", "key:d", "axis:leftx+" },
         up = { "key:up", "key:w", "axis:lefty-" },
         down = { "key:down", "key:s", "axis:lefty+" },
-        confirm = { "key:return", "button:a" },
+        confirm = { "key:return", "mouse:1", "button:a" },
       },
       pairs = {
         move = { "left", "right", "up", "down" },
       },
+      joystick = love.joystick.getJoysticks()[1],
       deadzone = 0.25,
     })
+
+    function love.load()
+      controls:attach()
+    end
 
     function love.update(dt: number)
       controls:update()
@@ -60,13 +72,18 @@ For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#
         right = { "key:right", "key:d", "axis:leftx+" },
         up = { "key:up", "key:w", "axis:lefty-" },
         down = { "key:down", "key:s", "axis:lefty+" },
-        confirm = { "key:return", "button:a" },
+        confirm = { "key:return", "mouse:1", "button:a" },
       },
       pairs = {
         move = { "left", "right", "up", "down" },
       },
+      joystick = love.joystick.getJoysticks()[1],
       deadzone = 0.25,
     })
+
+    function love.load()
+      controls:attach()
+    end
 
     function love.update(dt)
       controls:update()
@@ -78,14 +95,16 @@ For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#
     end
     ```
 
-**Feature tour.** The tour defines keyboard and controller bindings with named controls.
+**Feature tour.** The tour shows named bindings and a manually forwarded wheel event.
 Open
 [`input.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/input.tua).
 See the [build and run instructions](examples.md#examplesfeatures).
 
 ```mermaid
 flowchart LR
-    Device["Keyboard / mouse / gamepad"] --> Poll["controls:update()"]
+    Device["Keyboard / mouse / controller"] -->|Held values| Poll["controls:update()"]
+    Device -->|Optional callbacks| Events["Taps and scrolling"]
+    Events --> Poll
     Poll --> State["Frame's held values and edges"]
     State --> Game["Movement and actions"]
 ```
@@ -133,11 +152,49 @@ Holding Space does not repeatedly trigger the action. Use `down("interact")`
 instead if the action should run every frame while held. Merge these callbacks
 with your existing update and draw functions when integrating the example.
 
-## Catch short keyboard taps
+## Capture short taps
 
-For actions like jumping or firing, add these two callbacks to the example
-above. If your game already has the callbacks, add the forwarding lines to
-them. Keep `controls:update()` in `love.update`.
+To catch a quick Space tap in the example above, insert this before
+`love.update`. If you already have a `love.load`, add the call there.
+
+```tua
+function love.load()
+  controls:attach()
+end
+```
+
+This forwards keyboard, mouse button, wheel, gamepad and joystick button
+events. Keep calling `controls:update()` once per frame. Stick positions,
+triggers, hats and pointer positions still use polling.
+
+With event forwarding active, held bindings across devices contribute to the
+same actions. Moving the mouse or pressing a key won't retrigger a held
+gamepad button. Use `getActiveDevice()` to choose button prompts. Polling
+alone keeps Baton's active-device filtering.
+
+Attach each player that should receive events. Each player only accepts
+controller buttons from its configured joystick. Keyboard and mouse events
+go to every attached player and use that player's own bindings.
+
+- Define your LÖVE callbacks before attaching. Tua records events first, then
+  calls the existing handler once with its original arguments and return values.
+- Attaching the same player twice is safe. Call `controls:detach()` when the
+  player leaves. The last detach restores callbacks that Tua still owns.
+- Replacing a callback after attaching bypasses automatic forwarding for that
+  event. Use manual forwarding if your game changes handlers or needs to
+  consume menu input before it reaches gameplay.
+
+See [Starfall](examples.md#examplesstarfall) for one Start action shared by
+Enter, Space, a click and gamepad A.
+
+<a id="catch-short-keyboard-taps"></a>
+
+## Forward events manually
+
+Use this approach instead of attaching when you need to decide which player
+gets an event. Forward both the press and release. For keyboard controls, pass
+the scancode for layout-independent bindings and the repeat flag to ignore
+repeated presses.
 
 ```tua
 function love.keypressed(key: string, scancode: string, repeated: boolean)
@@ -149,8 +206,24 @@ function love.keyreleased(key: string, scancode: string)
 end
 ```
 
-The callbacks record transitions for the next update. This table assumes
-the action was released at the previous update.
+| LÖVE callback | Forward to the player |
+| --- | --- |
+| `love.mousepressed(x, y, button)` | `controls:mousepressed(button)` |
+| `love.mousereleased(x, y, button)` | `controls:mousereleased(button)` |
+| `love.gamepadpressed(joystick, button)` | `controls:gamepadpressed(joystick, button)` |
+| `love.gamepadreleased(joystick, button)` | `controls:gamepadreleased(joystick, button)` |
+| `love.joystickpressed(joystick, button)` | `controls:joystickpressed(joystick, button)` |
+| `love.joystickreleased(joystick, button)` | `controls:joystickreleased(joystick, button)` |
+| `love.wheelmoved(x, y)` | `controls:wheelmoved(x, y)` |
+
+Gamepad buttons use names like `"a"`. Raw joystick buttons use numbers like
+`1`. Mouse forwarding takes just the button number. Keep the callback's
+coordinates for picking at click time.
+
+## Read a tap
+
+Both forwarding methods publish transitions on the next `update()`. This
+table assumes the action was released at the previous update.
 
 | What happened since the last update | `pressed` | `released` | `down` |
 | --- | --- | --- | --- |
@@ -160,14 +233,10 @@ the action was released at the previous update.
 | No input | false | false | false |
 
 `get()`, `getRaw()` and `down()` use the final polled state. A tap can
-trigger a jump without adding any held movement. Repeated keypresses are
-ignored when you pass LÖVE's repeat flag. Several taps in a frame set
-the same two flags. Keep a separate event queue if order or counts matter.
-
-Forward both callbacks to each player that should receive them. The player
-matches `key:` and `sc:` bindings and updates directional pairs. Pass the
-scancode for layout-independent controls. Mouse and gamepad input still
-use polling. Tua leaves your LÖVE callbacks in place.
+trigger a jump without adding any held movement. Several taps in a frame set the
+same two flags. Keep a separate event queue if order or counts matter.
+While one binding holds an action down, pressing a second binding for that
+action does not trigger another press. Forwarding updates directional pairs too.
 
 See the [fixed-step example](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/fixed-step/src/main.tua)
 for a jump that survives a frame with no simulation ticks.
@@ -218,6 +287,7 @@ unknown control names in pairs, and invalid deadzones report `TL5008`.
 | `key:<KeyConstant>` | Keyboard key | `"key:return"` |
 | `sc:<Scancode>` | Layout-independent keyboard scancode | `"sc:w"` |
 | `mouse:<button>` | Numeric mouse button | `"mouse:1"` |
+| `wheel:<direction>` | Scroll up, down, left or right | `"wheel:up"` |
 | `axis:<axis><+|->` | Gamepad axis or numeric joystick axis direction | `"axis:leftx-"` |
 | `button:<button>` | Gamepad button or numeric joystick button | `"button:a"` |
 | `hat:<hat><direction>` | Numeric joystick hat and LOVE hat direction | `"hat:1u"` |
@@ -235,6 +305,41 @@ local controls = input({
   joystick = joysticks[1],
 })
 ```
+
+## Mouse wheel
+
+Use a named direction to step through a menu. For smooth zoom or scrolling,
+read the summed horizontal and vertical movement with `wheelDelta()`.
+
+```tua
+local controls = input({
+  controls = {
+    nextItem = { "wheel:down" },
+    previousItem = { "wheel:up" },
+  },
+})
+
+function love.load()
+  controls:attach()
+end
+
+function love.update(dt: number)
+  controls:update()
+  if controls:pressed("nextItem") then
+    print("Next item")
+  end
+  local dx, dy = controls:wheelDelta()
+  if dx ~= 0 or dy ~= 0 then
+    print("Scroll", dx, dy)
+  end
+end
+```
+
+Positive x scrolls right and positive y scrolls up. Each direction acts like
+a short tap. A wheel-only action reports both `pressed` and `released` and
+never stays down. Opposite scrolls can trigger both directions even when
+their deltas cancel. The totals preserve fractions and reset on the next
+update. Neither wheel method requires `pointer = true`.
 
 ## Pointer Position And Movement
 
@@ -288,6 +393,13 @@ end
 | Method | Result |
 | --- | --- |
 | `update()` | Poll all sources and update frame state. |
+| `attach()` | Start automatic LÖVE event forwarding. |
+| `detach()` | Stop forwarding events automatically for this player. |
+| `mousepressed(button)`, `mousereleased(button)` | Forward a numeric mouse button. |
+| `gamepadpressed(joystick, button)`, `gamepadreleased(joystick, button)` | Forward a named gamepad button. |
+| `joystickpressed(joystick, button)`, `joystickreleased(joystick, button)` | Forward a numeric joystick button. |
+| `wheelmoved(x, y)` | Forward a horizontal and vertical scroll event. |
+| `wheelDelta()` | Read accumulated scroll for the latest update as two numbers. |
 | `keypressed(key, scancode?, repeated?)` | Record a keyboard press for the next update. A true repeat flag skips the event. |
 | `keyreleased(key, scancode?)` | Record a keyboard release for the next update. |
 | `get(name)` | Scalar control value or pair x and y after the deadzone. |
@@ -320,8 +432,10 @@ local controls = __tua_input({
 
 `tua build` writes the bundled MIT-licensed `baton.lua` only when generated Lua
 requires it. A project-provided `src/baton.lua` is copied instead and is never
-overwritten. Keyboard event forwarding is a Tua extension to Baton. A
-replacement needs to implement the methods your game calls.
+overwritten. Event forwarding and wheel input are Tua extensions to Baton. A
+replacement needs to implement the methods your game calls. For automatic
+screen controls, use the bundled player or a replacement that also supports
+the screen lifecycle hook `_screenInput(active)`.
 
 An explicit `input` binding also disables the helper for the remainder of that
 file:

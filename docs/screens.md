@@ -70,10 +70,46 @@ of a given screen table at a time.
 leave both. `reset(game, round)` also restarts a game that is already open
 below. Covered screens leave without resuming first.
 
+## Give a screen its own controls
+
+Create a player with [`input()`](input.md) and assign it to the screen's
+`controls` field. Read actions through the local player so Tua can check the
+names. The stack forwards button and wheel events and polls the player before
+the screen updates. You only need to call `screens:update(dt)` in the game loop.
+
+| When | What happens to the player |
+| --- | --- |
+| A screen opens | Forwarding starts. Keys already held count as held without generating a fresh press. |
+| A menu covers the screen | By default, the player stops receiving events. Held values, taps, wheel movement and pointer deltas clear. |
+| The menu closes | The player resumes from the current device state. Menu taps stay in the menu. |
+| The screen leaves | The stack releases the player once no other screen in the stack uses it. |
+| The stack closes | All its players detach. Independent global controls keep working. |
+
+Leave `attach()`, `detach()`, event forwarding and polling to the stack for
+these players. A screen can reuse its bindings on the next visit. Each player
+can belong to one stack at a time. Keep [global shortcuts](#global-shortcuts)
+on their own player so leaving a screen cannot disable them.
+
 ## Create a pause overlay
+
+Run this as a LÖVE entry module. Escape opens the menu. Enter fires during
+gameplay and resumes from the menu. The same Enter press never does both.
 
 ```luau
 local screens = Screens.new()
+local gameplay = input({
+  controls = {
+    pause = { "key:escape" },
+    fire = { "key:return", "mouse:1" },
+  },
+})
+local menu = input({
+  controls = {
+    resume = { "key:escape", "key:return" },
+    quit = { "key:q" },
+  },
+})
+local shots = 0
 local title: Screen<> = {
   draw = function()
     love.graphics.print("Title", 32, 32)
@@ -81,41 +117,42 @@ local title: Screen<> = {
 }
 
 local pause: Screen<> = {
+  controls = menu,
   drawBelow = true,
+  update = function(_dt: number)
+    if menu:pressed("resume") then
+      screens:pop()
+    elseif menu:pressed("quit") then
+      screens:reset(title)
+    end
+  end,
   draw = function()
     love.graphics.setColor(0, 0, 0, 0.65)
     love.graphics.rectangle("fill", 0, 0, love.graphics.getDimensions())
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("Paused — Escape to resume, Q to quit", 32, 32)
-  end,
-  keypressed = function(key: string)
-    if key == "escape" then
-      screens:pop()
-    elseif key == "q" then
-      screens:reset(title)
-    end
+    love.graphics.print("Paused — Enter to resume, Q for title", 32, 64)
   end,
 }
 
 local game: Screen<number> = {
+  controls = gameplay,
   enter = function(_visit: ScreenVisit, round: number)
     print("Playing round", round)
   end,
-  keypressed = function(key: string)
-    if key == "escape" then
+  update = function(_dt: number)
+    if gameplay:pressed("pause") then
       screens:push(pause)
+    elseif gameplay:pressed("fire") then
+      shots += 1
     end
+  end,
+  draw = function()
+    love.graphics.print(`Shots: {shots}`, 32, 32)
   end,
 }
 
 function love.load()
   screens:switch(game, 1)
-end
-
-function love.keypressed(key: string, scancode: string, repeated: boolean)
-  if not repeated then
-    screens:keypressed(key, scancode, repeated)
-  end
 end
 
 function love.update(dt: number)
@@ -131,6 +168,8 @@ function love.quit()
 end
 ```
 
+### Choose what continues under a menu
+
 By default only the top screen updates, draws and receives forwarded events.
 Set the following properties to allow the screen immediately below it to
 participate. Several adjacent overlays can opt in to the same behavior.
@@ -139,7 +178,13 @@ participate. Several adjacent overlays can opt in to the same behavior.
 | --- | --- |
 | `drawBelow = true` | Bottom to top, including the visible game beneath a pause menu. |
 | `updateBelow = true` | Bottom to top, including background simulation. |
-| `inputBelow = true` | Top to bottom, for every forwarded event except `resize`. |
+| `inputBelow = true` | Keep the screen below listening for input. Forward raw events from top to bottom. |
+
+These settings are independent. For a translucent pause menu, use
+`drawBelow` alone. For a HUD that lets the game continue, enable all three.
+With only `updateBelow`, the game keeps simulating with neutral controls.
+With only `inputBelow`, its player receives input but its `update` stays paused.
+Every overlay between a screen and the top must allow input through.
 
 `resize` always reaches every open screen, from bottom to top, because they
 share one window. A game under a pause menu can update its layout before it is
@@ -161,27 +206,80 @@ accumulate elapsed time for covered screens.
 ### One press acts in one screen
 
 A change ends the current frame for the stack. If the change happens before
-`screens:update(dt)`, such as in a key event, that one call does nothing. The
-new or resumed screen first updates in the next frame, so the press that opened
+`screens:update(dt)`, such as in a key event, the stack skips screen updates
+on that call. The new or resumed screen first updates in the next frame, so the press that opened
 it does not also count as `controls:pressed(...)` there. Text typed by that key
 press is not sent to the new screen either.
 
-Poll [Input](input.md) players in the host `love.update`, before the stack
-updates. A player polled inside a screen misses the frames when that screen does
-not run, and can report an old press as a new one.
+The stack samples its players on entry, on resume and during a skipped
+update so buffered taps cannot trigger the next screen.
+A held button still reports `down()` on resume. Use `pressed()` for one-shot
+actions. In tests, call `update` once after a change outside the update loop
+before checking what the new screen does.
+
+### Local multiplayer
+
+Give the screen a list of players. Each keeps its own bindings and optional
+joystick. A player shared by screens on one stack is polled once. Use
+separate players for independent stacks.
+
+```luau
+local first = input({ controls = { jump = { "key:w" } } })
+local second = input({ controls = { jump = { "key:up" } } })
+local players: { ScreenInput } = { first, second }
+
+local match: Screen<> = {
+  controls = players,
+  update = function(_dt: number)
+    if first:pressed("jump") then
+      print("Player one jumped")
+    end
+    if second:pressed("jump") then
+      print("Player two jumped")
+    end
+  end,
+}
+```
+
+You can also write `controls = { first, second }` directly. `ScreenInput`
+describes the methods the stack needs. Use the original variables to query
+each player's exact actions.
+
+### Global shortcuts
+
+For input that should work across every menu and scene, keep a separate
+player in the host. Add the attach call to `love.load` and poll it before the
+stack in `love.update`. This example toggles a debug display even while paused.
 
 ```luau
 local screens = Screens.new()
-local controls = input({ controls = { fire = { "key:return" } } })
+local shortcuts = input({ controls = { debug = { "key:f3" } } })
+local showDebug = false
+
+function love.load()
+  shortcuts:attach()
+end
 
 function love.update(dt: number)
-  controls:update()
+  shortcuts:update()
+  if shortcuts:pressed("debug") then
+    showDebug = not showDebug
+  end
   screens:update(dt)
 end
-```
 
-In a test without LÖVE, call `update` once after a change before checking what
-the new screen's own `update` does.
+function love.draw()
+  screens:draw()
+  if showDebug then
+    love.graphics.print(`Open screens: {screens:depth()}`, 16, 16)
+  end
+end
+
+function love.quit()
+  screens:close()
+  shortcuts:detach()
+end
+```
 
 ## Organize screens in files
 
@@ -488,7 +586,9 @@ visit makes every open visit leave first. `push` and `pop` do not change.
 
 ## Forward LÖVE events
 
-The stack offers `keypressed`, `keyreleased`, `mousepressed`, `mousereleased`,
+Screen-owned controls handle their events automatically. You can also
+forward raw events to screen callbacks, for example to read click positions
+or text input. The stack offers `keypressed`, `keyreleased`, `mousepressed`, `mousereleased`,
 `mousemoved`, `wheelmoved`, `textinput`, `focus` and `resize`. Use the same
 arguments supplied by LÖVE. Forward the callbacks your game uses, and handle
 other events directly in the host. Screen callbacks are plain functions and
@@ -505,7 +605,7 @@ enter the appropriate screen after loading it.
 
 Run [the Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/screens)
 to try a title menu, timed round, translucent pause overlay, restart and game-over
-screen, each in its own file. The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/screens.tua)
+screen, each in its own file with its own controls. The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/screens.tua)
 demonstrates a small typed stack without LÖVE rendering.
 
 ```sh

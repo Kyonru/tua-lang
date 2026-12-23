@@ -156,7 +156,7 @@ pub(crate) const SCREENS: BuiltinModule = BuiltinModule {
     runtime: "tuascreens",
     source: include_str!("../../../vendor/runtime/tuascreens.lua"),
     summary: "independent screen stacks and visit lifecycle",
-    documentation: "Create an independent screen stack with `Screens.new()`. Switch, push, pop, or reset typed screen tables, delegate update/draw and input, and register visit cleanup with `visit:defer`.",
+    documentation: "Create an independent screen stack with `Screens.new()`. Switch, push, pop, or reset typed screen tables, delegate update/draw, set screen.controls to an input player or list for automatic polling and event forwarding, and register visit cleanup with `visit:defer`.",
 };
 
 pub(crate) const TIMER: BuiltinModule = BuiltinModule {

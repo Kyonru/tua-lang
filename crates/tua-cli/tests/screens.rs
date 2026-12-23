@@ -39,6 +39,7 @@ fn screens_are_typed_optional_and_replaceable() {
     let build = project.path().join("build");
     let runtime = build.join("tuascreens.lua");
     assert!(runtime.is_file());
+    assert!(!build.join("baton.lua").exists());
     assert!(fs::read_to_string(build.join("main.lua"))
         .unwrap()
         .contains("require(\"tuascreens\")"));
@@ -169,4 +170,70 @@ fn leave_first_is_a_typed_screen_option() {
             || String::from_utf8_lossy(&result.stderr).contains("boolean?"),
         "{result:?}"
     );
+}
+
+#[test]
+fn screen_controls_accept_named_players_and_manage_their_lifecycle() {
+    let project = support::TempDir::new("screen-controls");
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(
+        project.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\ntarget = \"love11-luajit\"\n",
+    )
+    .unwrap();
+    let main = project.path().join("src/main.tua");
+    let source = r#"local stack = Screens.new()
+local first = input({ controls = { jump = { "key:space" } } })
+local second = input({ controls = { fire = { "mouse:1" } } })
+local players: { ScreenInput } = { first, second }
+local game: Screen<number> = {
+  controls = { first, second },
+  enter = function(visit, round)
+    print(round)
+  end,
+  update = function(dt)
+    if first:pressed("jump") then
+      print(dt)
+    end
+  end,
+}
+local menu: Screen<> = { controls = second }
+stack:switch(game, 1)
+stack:push(menu)
+stack:reset({ controls = players })
+stack:close()
+"#;
+    fs::write(&main, source).unwrap();
+    let result = support::tua()
+        .arg("build")
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let build = project.path().join("build");
+    assert!(build.join("baton.lua").is_file());
+    if let Some(lua) = support::lua_executable() {
+        let fixture = build.join("screen_input.lua");
+        fs::write(&fixture, include_str!("fixtures/screen_input.lua")).unwrap();
+        let result = Command::new(lua)
+            .arg(&fixture)
+            .current_dir(&build)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+    for invalid in [
+        source.replace("controls = second", "controls = false"),
+        source.replace("controls = { first, second }", "controls = { first, 3 }"),
+        source.replace("first:pressed(\"jump\")", "first:pressed(\"fire\")"),
+        source.replace("stack:switch(game, 1)", "stack:switch(game, false)"),
+    ] {
+        fs::write(&main, &invalid).unwrap();
+        let result = support::tua()
+            .arg("check")
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "unexpectedly accepted {invalid}");
+    }
 }

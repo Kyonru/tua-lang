@@ -249,6 +249,18 @@ inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const
         {builtins->stringType, scancode, repeated}, {"key", "scancode", "repeated"}, {})));
     table->props.emplace("keyreleased", Property::rw(makeFunction(arena, player,
         {builtins->stringType, scancode}, {"key", "scancode"}, {})));
+    for (const auto* name : {"mousepressed", "mousereleased"})
+        table->props.emplace(name, Property::rw(makeFunction(arena, player, {builtins->numberType}, {"button"}, {})));
+    for (const auto* name : {"gamepadpressed", "gamepadreleased"})
+        table->props.emplace(name, Property::rw(makeFunction(arena, player,
+            {joystick, builtins->stringType}, {"joystick", "button"}, {})));
+    for (const auto* name : {"joystickpressed", "joystickreleased"})
+        table->props.emplace(name, Property::rw(makeFunction(arena, player,
+            {joystick, builtins->numberType}, {"joystick", "button"}, {})));
+    table->props.emplace("wheelmoved", Property::rw(makeFunction(arena, player,
+        {builtins->numberType, builtins->numberType}, {"x", "y"}, {})));
+    for (const auto* name : {"attach", "detach"})
+        table->props.emplace(name, Property::rw(makeFunction(arena, player, {}, {})));
     std::vector<TypeId> reads;
     if (!spec.controls.empty() || spec.pairs.empty())
         reads.push_back(makeFunction(arena, player, {controls}, {"name"}, {builtins->numberType}));
@@ -271,7 +283,7 @@ inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const
     for (const auto* name : {"down", "pressed", "released"})
         table->props.emplace(name, Property::rw(makeFunction(arena, player, {names}, {"name"}, {builtins->booleanType})));
     table->props.emplace("getActiveDevice", Property::rw(makeFunction(arena, player, {}, {device})));
-    for (const auto* name : {"pointer", "pointerDelta"})
+    for (const auto* name : {"pointer", "pointerDelta", "wheelDelta"})
         table->props.emplace(name, Property::rw(makeFunction(arena, player, {}, {builtins->numberType, builtins->numberType})));
     return player;
 }
@@ -305,6 +317,7 @@ struct SourceEnums
         if (kind == "key") return contains(key, value);
         if (kind == "sc") return contains(scancode, value);
         if (kind == "mouse") return positiveInteger(value);
+        if (kind == "wheel") return value == "up" || value == "down" || value == "left" || value == "right";
         if (kind == "axis")
             return value.size() > 1 && (value.back() == '+' || value.back() == '-') &&
                 (positiveInteger(value.substr(0, value.size() - 1)) || contains(axis, value.substr(0, value.size() - 1)));

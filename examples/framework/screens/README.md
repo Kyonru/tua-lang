@@ -2,11 +2,13 @@
 
 A small native LÖVE example demonstrating the optional `Screens` helper. The
 title, gameplay, pause overlay and game-over screens are plain typed tables.
-Each gameplay visit registers its cleanup through `ScreenVisit.defer`.
+Each screen creates a named `input()` player and assigns it to `controls`.
+The stack forwards taps and polls active players before their screen updates.
+Gameplay visits also register cleanup through `ScreenVisit.defer`.
 
 | File | Job |
 | --- | --- |
-| `src/main.tua` | Registers the screens and forwards LÖVE callbacks. |
+| `src/main.tua` | Registers screens and forwards update, draw and focus changes. |
 | `src/flow.tua` | Owns the stack and decides which screen comes next. |
 | `src/screens/` | One file per screen: title, game, pause and game over. |
 | `src/session.tua` | Round data shared by the screens. It survives a hot reload. |
@@ -48,8 +50,10 @@ love build
 | Pause | Escape or Enter to resume, R to restart, T for the title |
 | Game over | Enter for the next round, Escape for the title |
 
-The moving marker stops under the pause overlay and timer progress resumes on
-the next update. A round ends after six simulated seconds. The game pauses
+Try pressing Space while paused, then Enter to resume. The marker and timer
+continue where they stopped. The paused Space tap cannot end the round.
+The overlay uses `drawBelow` to keep the game visible while its controls are
+suspended. A round ends after six simulated seconds. The game pauses
 when focus is lost and requires an explicit resume.
 
 ## Verify
@@ -62,9 +66,9 @@ TUA_SCREENS_SMOKE=1 love build
 ```
 
 The native smoke path draws the pause overlay, verifies elapsed gameplay time,
-consumes the resume press, restarts 100 times, quits to the title from the pause
-overlay, switches to the game-over screen, starts another round and closes the
-stack. It exits after a successful run.
+checks that paused taps stay out of gameplay, restarts 100 times, quits to the
+title from the pause overlay, switches to the game-over screen, starts another
+round and closes the stack. It exits after a successful run.
 
 See the [Screens guide](../../../docs/screens.md) for methods, hook order, cleanup
 and failure recovery.

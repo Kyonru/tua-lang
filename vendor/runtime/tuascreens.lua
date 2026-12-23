@@ -23,6 +23,117 @@ local function report(errors)
   end
 end
 
+-- The stack only touches players supplied by the game. A screen without
+-- controls does not require Baton or install any LÖVE callbacks.
+local function checkPlayer(stack, player)
+  assert(
+    type(player) == "table" and type(player._screenInput) == "function",
+    "screen controls must be an input player or a list of input players"
+  )
+  assert(
+    not player._screenOwner or player._screenOwner == stack,
+    "input already belongs to another stack"
+  )
+  assert(
+    player._screenOwner or not player._attached,
+    "use a separate player for global and screen controls"
+  )
+end
+
+-- Sample incoming players before committing the visit. A failed device
+-- read must leave the old visit playable and must not install callbacks.
+local function preparePlayer(stack, player)
+  checkPlayer(stack, player)
+  stack.prepared = stack.prepared or {}
+  if not stack.prepared[player] then
+    stack.prepared[player] = player:_prepareScreenInput()
+  end
+end
+
+local function prepareControls(stack, controls)
+  if controls == nil then
+    return
+  end
+  if type(controls) ~= "table" or controls.update then
+    preparePlayer(stack, controls)
+    return
+  end
+  local count = 0
+  for index, player in pairs(controls) do
+    assert(
+      type(index) == "number" and index >= 1 and index % 1 == 0,
+      "expected a list of input players"
+    )
+    preparePlayer(stack, player)
+    count = count + 1
+    assert(controls[count] ~= nil, "expected a dense list of input players")
+  end
+end
+
+-- A player shared by two screens in one stack is polled only once.
+local function includePlayer(stack, player, enabled)
+  local inputs = stack.inputs
+  local state = inputs[player]
+  if not state then
+    checkPlayer(stack, player)
+    player._screenOwner = stack
+    state = { active = false }
+    inputs[player] = state
+  end
+  state.present = stack.inputFrame
+  if enabled then
+    state.enabled = stack.inputFrame
+  end
+end
+
+local function syncInputs(stack, poll)
+  stack.inputFrame = stack.inputFrame + 1
+  local enabled = true
+  for index = #stack.visits, 1, -1 do
+    local screen = stack.visits[index].screen
+    local controls = screen.controls
+    if controls then
+      if controls.update then
+        includePlayer(stack, controls, enabled)
+      else
+        for _, player in ipairs(controls) do
+          includePlayer(stack, player, enabled)
+        end
+      end
+    end
+    enabled = enabled and screen.inputBelow == true
+  end
+  for player, state in pairs(stack.inputs) do
+    if state.enabled ~= stack.inputFrame then
+      if state.active then
+        player:detach()
+        player:_screenInput(false)
+        state.active = false
+      end
+      if state.present ~= stack.inputFrame then
+        player._screenOwner = nil
+        stack.inputs[player] = nil
+      end
+    end
+  end
+
+  -- Release outgoing players first, even if a resumed device fails to poll.
+  for player, state in pairs(stack.inputs) do
+    if state.enabled == stack.inputFrame then
+      local sample = stack.prepared and stack.prepared[player]
+      if sample or not state.active or (poll and stack.skipUpdate) then
+        player:_screenInput(true, sample)
+        if not state.active then
+          player:attach()
+          state.active = true
+        end
+      elseif poll then
+        player:update()
+      end
+    end
+  end
+end
+
 -- Each visit owns a scope that only its stack closes. A screen can add to it
 -- and make child scopes for code that takes a Scope, but cannot end it early.
 function Visit:defer(cleanup)
@@ -80,7 +191,10 @@ local function prepare(stack, screen, errors, ...)
   end
   retain(stack, screen)
   local visit = setmetatable({ screen = screen, scope = Scope.new() }, Visit)
-  if not attempt(errors, screen.enter, visit, ...) then
+  if
+    not attempt(errors, screen.enter, visit, ...)
+    or not attempt(errors, prepareControls, stack, screen.controls)
+  then
     closeVisit(visit, errors)
     return nil
   end
@@ -113,7 +227,18 @@ local function change(stack, operation, ...)
   assert(not stack.closed, "screen stack is closed")
   assert(not stack.changing, "cannot change screens inside a lifecycle hook")
   stack.changing = true
+  local revision = stack.revision
   local ok, message = pcall(operation, stack, ...)
+  -- A failed leave can still commit a transition. Always reconcile the
+  -- resulting stack, while a failed entry preserves the previous players.
+  if stack.revision ~= revision then
+    local synced, failure = pcall(syncInputs, stack, false)
+    if not synced then
+      message = ok and failure or tostring(message) .. "\n" .. tostring(failure)
+      ok = false
+    end
+  end
+  stack.prepared = nil
   stack.changing = false
   if not ok then
     error(message, 0)
@@ -311,6 +436,8 @@ local function dispatch(stack, hook, policy, ...)
 end
 
 function Stack:update(dt)
+  assert(not self.changing, "cannot dispatch inside a lifecycle hook")
+  syncInputs(self, true)
   if not self.skipUpdate then
     dispatch(self, "update", "updateBelow", dt)
   end
@@ -384,6 +511,8 @@ end
 function Screens.new()
   return setmetatable({
     visits = {},
+    inputs = {},
+    inputFrame = 0,
     initialized = setmetatable({}, { __mode = "k" }),
     initializationOrder = {},
     revision = 0,

@@ -221,7 +221,9 @@ the runnable project under `build/`.
 A small complete game: collect stars and dodge meteors in a world larger than
 the screen, with title, play, and game-over scenes and a saved high score. It
 uses the built-in [`Camera`](camera.md) and [`tween`](tweening.md) modules with
-`input`, `stateMachine`, `objectPool`, and `vec2`.
+`input`, `stateMachine`, `objectPool`, and `vec2`. The Start action uses
+[automatic input forwarding](input.md#capture-short-taps) to catch quick
+clicks, keyboard taps and gamepad button presses.
 
 ```bash
 make run-starfall
