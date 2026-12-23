@@ -14,6 +14,7 @@ export type CollisionCollider<L, O> = {
   read layer: L,
   read owner: O,
   read sensor: boolean,
+  read rider: boolean,
   read oneWay: boolean,
   read group: string?,
 }
@@ -25,6 +26,7 @@ export type CollisionSpec<L, O> = {
   read layer: L,
   read owner: O,
   read sensor: boolean?,
+  read rider: boolean?,
   read oneWay: boolean?,
   read group: string?,
   read collidesWith: { L }?,
@@ -70,6 +72,16 @@ export type CollisionStats = {
   read cells: number,
   read large: number,
 }
+export type CollisionSpatialStats = {
+  read cellEntries: number,
+  read maxCellOccupancy: number,
+  read busiestCellX: number?,
+  read busiestCellY: number?,
+  read queries: number,
+  read candidates: number,
+  read maxCandidates: number,
+  read fallbackQueries: number,
+}
 export type CollisionCharacterOptions = {
   read speed: number,
   read gravity: number,
@@ -89,7 +101,7 @@ export type CollisionCharacter<L, O> = {
 }
 export type CollisionWorld<L, O> = {
   character: (self: CollisionWorld<L, O>, actor: CollisionCollider<L, O>, options: CollisionCharacterOptions) -> CollisionCharacter<L, O>,
-  movePlatform: (self: CollisionWorld<L, O>, platform: CollisionCollider<L, O>, goalX: number, goalY: number, riders: { CollisionCollider<L, O> }, crossings: { CollisionPlatformCrossing<L, O> }?) -> (number, number, number),
+  movePlatform: (self: CollisionWorld<L, O>, platform: CollisionCollider<L, O>, goalX: number, goalY: number, riders: { CollisionCollider<L, O> }?, crossings: { CollisionPlatformCrossing<L, O> }?) -> (number, number, number),
   add: (self: CollisionWorld<L, O>, spec: CollisionSpec<L, O>) -> CollisionCollider<L, O>,
   contains: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>) -> boolean,
   remove: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>) -> boolean,
@@ -100,6 +112,7 @@ export type CollisionWorld<L, O> = {
   querySegment: (self: CollisionWorld<L, O>, x1: number, y1: number, x2: number, y2: number, filter: CollisionFilter<L, O>?, out: { CollisionRayHit<L, O> }?) -> { CollisionRayHit<L, O> },
   sensorEvents: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>, filter: CollisionFilter<L, O>?, out: { CollisionSensorEvent<L, O> }?) -> { CollisionSensorEvent<L, O> },
   inspect: (self: CollisionWorld<L, O>) -> CollisionStats,
+  inspectSpatial: (self: CollisionWorld<L, O>, reset: boolean?) -> CollisionSpatialStats,
   drawDebug: (self: CollisionWorld<L, O>) -> (),
   clear: (self: CollisionWorld<L, O>) -> (),
   close: (self: CollisionWorld<L, O>) -> (),

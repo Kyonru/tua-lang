@@ -91,6 +91,11 @@ end
 
 function love.load()
   local ok, problem = pcall(function()
+    local stress = os.getenv("TUA_COLLISION_STRESS")
+    if stress then
+      assert(loadfile("benchmarks/collision-platforms.lua"))(stress)
+      return
+    end
     dofile("benchmarks/collision.lua")
     nativeBenchmark()
   end)

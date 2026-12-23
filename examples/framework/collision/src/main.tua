@@ -19,7 +19,6 @@ local mode: Mode = "topdown"
 local direction = 1
 local controller: CollisionCharacter<Layer, Owner>? = nil
 local lift: Collider? = nil
-local riders: { Collider } = {}
 local sensorActive = false
 local targetsHit = 0
 local debugBounds = false
@@ -65,7 +64,6 @@ local function reset(nextMode: Mode)
   sensorActive = false
   targetsHit, direction = 0, 1
   lift, controller = nil, nil
-  riders = {}
   add("wall", "left", 18, 76, 10, 370)
   add("wall", "right", 772, 76, 10, 370)
   add("wall", "ceiling", 18, 76, 764, 10)
@@ -95,7 +93,6 @@ local function reset(nextMode: Mode)
     end
     add("target", entities:create(), 632, 410, 26, 26)
     player = actor
-    riders = { actor }
     controller = world:character(actor, {
       speed = 205,
       gravity = 900,
@@ -133,9 +130,9 @@ local function tick(dt: number, tickIndex: number, dx: number, dy: number)
       -- Rise vertically, turn diagonally, then retrace the path.
       local phase = liftTime % 2
       local rise = 120 * math.min(phase, 2 - phase)
-      world:movePlatform(platform, 300 + 2 * math.max(0, rise - 72), 300 - rise, riders)
+      world:movePlatform(platform, 300 + 2 * math.max(0, rise - 72), 300 - rise)
     else
-      world:movePlatform(platform, 184 - 56 * math.cos(liftTime * 1.5), 350, riders)
+      world:movePlatform(platform, 184 - 56 * math.cos(liftTime * 1.5), 350)
     end
     local character = assert(controller)
     character:step(dt, dx, clock:pressed("jump"), clock:pressed("drop"))

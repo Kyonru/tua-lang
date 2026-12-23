@@ -14,6 +14,7 @@ ordinary game objects or [ECS entities](../ecs.md).
 | Jump through ledges, ride a lift, or drop to the floor | [Platforms and character movement](kinematic.md#platforms-and-character-movement) |
 | Keep a projectile from hitting its owner | [Collision groups](kinematic.md#collision-groups) |
 | Query axis-aligned bounds, a point, or a segment | [Collision](kinematic.md#query-the-world) |
+| Find crowded cells and measure lookup work | [Spatial diagnostics](reference.md#spatial-diagnostics) |
 | Simulate bouncing balls, rolling bodies, forces, circles, polygons or joints | [Physics](physics.md) |
 | React to triggers and contacts | [Collision sensors](kinematic.md#sensors) or [Physics contacts](physics.md#contacts) |
 
@@ -63,6 +64,20 @@ The collision screenshots use frames 177 (sensor), 304 (platformer)
 and 390 (diagonal lift). The replay then drops from the descending lift
 onto a lower shelf and checks that a second press reaches the floor.
 The physics screenshot uses frame 135.
+
+## Stress-test moving platforms
+
+From the checkout root, run `make collision-stress-smoke` for a quick
+check of rider discovery, grounding, sensor transitions and lookup counts.
+Run `make collision-stress` for the full Lua benchmark or
+`TUA_COLLISION_STRESS=full love benchmarks/collision-love` for LÖVE.
+
+The full run measures up to 1,024 moving lifts, crowded decks and a
+1,008,000-tick ride. Compare the two `crowded` rows with 256 riders
+to see how changing `cellSize` affects the same deck. Compare timings
+on the same host.
+At 120 Hz the whole game has 8.33 ms per tick. These measurements cover
+platform movement, character steps and sensor polling, with no rendering.
 
 ## Start with typed layers
 

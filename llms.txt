@@ -346,8 +346,11 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   optional `collidesWith` array must allow the other layer. Spatial
   queries use their own filters including `excludeGroup`. A `oneWay = true`
   ledge blocks downward top crossings. Use `dropThrough = true` on a move
-  to bypass ledges. Call `world:movePlatform(platform, x, y, riders, crossings?)`
-  before stepping riders. It carries standing riders up to the first
+  to bypass ledges. Call `world:movePlatform(platform, x, y, riders?, crossings?)`
+  before stepping riders. Omit riders to find nearby characters and solids
+  marked `rider = true`. An explicit array overrides discovery, even when empty.
+  Use `world:inspectSpatial(reset?)` to sample cell occupancy and query counts.
+  The platform carries standing riders up to the first
   obstruction and returns actual x, y and rider count. An optional reusable
   array receives sensor crossings with body, sensor and time. Create a controller
   with `world:character(actor, { speed = 200, gravity = 900, jumpSpeed = 400 })`.

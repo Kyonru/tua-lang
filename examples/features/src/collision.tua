@@ -38,8 +38,9 @@ local lift = collision:add({
   oneWay = true,
 })
 local character = collision:character(player, { speed = 200, gravity = 900, jumpSpeed = 400 })
-local riders = { player }
-collision:movePlatform(lift, 30, 46, riders)
+collision:movePlatform(lift, 30, 46)
+local stats = collision:inspectSpatial(true)
+assert(stats.queries > 0 and stats.maxCellOccupancy > 0)
 character:step(1 / 120, 0)
 assert(player.x == 74 and character.ground == lift)
 character:step(1 / 120, 0, false, true)
