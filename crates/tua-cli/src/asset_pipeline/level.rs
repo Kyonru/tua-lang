@@ -1,4 +1,6 @@
 //! Bake the shared, renderer-independent coordinate representation for authored levels.
+#[path = "level_ground.rs"]
+mod ground;
 #[path = "level_ldtk.rs"]
 mod ldtk;
 #[path = "level_paint.rs"]
@@ -43,6 +45,21 @@ struct Level {
     #[serde(skip)]
     height_image: Option<paint::HeightImage>,
     corner_heights: Option<Vec<Vec<f64>>>,
+    /// The ground's colors, for the game and the preview.
+    ground: Option<ground::Style>,
+    /// The height of still water, for the game and the preview.
+    water: Option<f64>,
+    preview: Option<ground::Preview>,
+    /// The selected LDtk level's size in pixels.
+    #[serde(skip)]
+    ldtk_pixels: Option<[u32; 2]>,
+}
+
+/// A file the bake writes beside the generated module.
+#[derive(Debug)]
+enum Extra {
+    Copy(PathBuf),
+    Bytes(Vec<u8>),
 }
 
 #[derive(Default, Deserialize)]
@@ -118,9 +135,9 @@ fn resolve_grid(level: &mut Level, corners: Option<(usize, usize)>) -> Result<()
     Ok(())
 }
 
-/// The generated module, the palette legend, the report and, for a PNG height
-/// map, the image to copy beside the module.
-type Baked = (String, String, String, Option<PathBuf>);
+/// The generated module, the palette legend, the report, and the files to
+/// write beside the module by name.
+type Baked = (String, String, String, Vec<(&'static str, Extra)>);
 
 fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String> {
     let mut level: Level = serde_json::from_slice(source).map_err(|e| e.to_string())?;
@@ -183,6 +200,63 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         return Err("cornerHeights needs height + 1 rows of width + 1 samples".into());
     }
 
+    if level.water.is_some_and(|water| !water.is_finite()) {
+        return Err("water must be a finite height".into());
+    }
+    let style = level
+        .ground
+        .take()
+        .map(|style| style.check(root, inputs))
+        .transpose()?;
+    let mut extras = Vec::new();
+    if let Some(image) = &level.height_image {
+        extras.push(("height.png", Extra::Copy(image.path.clone())));
+    }
+    if let Some(path) = style.as_ref().and_then(|s| s.paint_path()) {
+        extras.push(("ground.png", Extra::Copy(path.to_path_buf())));
+        writeln!(
+            report,
+            "ground paint: {}",
+            path.file_name().unwrap().to_string_lossy()
+        )
+        .unwrap();
+    }
+    if let Some(preview) = level.preview.take() {
+        let per_cell =
+            ground::pixels_per_cell(&preview, [level.width, level.height], level.ldtk_pixels)?;
+        let flat;
+        let rows = match (&level.height_image, &level.corner_heights) {
+            (Some(image), _) => &image.rows,
+            (None, Some(rows)) => rows,
+            (None, None) => {
+                flat = vec![vec![0.0; level.width as usize + 1]; level.height as usize + 1];
+                &flat
+            }
+        };
+        let plain;
+        let drawn = match &style {
+            Some(style) => style,
+            None => {
+                plain = ground::Checked::plain(level.water.unwrap_or(0.0));
+                &plain
+            }
+        };
+        let grid = ground::Grid {
+            cells: [level.width as usize, level.height as usize],
+            origin: [level.origin.x, level.origin.z],
+            spacing: level.units_per_cell,
+            rows,
+        };
+        let image = ground::preview(drawn, &grid, level.water, per_cell)?;
+        writeln!(
+            report,
+            "preview: {} x {} pixels, {per_cell} per cell",
+            level.width as usize * per_cell,
+            level.height as usize * per_cell
+        )
+        .unwrap();
+        extras.push(("preview.png", Extra::Bytes(image)));
+    }
     let mut groups = BTreeMap::<&str, Vec<&Marker>>::new();
     let mut ids = BTreeSet::new();
     for marker in &level.markers {
@@ -257,14 +331,28 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         level.width, level.height
     )
     .unwrap();
+    if extras
+        .iter()
+        .any(|(_, extra)| matches!(extra, Extra::Copy(_)))
+    {
+        module.push_str("-- Images sit beside this module, in the folder of the name `require`\n-- gave it.\nlocal here = (string.gsub(string.gsub(tostring((...)), \"%.[^.]*$\", \"\"), \"%.\", \"/\"))\n");
+    }
     match &level.height_image {
         Some(image) => writeln!(
             module,
-            "-- The height image sits beside this module, in the folder of the name\n-- `require` gave it.\nlocal here = (string.gsub(string.gsub(tostring((...)), \"%.[^.]*$\", \"\"), \"%.\", \"/\"))\nlocal heightMap = {{ image = here .. \"/height.png\", low = {}, high = {} }}",
+            "local heightMap = {{ image = here .. \"/height.png\", low = {}, high = {} }}",
             image.min, image.max
         )
         .unwrap(),
         None => module.push_str("local heightMap = nil\n"),
+    }
+    match &style {
+        Some(style) => style.write_module(&mut module),
+        None => module.push_str("local ground = nil\n"),
+    }
+    match level.water {
+        Some(water) => writeln!(module, "local water = {water}").unwrap(),
+        None => module.push_str("local water = nil\n"),
     }
     writeln!(
         module,
@@ -319,8 +407,7 @@ end\n",
         module.push_str("local function path(_, name: string)\n  error(\"unknown level path: \" .. name)\nend\n");
     }
     module.push_str(include_str!("level_loader.tua"));
-    let image = level.height_image.map(|image| image.path);
-    Ok((module, legend, report, image))
+    Ok((module, legend, report, extras))
 }
 
 pub(super) fn execute(
@@ -348,13 +435,17 @@ pub(super) fn execute(
         )]
     };
     let source = fs::read(input).map_err(|e| fail(e.to_string()))?;
-    let (module, legend, report, image) =
+    let (module, legend, report, extras) =
         bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
     fs::write(output.join("level-info.txt"), report).map_err(|e| fail(e.to_string()))?;
     let mut outputs = vec!["level.tua".into(), "level-info.txt".into()];
-    if let Some(image) = image {
-        fs::copy(&image, output.join("height.png")).map_err(|e| fail(e.to_string()))?;
-        outputs.push("height.png".into());
+    for (name, extra) in extras {
+        let written = match extra {
+            Extra::Copy(path) => fs::copy(&path, output.join(name)).map(|_| ()),
+            Extra::Bytes(bytes) => fs::write(output.join(name), bytes),
+        };
+        written.map_err(|e| fail(e.to_string()))?;
+        outputs.push(name.into());
     }
     if !legend.is_empty() {
         fs::write(output.join("palette.txt"), legend).map_err(|e| fail(e.to_string()))?;
@@ -452,8 +543,11 @@ mod tests {
 
         // Three by two pixels are corners of a two by one grid, centered on
         // the world origin. The heights stay in the image.
-        let (module, _, report, image) = bake(&manifest(json!({})), &root, &inputs).unwrap();
-        assert_eq!(image.as_deref(), Some(deep.as_path()));
+        let (module, _, report, extras) = bake(&manifest(json!({})), &root, &inputs).unwrap();
+        assert!(
+            matches!(extras.as_slice(), [("height.png", super::Extra::Copy(path))] if *path == deep),
+            "{extras:?}"
+        );
         assert!(module.contains("local width, height = 2, 1"), "{module}");
         assert!(
             module.contains("local originX, originZ, spacing = -2, -1, 2"),

@@ -141,7 +141,16 @@ fn grid(value: &Value, pixels: [u32; 2], level: &Level) -> Result<Grid, String> 
         || g.width.checked_mul(g.size) != Some(pixels[0])
         || g.height.checked_mul(g.size) != Some(pixels[1])
     {
-        return Err("mapped layer and manifest must share grid dimensions and level extent".into());
+        let size = g.size.max(1);
+        return Err(format!(
+            "mapped layer and manifest must share grid dimensions and level extent: the manifest grid is {} x {} cells, so with this layer's {size}-pixel grid set the LDtk level to {} x {} pixels (it is {} x {})",
+            level.width,
+            level.height,
+            level.width.saturating_mul(size),
+            level.height.saturating_mul(size),
+            pixels[0],
+            pixels[1]
+        ));
     }
     Ok(g)
 }
@@ -360,6 +369,7 @@ impl Source {
             .layer_instances
             .ok_or_else(|| context("missing layerInstances".into()))?;
         let pixels = [entry.px_wid, entry.px_hei];
+        level.ldtk_pixels = Some(pixels);
         if let Some(config) = self.entities {
             let err = |msg: String| context(format!("{}: {msg}", config.layer));
             let l = layer(&layers, &config.layer, "Entities").map_err(&err)?;

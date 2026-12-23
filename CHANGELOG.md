@@ -122,6 +122,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   `Scene3D.heightmap` centers it. A PNG ships beside the generated module, and
   `level.heightMap` gives its path and height range for `Scene3D.heightmap`.
   `level-info.txt` reports the lowest and highest corner heights.
+- A level manifest can hold the ground's colors in the form `Scene3D.groundMesh`
+  takes, and a `water` height; the game reads them as `level.ground` and
+  `level.water`. With `preview`, the importer draws the level from above, each
+  facet in the color the game gives it, with water tinted by depth, at the
+  LDtk level's size for use as its background. A mismatched LDtk level size
+  now gets an error naming the size to set.
 - Add `pond:setTerrain(field)`, which has a water surface measure its depths,
   foam and ripples over another heightfield. Under `tua dev`, saving the
   island example's height or paint image now reshapes the running island in

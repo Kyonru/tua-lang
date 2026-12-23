@@ -168,10 +168,59 @@ decoder is available. `level.heightMap` is nil, and with a PNG height map
 `level-info.txt` names the height map's format and the lowest and highest
 corner heights, to check `min` and `max` against the ground you painted.
 
+## Color the ground and preview it in LDtk
+
+A `ground` style colors the ground the way
+[`Scene3D.groundMesh`](experimental-3d/surfaces.md#color-the-ground) does:
+height bands, cliff colors on steep facets, a speckle and a painted image.
+Colors are hex strings and `cliffAngle` is in degrees. `water` is the height
+of still water. Both reach the game through the generated module, and the
+importer draws them into a preview of the level seen from above:
+
+```json
+"water": 0,
+"ground": {
+  "bands": [
+    { "top": 0.55, "color": "#F2DBA3" },
+    { "top": 7, "color": "#8FC966", "cliff": "#94858F", "speckle": { "color": "#73B35C", "share": 0.35 } },
+    { "color": "#F7F7FF" }
+  ],
+  "cliffAngle": 52,
+  "paint": "island-ground.png"
+},
+"preview": {}
+```
+
+`level.ground` is a style for `Scene3D.groundMesh`, with colors as RGB
+numbers, `cliffAngle` in radians, and the paint copied beside the module as
+`ground.png`. `level.water` is the water height. Declare the paint image in
+the pipeline inputs, like the height map:
+
+```tua
+local ground = Scene3D.groundMesh(field, island.ground)
+```
+
+With `preview`, the importer writes `preview.png` beside the module. It draws
+each facet in the color the game gives it, shaded by a light from the upper
+left, and tints the ground under `water` by its depth, with a light line
+where water meets land. Without a `ground` style, it shows sand just above
+the water, grass above and rock on slopes too steep to walk.
+
+The preview has `pixelsPerCell` pixels per grid cell, 16 by default. With an
+LDtk source, it fills the selected LDtk level instead, so the level must be a
+whole number of pixels per cell; the importer names the size to set when it
+is not. In LDtk, open the level's settings and choose `preview.png` as its
+background image, unscaled. Paths in LDtk are relative to the `.ldtk` file,
+for example `../src/generated/island/preview.png`.
+
+The preview is copied into the build with the rest of the generated folder.
+The island's 704 × 704 preview takes about 150 KB.
+
 ## Place entities and draw routes in LDtk
 
 The adapter reads LDtk JSON **1.5.3**. Select one uniquely named level. Mapped
-layers must match the manifest’s cell dimensions and the level’s pixel extent.
+layers must match the manifest’s cell dimensions and the level’s pixel extent;
+when they do not, the importer names the level size to set in LDtk.
 
 - **Entities.** In `entities.prefabs`, keys are LDtk definition names and
   `prefab` is the key your game queries. The instance IID becomes the placement
@@ -237,6 +286,8 @@ numeric `x` and `z` fields.
 | `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
 | `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error, and so does a level whose heights are a PNG. |
 | `level.heightMap` | With a PNG height map, a record with the image's `image` path and its `low` and `high` world heights; otherwise nil. | Load the image with `Scene3D.heightmap`. |
+| `level.ground` | With a `ground` style, a style for `Scene3D.groundMesh`; otherwise nil. | Colors are RGB numbers from 0 to 1 and `cliffAngle` is in radians. |
+| `level.water` | The manifest's `water` height, or nil. | — |
 | `level:path(name: string)` | Path with numeric `length` in horizontal world units and a `sampleDistance` method. | An unknown name raises an error. Consecutive duplicate waypoints collapse during baking. At least two distinct points must remain. |
 | `path:sampleDistance(distance: number)` | Two XZ records, position followed by unit tangent. | Clamps to the endpoints. An exact interior bend uses the outgoing tangent. The final endpoint uses the last segment’s tangent. |
 

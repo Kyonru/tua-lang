@@ -277,6 +277,8 @@ The bands run from lowest to highest. A facet belongs to the first band whose `t
 
 Paint trails, fields and plazas on a transparent PNG in the exact colors to draw. The image stretches over the whole map, whatever its size. Give it a few pixels per grid cell, so the centers of a cell's two facets land on different pixels: the island paints four pixels to a world unit. Paint skips steep facets, so a trail can cross a crag without coloring its walls. `paint` is image data or a path; the constructor reads a path and releases it.
 
+A [level manifest](../level-authoring.md#color-the-ground-and-preview-it-in-ldtk) can hold the same style as JSON, hand it to the game as `level.ground`, and draw it into a top-down preview to place objects over in LDtk.
+
 The facets split each cell along the same diagonal as the collision surface, so the ground the player stands on is the ground they see. Each facet has its own three vertices and a normal for flat lighting, so the island's 44 × 44 cells make 11,616 vertices. The mesh owns the small palette texture it creates, and `mesh:release()` releases both.
 
 ### Reshape the ground while the game runs

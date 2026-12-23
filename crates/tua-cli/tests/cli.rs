@@ -10739,7 +10739,8 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
 }
 
 // A PNG height map gives the grid its size, and the game decodes it at load
-// from beside the generated module.
+// from beside the generated module, with the ground's colors and paint. The
+// preview draws the same ground from above.
 #[test]
 fn a_png_height_map_ships_beside_the_level_module() {
     let dir = TempDir::new("png-height-level");
@@ -10749,12 +10750,14 @@ fn a_png_height_map_ships_beside_the_level_module() {
     fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='isle'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/isle'\n")).unwrap();
     fs::write(
         root.join("src/main.tua"),
-        "local isle = require('generated.isle.level')\nlocal map = isle.heightMap\nassert(map.image == 'generated/isle/height.png', map.image)\nassert(map.low == -2 and map.high == 6)\nassert(isle.width == 4 and isle.height == 2)\nassert(isle.origin.x == -2 and isle.origin.z == -1)\nlocal ok, message = pcall(isle.corner, isle, 0, 0)\nassert(not ok and string.find(tostring(message), 'Scene3D.heightmap', 1, true))\nprint('png level ok')\n",
+        "local isle = require('generated.isle.level')\nlocal map = isle.heightMap\nassert(map.image == 'generated/isle/height.png', map.image)\nassert(map.low == -2 and map.high == 6)\nassert(isle.width == 4 and isle.height == 2)\nassert(isle.origin.x == -2 and isle.origin.z == -1)\nlocal ok, message = pcall(isle.corner, isle, 0, 0)\nassert(not ok and string.find(tostring(message), 'Scene3D.heightmap', 1, true))\nlocal ground = isle.ground\nassert(ground.paint == 'generated/isle/ground.png' and #ground.bands == 2)\nassert(ground.bands[1].top == 0.5 and ground.bands[1].color[1] == 1 and ground.bands[2].top == nil)\nassert(math.abs(assert(ground.cliffAngle) - math.rad(52)) < 1e-12 and isle.water == 0)\nprint('png level ok')\n",
     )
     .unwrap();
     fs::write(
         root.join("maps/isle.json"),
-        r#"{"version":1,"unitsPerCell":1,"heightMap":{"source":"height.png","min":-2,"max":6}}"#,
+        r##"{"version":1,"unitsPerCell":1,"heightMap":{"source":"height.png","min":-2,"max":6},
+        "water":0,"preview":{"pixelsPerCell":8},
+        "ground":{"bands":[{"top":0.5,"color":"#FFDDAA"},{"color":"#88CC66","cliff":"#999999"}],"cliffAngle":52,"paint":"trail.png"}}"##,
     )
     .unwrap();
     let file = fs::File::create(root.join("maps/height.png")).unwrap();
@@ -10766,6 +10769,14 @@ fn a_png_height_map_ships_beside_the_level_module() {
         .write_header()
         .unwrap()
         .write_image_data(&samples)
+        .unwrap();
+    let file = fs::File::create(root.join("maps/trail.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[200, 150, 100, 255])
         .unwrap();
 
     let result = tua().arg("build").current_dir(root).output().unwrap();
@@ -10779,6 +10790,16 @@ fn a_png_height_map_ships_beside_the_level_module() {
         fs::read(root.join("build/generated/isle/height.png")).unwrap(),
         "the build ships the height image beside the module"
     );
+    assert_eq!(
+        fs::read(root.join("maps/trail.png")).unwrap(),
+        fs::read(root.join("build/generated/isle/ground.png")).unwrap(),
+        "and the ground paint"
+    );
+    let preview =
+        png::Decoder::new(fs::File::open(root.join("src/generated/isle/preview.png")).unwrap())
+            .read_info()
+            .unwrap();
+    assert_eq!((preview.info().width, preview.info().height), (32, 16));
     let report = fs::read_to_string(root.join("src/generated/isle/level-info.txt")).unwrap();
     assert!(
         report.contains("Grid 4 x 2, 1 world units/cell, origin (-2, -1)")

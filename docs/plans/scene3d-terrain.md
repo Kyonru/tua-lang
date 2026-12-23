@@ -132,7 +132,10 @@ own commit.
   height map.)
 - It writes a shaded preview of the terrain, water and ground bands at the
   LDtk level's pixel size, for use as the level background. It checks the LDtk
-  level size and states the exact size to set on a mismatch.
+  level size and states the exact size to set on a mismatch. (Implemented: the
+  manifest's `ground` style and `water` height reach the game as
+  `level.ground` and `level.water`, and the preview colors each facet by the
+  same rules as `Scene3D.groundMesh`.)
 - Prefab keys become a typed union generated from the manifest and the LDtk
   entity definitions, so `level:placements("tre")` is a compile error with a
   suggestion, and the editor completes the names.

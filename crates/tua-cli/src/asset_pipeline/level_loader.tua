@@ -22,6 +22,8 @@ return {
   unitsPerCell = spacing,
   origin = { x = originX, z = originZ },
   heightMap = heightMap,
+  ground = ground,
+  water = water,
   placements = placements,
   path = path,
   corner = corner,
