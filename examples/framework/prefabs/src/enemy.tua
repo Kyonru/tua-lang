@@ -1,0 +1,73 @@
+-- ECS owns the live pose and stats. Recycle only the component storage.
+export type Options = {
+  id: string,
+  x: number,
+  y: number,
+  health: number?,
+  speed: number?,
+  [string]: nil,
+}
+type Stats = { health: number, speed: number }
+local defaults = { health = 40, speed = 24 }
+local Position = ECS.component("Patrol", { x = "number", y = "number", home = "number" })
+local Health = ECS.component("DroneStats", { health = "number", speed = "number" })
+local pool = objectPool({
+  create = function(): Stats
+    return { health = 0, speed = 0 }
+  end,
+  reset = function(stats: Stats)
+    stats.health = 0
+    stats.speed = 0
+  end,
+})
+
+local function spawn(parent: Scope, world: EcsWorld, options: Readonly<Options>)
+  local health = options.health or defaults.health
+  local speed = options.speed or defaults.speed
+  assert(health > 0 and speed >= 0, "invalid drone stats")
+  return parent:spawn(function(life: Scope)
+    local stats = pool:acquire()
+    life:defer(function()
+      pool:release(stats)
+    end)
+    stats.health = health
+    stats.speed = speed
+    local entity = world:create()
+    life:defer(function()
+      world:destroy(entity)
+    end)
+    world:add(entity, Position, { x = options.x, y = options.y, home = options.x })
+    world:add(entity, Health, stats)
+
+    -- A retired handle cannot write to the next occupant of the pool slot.
+    local function hit(amount: number)
+      if life:isClosed() then
+        return
+      end
+      stats.health -= amount
+      if stats.health <= 0 then
+        life:close()
+      end
+    end
+    return { id = options.id, entity = entity, life = life, hit = hit }
+  end)
+end
+
+local function patrol(world: EcsWorld)
+  return ECS.system(world, { Position, Health }, function(_, pose, stats, dt)
+    pose.x += stats.speed * dt
+    if math.abs(pose.x - pose.home) >= 72 then
+      stats.speed = -stats.speed
+    end
+  end)
+end
+
+return {
+  spawn = spawn,
+  patrol = patrol,
+  Position = Position,
+  Health = Health,
+  capacity = function(): number
+    return pool:capacity()
+  end,
+}

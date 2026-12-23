@@ -1,0 +1,162 @@
+-- Night shift. One simulation feeds the floor view and a second camera.
+local Depot = require("depot")
+local Fixtures = require("fixtures")
+local Enemy = require("enemy")
+local paint = require("paint")
+local library = Assets.new("assets")
+local controls = input({
+  controls = {
+    left = { "key:a", "key:left" },
+    right = { "key:d", "key:right" },
+    up = { "key:w", "key:up" },
+    down = { "key:s", "key:down" },
+    switch = { "key:space" },
+    inspect = { "key:tab" },
+    reload = { "key:r" },
+  },
+  pairs = { move = { "left", "right", "up", "down" } },
+})
+local session = Scope.new()
+local clock = FixedStep.new(120)
+
+local function start()
+  return session:spawn(function(room: Scope)
+    local view = library:scope(room, "Night shift")
+    local stencil = view.manrope(11)
+    local space = Fixtures.world()
+    room:defer(function()
+      space:close()
+    end)
+    local world = ECS.world()
+    local patrol = Enemy.patrol(world)
+    local level = Depot.load(room, space, world, stencil)
+    local function courier(id: string, x: number)
+      return space:add({
+        layer = "actor",
+        owner = id,
+        x = x,
+        y = 182,
+        width = 20,
+        height = 20,
+        collidesWith = { "solid" },
+      })
+    end
+    local player = courier("blue", 310)
+    local partner = courier("gold", 366)
+    local function switch()
+      player, partner = partner, player
+    end
+    local hits: { CollisionHit<Fixtures.Layer, string> } = {}
+    local function tick(dt: number, _, dx: number, dy: number)
+      local x = math.clamp(player.x + dx * 160 * dt, 30, 590)
+      local y = math.clamp(player.y + dy * 160 * dt, 34, 330)
+      space:move(player, x, y, nil, hits)
+      patrol:update(dt)
+      level.step()
+    end
+    local position = world:reader(Enemy.Position)
+    local health = world:reader(Enemy.Health)
+    local function draw()
+      paint.floor()
+      if not level.scenery:isClosed() then
+        for _, crate in ipairs(level.crates) do
+          paint.crate(crate.body.x, crate.body.y)
+        end
+        -- Keep the labels together so the shared font can batch them.
+        for _, crate in ipairs(level.crates) do
+          paint.stencil(crate.body.x, crate.body.y, crate.stencil)
+        end
+      end
+      for _, plate in ipairs(level.plates) do
+        local pad = plate.pad
+        if not pad.life:isClosed() then
+          paint.plate(pad.x, pad.y, pad.occupants > 0)
+        end
+      end
+      for _, door in pairs(level.doors) do
+        if not door.life:isClosed() then
+          paint.gate(door.x, door.y, door.isOpen())
+        end
+      end
+      for _, enemy in ipairs(level.enemies) do
+        local pose = position(enemy.entity)
+        local stats = health(enemy.entity)
+        if pose and stats then
+          paint.drone(pose.x, pose.y, stats.health)
+        end
+      end
+      paint.courier(partner.x + 10, partner.y + 10, false)
+      paint.courier(player.x + 10, player.y + 10, true)
+    end
+    return {
+      life = room,
+      tick = tick,
+      draw = draw,
+      level = level,
+      switch = switch,
+      player = function()
+        return player
+      end,
+    }
+  end)
+end
+
+local game = start()
+
+function love.load()
+  love.window.setTitle("Night Shift")
+  love.window.setMode(960, 576)
+  controls:attach()
+end
+
+function love.update(dt: number)
+  controls:update()
+  if controls:pressed("reload") then
+    local replacement = start()
+    game.life:close()
+    game = replacement
+    clock:reset()
+  end
+  if controls:pressed("switch") then
+    game.switch()
+  end
+  local dx, dy = controls:get("move")
+  clock:update(dt, game.tick, dx, dy)
+end
+
+function love.draw()
+  local g = love.graphics
+  g.push("all")
+  g.scale(1.5, 1.5)
+  game.draw()
+  if controls:get("inspect") > 0 then
+    g.setColor(1, 0.85, 0.58)
+    g.rectangle("fill", 425, 13, 202, 122)
+    g.setScissor(639, 21, 300, 180)
+    g.translate(526, 74)
+    g.scale(2, 2)
+    local player = game.player()
+    g.translate(-player.x - 10, -player.y - 10)
+    game.draw()
+  end
+  g.pop()
+end
+
+function love.keypressed(key: string)
+  if key == "escape" then
+    love.event.quit()
+  end
+end
+
+function love.quit()
+  controls:detach()
+  session:close()
+  library:close()
+end
+
+return {
+  current = function()
+    return game
+  end,
+  assets = library,
+}

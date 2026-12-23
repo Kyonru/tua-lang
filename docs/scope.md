@@ -52,7 +52,8 @@ scope ignores them.
   something, the things that depend on it are cleaned up before it is.
 - Each cleanup runs once. Closing a closed scope does nothing.
 - A failing cleanup does not stop the others. After the last one, `close`
-  raises one error with every message, newest first.
+  raises one error with every message, newest first. An error object that
+  cannot be converted to text gets a placeholder.
 - Adding to a closed scope raises an error. A cleanup cannot add to the scope
   that is closing.
 - `scope:isClosed()` reports whether closing has started. Use it to ignore calls
@@ -76,6 +77,52 @@ wave:close() -- ends the wave now
 level:close() -- the wave is already closed, so it does not run again
 ```
 
+## Spawn with rollback
+
+Use `parent:spawn(factory)` when several steps must succeed together. The
+factory runs synchronously with a fresh child scope and returns one instance.
+Return the child as part of the handle if callers need to remove it early.
+
+| Factory outcome | What the caller receives |
+| --- | --- |
+| Returns a non-nil value with the child open | That value. The parent owns the child |
+| Raises an error | The original error after cleanup. A cleanup failure adds its message |
+| Returns nil or closes the child or parent before returning | An error after cleanup |
+
+Register a cleanup as soon as you acquire each resource. Closing a scope
+can only undo work registered with it. See [Spawn prefabs from a level](levels/prefabs.md)
+for a complete example and level-wide rollback.
+
+## Spawn a batch
+
+Use `parent:spawnBatch(placements, create, dispose)` for objects that leave
+together. A batch owns one child scope and calls the same cleanup function
+for every item. For example, build an ECS entity for each marker.
+
+```tua
+local level = Scope.new()
+local world = ECS.world()
+local function create(id: string)
+  return { id = id, entity = world:create() }
+end
+local batch = level:spawnBatch({ "dock", "exit" }, create, function(marker)
+  world:destroy(marker.entity)
+end)
+assert(batch.items[1].id == "dock")
+batch.life:close()
+level:close()
+```
+
+Pass a dense array. Each call to `create(placement)` must return one non-nil
+item. If it raises an error or returns nil, the batch disposes of the items
+already returned in reverse order. The factory is responsible for any work
+it starts before it returns an item. Use `spawn` for an object that needs
+several cleanup steps during construction or independent removal.
+
+Closing `batch.life` or its parent disposes of each item once, even if you
+reorder or filter `batch.items`. The list retains the handles after closing.
+Check `batch.life:isClosed()` before using them.
+
 ## Closing does not save
 
 A save binding's `dispose()` does not write unsaved changes, so closing a scope
@@ -96,7 +143,8 @@ See [save contracts](save-contracts.md) for the binding.
 
 ## What to register
 
-Register one cleanup per owner. An ECS world is one entry, not one per entity.
+Register one cleanup per owner. Clear the whole ECS world if its entities
+share a lifetime. Give an independently removable entity its own cleanup.
 Objects that need no cleanup, such as plain tables, register nothing.
 
 | Helper | Cleanup to register |

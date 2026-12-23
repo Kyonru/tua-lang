@@ -96,6 +96,12 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   the source root and declares regular-file outputs through a version-1 JSON
   manifest. Generated `.tua`, `.d.tua`, Lua, and assets then join the normal
   project flow.
+- The optional `builtin = "level"` importer bakes `level:placements(key)`.
+  LDtk entity IDs are stable across moves. Map Int/Float fields with
+  `"numbers": ["Health"]` and same-layer EntityRef fields with
+  `"refs": ["Door"]`. Read `placement.numbers` and `placement.refs` when
+  mapped. Guard keys that are not common to every mapping emitting that table.
+  Resolve target IDs after spawning and keep level wiring game-owned.
 - Asset pipeline commands are trusted local code, not compiler plugins or a
   sandbox. Never invent or enable an importer implicitly. The language server
   only indexes already-materialized output and does not execute pipelines.
@@ -285,10 +291,17 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   cleanup once, last added first; a failing cleanup does not stop the rest, and
   close then raises one error with every message. Closing twice does nothing;
   adding after close is an error. `scope:child()` creates a scope its parent
-  closes; a child closed early leaves its parent. `scope:isClosed()` reports
-  whether closing started. Closing never saves: call a save binding's `flush()`
-  first. Register one cleanup per owner (a whole ECS world or pool, not each
-  entity). Runtime `tuascope` is bundled only when referenced.
+  closes; a child closed early leaves its parent. `scope:spawn(factory)` calls
+  a synchronous factory with a fresh child and returns its single instance.
+  A thrown error, nil result or closed child rolls back and raises an error.
+  For a group with one lifetime, `scope:spawnBatch(placements, create, dispose)`
+  returns `{ life, items }`. Each `create(placement)` returns one non-nil item.
+  On failure or close, `dispose(item)` runs in reverse order for completed items.
+  Use typed game modules for prefabs and register cleanup as you acquire each
+  resource. `scope:isClosed()` reports whether closing started. Closing never
+  saves. Call a save binding's `flush()` first. Clean up a whole world at once
+  when its contents share one lifetime. Destroy individual entities for
+  independently removable prefabs. Runtime `tuascope` is bundled on use.
 
 - `Assets.new("assets")` derives a read-only directory tree from indexed
   LÖVE assets. Unique filename stems are fields; colliding stems use full
@@ -435,6 +448,8 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   for scene-owned groups. Runtime `tuatimer` is bundled only when referenced.
 
 - `Readonly<T>` is a built-in deep read-only view of records and collections.
+  A named record with `[string]: nil` opts into checking extra non-nil
+  named fields on values passed to its read-only view.
   Mutable inputs are accepted; nested reads/iteration retain read-only payload
   types. Writes, standard table mutation, and mutable parameter escapes fail.
   It erases without copies or freezing mutable aliases; `any` and untyped Lua

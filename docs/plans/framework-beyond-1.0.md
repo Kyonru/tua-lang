@@ -4,7 +4,7 @@ icon: lucide/route
 
 # Tua beyond 1.0.0
 
-**Status — planned and exploratory.** Build on the stable game foundation
+**Status — in development.** Build on the stable game foundation
 described in the [1.0.0 framework roadmap](framework-1.0.md). Release individual
 features when their supported workflows and performance are verified. Collision,
 prefabs and grid navigation come first. Headless layout has a tentative target.
@@ -14,8 +14,8 @@ The remaining areas have no assigned release version or implementation order.
 
 | ID | Area | Target | First outcome |
 | --- | --- | --- | --- |
-| F5 | [Collision and physics](#f5-collision-and-physics) | First after 1.0 | Move through a level, detect hits and triggers |
-| F6 | [Prefabs and level integration](#f6-prefabs-and-level-integration) | After F5 | Spawn reusable enemies and authored objects |
+| F5 | [Collision and physics](#f5-collision-and-physics) | Implemented locally | Move through a level, detect hits and triggers |
+| F6 | [Prefabs and level integration](#f6-prefabs-and-level-integration) | Implemented locally | Spawn reusable enemies and authored objects |
 | F8 | [Headless layout helpers](#f8-headless-layout-helpers) | 1.1+ | Responsive game menus and HUD geometry |
 | F9 | [Networking and multiplayer](#f9-networking-and-multiplayer) | Future release | Two players in one authoritative simulation |
 | F10 | [Particle effects and authoring](#f10-particle-effects-and-authoring) | Future release | Reusable, previewable effects |
@@ -131,38 +131,35 @@ workload, with no universal performance claim.
 
 ## F6 · Prefabs and level integration {#f6-prefabs-and-level-integration}
 
-**Reference:** [Flecs Prefabs](https://www.flecs.dev/flecs/PrefabsManual.html).
-Continue the existing [prefab and programmable object exploration](programmable-objects.md),
-using typed Lua factories and optional ECS component templates for reusable game
-objects. This work builds on collision (F5) and on the
-[cleanup scopes](framework-1.0.md#f0-cleanup-scopes) and
-[typed resources](framework-1.0.md#f3-typed-resources) from 1.0.
+**Implemented, with local qualification.** [Night Shift](../levels/prefabs.md)
+uses typed module factories, child scopes with rollback and same-layer LDtk
+entity references. [Measurements and the API decision](programmable-objects.md#night-shift-results)
+cover lifetime and rendering costs. Named declarations and a dedicated
+inspector remain deferred.
 
-Candidate caller with a game-defined factory:
+The workshop defines `Enemy` in game code. Each call initializes a new ECS
+entity with its own pose and stats. For another approach to shared defaults
+and instance data, see [Flecs Prefabs](https://www.flecs.dev/flecs/PrefabsManual.html).
 
 ```luau
-local enemy = Enemy.spawn(world, {
+local enemy = Enemy.spawn(level, world, {
+  id = "scout",
   x = 100,
   y = 200,
   health = 50,
 })
 ```
 
-Provide typed defaults and overrides, explicit shared versus per-instance data,
-asset reuse, stable placement identities, component initialization and teardown.
-Connect authored LDtk entity placements to the existing
-[level importer](../level-authoring.md). Reuse [ECS](../ecs.md), object pools,
-signals, collision ownership and resource scopes. Keep ordinary non-ECS factories
-usable. Evaluate named prefab declarations and compiler-backed inspection only
-where they improve the existing factory pattern.
+The [level importer](../level-authoring.md) preserves placement IDs, numeric
+overrides and links between switches and doors. Crates, switches and doors
+use ordinary tables and collision handles. A room [asset view](../resources.md)
+shares one font across all crates. Inert crates register no update callbacks.
 
-**Acceptance:** implement the crate/pressure-plate/door example from the existing
-exploration and an ECS enemy with configurable stats. Spawn multiple instances
-with independent mutable state and shared immutable resources. Verify typed
-overrides, stable IDs, cancellation and rollback during partial spawn, removal,
-pool reuse and level unload. Compare creation, destruction and steady-state cost
-with handwritten objects at realistic populations. An inert object should need
-no per-frame behavior callback.
+**Verification.** The CLI and editor tests cover typed overrides, stable IDs,
+completion and invalid links. The workshop exercises cancellation, rollback
+after partial construction, individual removal, pool reuse and level unload.
+The benchmark compares scoped and handwritten objects at 1, 100 and 1,000
+placements. Direct GPU upload counts remain unmeasured.
 
 ## F8 · Headless layout helpers {#f8-headless-layout-helpers}
 
@@ -416,8 +413,8 @@ join or leave.
 
 ## Prioritization
 
-F5 and then F6 are the first proposed additions after 1.0, with F18 alongside
-them. F8 depends on none of them, so it can proceed separately. F19 is
+F5 and F6 have local implementations. F18 remains a parallel priority.
+F8 depends on none of them, so it can proceed separately. F19 is
 exploratory. The remaining areas are evaluated against concrete
 game needs, supported platform scope, maintenance cost and performance. Existing
 production fixes and compatibility work continue across 1.x, and the

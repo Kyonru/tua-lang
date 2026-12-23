@@ -23,7 +23,28 @@ end)
 
 events:emit("hit", 2)
 wave:close()
+-- A factory registers cleanup before handing the instance to the caller.
+local world = ECS.world()
+local drone = level:spawn(function(life: Scope)
+  local entity = world:create()
+  life:defer(function()
+    world:destroy(entity)
+  end)
+  return { entity = entity, life = life }
+end)
+
+-- A static group needs only one cleanup function for all its items.
+local removed: { number } = {}
+local function createMarker(x: number)
+  return { x = x }
+end
+local markers = level:spawnBatch({ 1, 2, 3 }, createMarker, function(marker)
+  table.insert(removed, marker.x)
+end)
+assert(markers.items[2].x == 2)
 level:close()
+assert(drone.life:isClosed())
+assert(markers.life:isClosed() and table.concat(removed, ",") == "3,2,1")
 events:emit("hit", 5)
 
 assert(score:get().value == 2)

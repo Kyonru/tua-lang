@@ -52,6 +52,8 @@ struct Marker {
     #[serde(skip)]
     numbers: BTreeMap<String, f64>,
     #[serde(skip)]
+    refs: BTreeMap<String, String>,
+    #[serde(skip)]
     points: Option<Vec<[f64; 2]>>,
 }
 
@@ -98,12 +100,12 @@ fn bake(
         .unwrap();
     }
     let ldtk = level.ldtk.take();
-    let has_numbers = ldtk.as_ref().is_some_and(ldtk::Source::has_numbers);
     if let Some(source) = &ldtk {
         source.describe(&mut report);
         source.validate_owners(&level)?;
     }
     let legend = paint::read(&mut level, root, inputs)?;
+    let fields = ldtk.as_ref().map(ldtk::Source::placement_fields);
     if let Some(source) = ldtk {
         source.read(&mut level, root, inputs)?;
     }
@@ -133,8 +135,8 @@ fn bake(
     let mut module = String::from(
         "type Placement = { id: string, x: number, z: number, headingDegrees: number?, points: { { x: number, z: number } }?",
     );
-    if has_numbers {
-        module.push_str(", numbers: { [string]: number }?");
+    if let Some(fields) = fields {
+        module.push_str(&fields);
     }
     module.push_str(
         " }\ntype Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n",
@@ -156,6 +158,13 @@ fn bake(
                 module.push_str(", numbers = {");
                 for (name, value) in &marker.numbers {
                     write!(module, "[\"{name}\"] = {value},").unwrap();
+                }
+                module.push('}');
+            }
+            if !marker.refs.is_empty() {
+                module.push_str(", refs = {");
+                for (name, target) in &marker.refs {
+                    write!(module, "[\"{name}\"] = \"{target}\",").unwrap();
                 }
                 module.push('}');
             }

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "width": 20,
+  "height": 12,
+  "origin": { "x": 0, "z": 0 },
+  "unitsPerCell": 32,
+  "ldtk": {
+    "source": "depot.ldtk",
+    "level": "Depot",
+    "entities": {
+      "layer": "Objects",
+      "prefabs": {
+        "Crate": { "prefab": "crate" },
+        "Gate": { "prefab": "door" },
+        "Switch": { "prefab": "plate", "refs": ["Door"] },
+        "Drone": { "prefab": "enemy", "numbers": ["Health", "Speed"] }
+      }
+    }
+  }
+}

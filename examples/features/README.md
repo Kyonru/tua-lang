@@ -48,7 +48,9 @@ guides cannot silently omit an example.
   for the playable native LÖVE example.
 
 - `src/cleanup_scope.tua` registers a signal handler and a store watcher in a
-  cleanup scope, ends a child scope early, then closes the rest in one call.
+  cleanup scope, ends a child scope early, spawns an ECS entity with rollback
+  and groups markers under a single batch lifetime.
+  Try the [prefab workshop](../framework/prefabs) for a full level.
 
 - `src/level_authoring.tua` samples a world-space corner from a generated level.
   The level importer reads the small PGM height map and manifest under `maps/`.
