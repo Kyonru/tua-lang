@@ -12,6 +12,7 @@ nav = [
       { "Preview" = "plans/shader-graph-preview.md" },
       { "Recipes" = "plans/shader-graph-recipes.md" },
     ] },
+    { "Tua GPU" = "plans/tua-gpu.md" },
     { "Scene3D" = [
       { "Overview" = "plans/3d-support.md" },
       { "Authoring" = "plans/scene3d-authoring.md" },
