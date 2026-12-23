@@ -27,9 +27,11 @@ When using a Tua compiler built in this checkout, run
 | --- | --- | --- |
 | Arrows or WASD | D-pad or left stick | Walk |
 | Q, E | L2, R2 | Turn the camera around the hiker |
+| Q + E + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
 | P | L1 + left face button | Cycle the pixel view, then full resolution |
 | T | L1 + top face button | Turn tilt-shift on or off |
 | F | L1 + right face button | Turn depth of field on or off |
+| [, ] | L1 + D-pad left or right | Keep less or more of the view in focus |
 | L | Start | Switch the lighting profile |
 | 1 | R1 + bottom face button | Turn shadows on or off |
 | 2 | R1 + left face button | Change the shadow map size: 512, 1024 or 2048 pixels |
@@ -44,10 +46,12 @@ When using a Tua compiler built in this checkout, run
 | Drag | — | Orbit and tilt the camera |
 
 Face buttons go by position because controllers label them differently. The
-pixel view uses a quarter, a third or half of the window height, so its
-blocks stay square: 180, 240 and 360 lines at 720 pixels, or 120, 160 and 240
-on a 640×480 handheld. The HUD shows the controls for the device in use, the
-frame time and how many shadow passes the world draws each second.
+pixel view uses an eighth, a sixth, a quarter, a third or half of the window
+height, so its blocks stay square: 90, 120, 180, 240 and 360 lines at 720
+pixels, or 60, 80, 120, 160 and 240 on a 640×480 handheld. The focus setting
+scales the tilt-shift band and the depth of field range together, in five
+steps from Narrowest to Widest. The HUD shows the controls for the device in
+use, the frame time and how many shadow passes the world draws each second.
 
 ## Lighting profiles
 

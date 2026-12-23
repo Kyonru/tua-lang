@@ -38,7 +38,7 @@ TIMELINES = {
         },
         "gifs": {
             # Focus pulls from the dock to the peak and then to the cabin.
-            "lens-focus-pull.gif": (range(100, 285, 3), PIXEL_GIF),
+            "lens-focus-pull.gif": (range(102, 285, 3), PIXEL_GIF),
         },
     },
     "shore-figure.lua": {

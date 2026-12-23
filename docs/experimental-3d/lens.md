@@ -36,9 +36,11 @@ the hiker.
 | --- | --- | --- |
 | Arrows or WASD | D-pad or left stick | Walk |
 | **Q**, **E** | L2, R2 | Turn the camera around the hiker |
-| **P** | L1 + left face button | Cycle the pixel view: a quarter, a third and half of the window height, then full resolution |
+| **Q** + **E** + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
+| **P** | L1 + left face button | Cycle the pixel view: an eighth, a sixth, a quarter, a third and half of the window height, then full resolution |
 | **T** | L1 + top face button | Turn tilt-shift on or off |
 | **F** | L1 + right face button | Turn depth of field on or off |
+| **[**, **]** | L1 + D-pad left or right | Keep less or more of the view in focus |
 | **L** | Start | Switch the [lighting profile](surfaces.md#choose-shadow-quality) |
 | **1** to **4** | R1 + a face button | Change one shadow setting: on or off, map size, edges, or the hiker's shadow |
 | Shift + arrows | R1 + D-pad | Move the sun around the island or up and down |
@@ -49,10 +51,15 @@ the hiker.
 | **H** | — | Focus on the hiker again |
 | Drag | — | Orbit and tilt the camera |
 
-In a 720-pixel window, the pixel view uses 180, 240 and 360 lines. On a
-640×480 handheld it uses 120, 160 and 240. Each height divides the window
-evenly, so every scene pixel is a square block of the same size. Face buttons
-go by position because controllers label them differently.
+In a 720-pixel window, the pixel view uses 90, 120, 180, 240 and 360 lines.
+On a 640×480 handheld it uses 60, 80, 120, 160 and 240. Each height divides
+the window evenly, so every scene pixel is a square block of the same size.
+Face buttons go by position because controllers label them differently.
+
+The focus setting has five steps from Narrowest to Widest. Each step scales
+the tilt-shift band `width` and the depth of field `range` together, so both
+effects keep the same amount of the view sharp. The island's `src/lens.tua`
+keeps the steps in a table.
 
 With depth of field on, click the dock, the peak and then the cabin. The focus
 eases toward each point, like a camera operator pulling focus:
@@ -79,8 +86,8 @@ nearest sampling, so its pixels stay square and sharp. Pass `nil` to draw at
 full resolution again.
 
 Pick a height that divides the window height evenly. A 720-pixel window shows
-180, 240 or 360 lines as 4×4, 3×3 or 2×2 blocks. Other heights give blocks of
-mixed sizes.
+90, 120, 180, 240 or 360 lines as 8×8, 6×6, 4×4, 3×3 or 2×2 blocks. Other
+heights give blocks of mixed sizes.
 
 Only the scene is low resolution:
 

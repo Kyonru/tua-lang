@@ -1,20 +1,47 @@
 -- Lens choices for the island camera, kept separate from input handling.
 export type Settings = {
   pixelIndex: number,
+  focusIndex: number,
   tiltShift: boolean,
   depthOfField: boolean,
   bandCenter: number,
 }
 
--- The pixel view draws a quarter, a third or half of the window height, so
--- every scene pixel is a square block of the same size: 180, 240 and 360
--- lines in a 720-pixel window, or 120, 160 and 240 in a 480-pixel one.
--- Zero draws at full resolution.
-local PIXEL_DIVISORS = { 4, 3, 2, 0 }
+-- The pixel view draws an eighth, a sixth, a quarter, a third or half of the
+-- window height, so every scene pixel is a square block of the same size:
+-- 90, 120, 180, 240 and 360 lines in a 720-pixel window, or 60, 80, 120, 160
+-- and 240 in a 480-pixel one. Zero draws at full resolution.
+local PIXEL_DIVISORS = { 8, 6, 4, 3, 2, 0 }
+
+-- How much stays sharp. Each step scales the tilt-shift band and the depth
+-- of field range together.
+local FOCUS_RANGES = {
+  {
+    name = "Narrowest",
+    scale = 0.4,
+  },
+  {
+    name = "Narrow",
+    scale = 0.65,
+  },
+  {
+    name = "Medium",
+    scale = 1,
+  },
+  {
+    name = "Wide",
+    scale = 1.6,
+  },
+  {
+    name = "Widest",
+    scale = 2.6,
+  },
+}
 
 local function defaults(): Settings
   return {
-    pixelIndex = 2,
+    pixelIndex = 4,
+    focusIndex = 3,
     tiltShift = true,
     depthOfField = false,
     bandCenter = 0.55,
@@ -23,6 +50,15 @@ end
 
 local function cyclePixels(settings: Settings)
   settings.pixelIndex = settings.pixelIndex % #PIXEL_DIVISORS + 1
+end
+
+-- Step toward a narrower (-1) or wider (1) range, stopping at either end.
+local function changeFocusRange(settings: Settings, step: number)
+  settings.focusIndex = math.max(1, math.min(#FOCUS_RANGES, settings.focusIndex + step))
+end
+
+local function focusRangeName(settings: Settings): string
+  return FOCUS_RANGES[settings.focusIndex].name
 end
 
 local function pixelHeight(settings: Settings, viewHeight: number): number
@@ -34,10 +70,11 @@ end
 local function apply(camera: SceneCamera, settings: Settings, focus: number, viewHeight: number)
   local height = pixelHeight(settings, viewHeight)
   camera:setResolution(height > 0 and height or nil)
+  local scale = FOCUS_RANGES[settings.focusIndex].scale
   if settings.tiltShift then
     camera:setTiltShift({
       center = settings.bandCenter,
-      width = 0.3,
+      width = math.min(0.9, 0.3 * scale),
       falloff = 0.35,
       blur = 0.006,
     })
@@ -47,7 +84,7 @@ local function apply(camera: SceneCamera, settings: Settings, focus: number, vie
   if settings.depthOfField then
     camera:setDepthOfField({
       focus = math.max(0.5, focus),
-      range = 4,
+      range = 4 * scale,
       falloff = 12,
       blur = 0.01,
     })
@@ -59,6 +96,8 @@ end
 return {
   defaults = defaults,
   cyclePixels = cyclePixels,
+  changeFocusRange = changeFocusRange,
+  focusRangeName = focusRangeName,
   pixelHeight = pixelHeight,
   apply = apply,
 }

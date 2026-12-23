@@ -1,9 +1,10 @@
 -- A hiker on a low-poly island, seen through a miniature lens. Walk with the
 -- arrow keys or the D-pad, and turn the camera around the hiker with Q and E
--- or L2 and R2. Change the lens with its keys, or hold L1 and press a face
--- button. Change the lighting profile with L or Start, and its settings
--- with 1 to 4 or R1 and a face button. Hold Shift or R1 and use the arrows
--- or D-pad to move the sun.
+-- or L2 and R2. Hold both and use the arrows or D-pad to tilt the camera.
+-- Change the lens with its keys, or hold L1 and press a face button; L1 and
+-- the D-pad zoom and set how much stays in focus. Change the lighting profile
+-- with L or Start, and its settings with 1 to 4 or R1 and a face button. Hold
+-- Shift or R1 and use the arrows or D-pad to move the sun.
 local island = require("island").create()
 local lens = require("lens")
 local Hiker = require("hiker")
@@ -12,6 +13,11 @@ local Lighting = require("lighting")
 local Sunlight = require("sunlight")
 
 local TURN_SPEED = 1.8
+local TILT_SPEED = 0.9
+-- The camera pitch runs from a low view across the water to nearly straight
+-- down, in radians above the horizon.
+local LOWEST_PITCH = 0.12
+local HIGHEST_PITCH = 1.45
 local ZOOM_SPEED = 20
 local SUN_TURN = 1.2
 local SUN_RAISE = 0.6
@@ -56,6 +62,8 @@ local controls = input({
     lensModifier = { "button:leftshoulder" },
     lightModifier = { "key:lshift", "key:rshift", "button:rightshoulder" },
     pixels = { "key:p" },
+    narrower = { "key:[" },
+    wider = { "key:]" },
     tilt = { "key:t" },
     blur = { "key:f" },
     hud = { "key:tab" },
@@ -102,10 +110,14 @@ local function aim()
   local width, height = love.graphics.getDimensions()
   camera:setViewport(0, 0, width, height)
   local flat = math.cos(orbit.pitch) * orbit.distance
+  local x = target.x + math.sin(orbit.yaw) * flat
+  local z = target.z - math.cos(orbit.yaw) * flat
+  -- A low view stays above the hill and the sea, which rests at zero.
+  local lowest = math.max(island.height(x, z), 0) + 1
   camera:lookAt({
-    x = target.x + math.sin(orbit.yaw) * flat,
-    y = target.y + math.sin(orbit.pitch) * orbit.distance,
-    z = target.z - math.cos(orbit.yaw) * flat,
+    x = x,
+    y = math.max(lowest, target.y + math.sin(orbit.pitch) * orbit.distance),
+    z = z,
   }, target)
 end
 
@@ -166,7 +178,7 @@ function love.mousemoved(x: number, y: number, dx: number, dy: number)
     end
     if current.moved then
       orbit.yaw = orbit.yaw + dx * 0.006
-      orbit.pitch = math.max(0.25, math.min(1.2, orbit.pitch + dy * 0.004))
+      orbit.pitch = math.max(LOWEST_PITCH, math.min(HIGHEST_PITCH, orbit.pitch + dy * 0.004))
     end
   end
 end
@@ -209,6 +221,12 @@ function love.update(dt: number)
   if controls:pressed("home") then
     focusPoint = nil
   end
+  local lensHeld = controls:down("lensModifier")
+  if controls:pressed("narrower") or (lensHeld and controls:pressed("left")) then
+    lens.changeFocusRange(settings, -1)
+  elseif controls:pressed("wider") or (lensHeld and controls:pressed("right")) then
+    lens.changeFocusRange(settings, 1)
+  end
 
   local changed = true
   if controls:pressed("profile") then
@@ -229,6 +247,9 @@ function love.update(dt: number)
   end
 
   local x, y = controls:get("move")
+  local turning = controls:get("turnLeft") - controls:get("turnRight")
+  -- Holding both triggers, or Q and E, turns the D-pad or arrows into a tilt.
+  local tilting = controls:get("turnLeft") > 0.5 and controls:get("turnRight") > 0.5
   if controls:down("lightModifier") then
     -- R1 or Shift with the D-pad or arrows moves the sun instead.
     if x ~= 0 or y ~= 0 then
@@ -236,12 +257,17 @@ function love.update(dt: number)
       Sunlight.apply(island.world, sun)
     end
     x, y = 0, 0
-  elseif controls:down("lensModifier") then
-    -- L1 with the D-pad zooms instead of walking.
+  elseif tilting then
+    -- Up raises the camera toward a top view; left and right orbit the hiker.
+    orbit.pitch = math.max(LOWEST_PITCH, math.min(HIGHEST_PITCH, orbit.pitch - y * TILT_SPEED * dt))
+    turning = -x
+    x, y = 0, 0
+  elseif lensHeld then
+    -- L1 with the D-pad zooms, or sets the focus range, instead of walking.
     orbit.distance = math.max(12, math.min(60, orbit.distance + y * ZOOM_SPEED * dt))
     x, y = 0, 0
   end
-  orbit.yaw = orbit.yaw + (controls:get("turnLeft") - controls:get("turnRight")) * TURN_SPEED * dt
+  orbit.yaw = orbit.yaw + turning * TURN_SPEED * dt
   -- Walk relative to the camera: up walks away from it.
   local c, s = math.cos(orbit.yaw), math.sin(orbit.yaw)
   if Hiker.walk(hiker, c * x + s * y, s * x - c * y, dt) then
@@ -298,6 +324,7 @@ function love.draw()
         "L1+Left",
         "L1+Top",
         "L1+Right",
+        "L1+D-pad",
         "Start",
         "R1+Bottom",
         "R1+Left",
@@ -305,7 +332,7 @@ function love.draw()
         "R1+Right",
         "R1+D-pad",
       }
-    or { "P", "T", "F", "L", "1", "2", "3", "4", "Shift+Arrows" }
+    or { "P", "T", "F", "[ ]", "L", "1", "2", "3", "4", "Shift+Arrows" }
   local height = lens.pixelHeight(settings, love.graphics.getHeight())
   local lensPanel: Hud.Panel = {
     title = "Lens",
@@ -328,6 +355,12 @@ function love.draw()
         value = settings.depthOfField and "On" or "Off",
         active = settings.depthOfField,
       },
+      {
+        key = keys[4],
+        label = "In focus",
+        value = lens.focusRangeName(settings),
+        active = settings.tiltShift or settings.depthOfField,
+      },
     },
   }
   local shadows = light.shadows
@@ -336,37 +369,37 @@ function love.draw()
     title = "Light",
     rows = {
       {
-        key = keys[4],
+        key = keys[5],
         label = "Profile",
         value = Lighting.name(light),
         active = true,
       },
       {
-        key = keys[5],
+        key = keys[6],
         label = "Shadows",
         value = shadows.enabled and "On" or "Off",
         active = shadows.enabled,
       },
       {
-        key = keys[6],
+        key = keys[7],
         label = "Map size",
         value = shadows.resolution .. " px",
         active = shadows.enabled,
       },
       {
-        key = keys[7],
+        key = keys[8],
         label = "Edges",
         value = shadows.filter == "soft" and "Soft" or "Hard",
         active = shadows.enabled,
       },
       {
-        key = keys[8],
+        key = keys[9],
         label = "Hiker shadow",
         value = light.hikerCasts and "Cast" or "Disc",
         active = shadows.enabled and light.hikerCasts,
       },
       {
-        key = keys[9],
+        key = keys[10],
         label = "Sun",
         value = ("%d° high"):format(math.floor(math.deg(sun.elevation) + 0.5)),
         active = true,
@@ -386,8 +419,8 @@ function love.draw()
     },
   }
   local hints = gamepad
-      and "D-pad walk · L2 R2 turn · L1+Up/Down zoom · L1+Bottom hide · Menu quit"
-    or "Arrows walk · Q E turn · Drag orbit · Wheel zoom · Click focus · H hiker · Tab hide · Esc quit"
+      and "D-pad walk · L2 R2 turn · L2+R2+D-pad tilt · L1+Up/Down zoom · L1+Bottom hide · Menu quit"
+    or "Arrows walk · Q E turn · Q+E+Arrows tilt · Drag orbit · Wheel zoom · Click focus · H hiker · Tab hide · Esc quit"
   Hud.draw(lensPanel, lightPanel, hints)
 end
 

@@ -1,20 +1,20 @@
--- Replay the island controls: walk, turn the camera, cycle the pixel view,
--- toggle tilt-shift and depth of field, refocus with a click, orbit with a
--- drag, change the lighting, hide the HUD and move the sun. verify() also
+-- Replay the island controls: walk, turn and tilt the camera, cycle the
+-- pixel view, toggle tilt-shift and depth of field, change how much stays in
+-- focus, refocus with a click, orbit with a drag, change the lighting, hide
+-- the HUD and move the sun. verify() also
 -- walks a hiker in a fresh island and counts shadow passes per profile.
 local function verifyLens()
   local lens = require("lens")
   local settings = lens.defaults()
   local seen = {}
-  for _ = 1, 4 do
+  for _ = 1, 6 do
     seen[lens.pixelHeight(settings, 720)] = true
     lens.cyclePixels(settings)
   end
-  assert(
-    seen[180] and seen[240] and seen[360] and seen[0],
-    "the pixel view cycles through every height"
-  )
-  assert(lens.pixelHeight(settings, 720) == 240, "four presses return to the start")
+  for _, height in ipairs({ 90, 120, 180, 240, 360, 0 }) do
+    assert(seen[height], ("the pixel view cycles through %d lines"):format(height))
+  end
+  assert(lens.pixelHeight(settings, 720) == 240, "six presses return to the start")
   assert(lens.pixelHeight(settings, 480) == 160, "a 480-pixel window keeps square blocks")
 
   local Scene3D = require("tuascene3d")
@@ -25,7 +25,27 @@ local function verifyLens()
   lens.apply(camera, settings, focus, 720)
   assert(camera.lensHeight == 240 and camera.tiltShift, "the default lens is a tilted pixel view")
   assert(camera.depthOfField == nil, "depth of field starts off")
+  assert(lens.focusRangeName(settings) == "Medium" and camera.tiltShift.width == 0.3)
+
+  -- The focus range stops at either end and scales the band and the depth
+  -- range together.
+  for _ = 1, 3 do
+    lens.changeFocusRange(settings, -1)
+  end
   settings.depthOfField = true
+  lens.apply(camera, settings, focus, 720)
+  assert(lens.focusRangeName(settings) == "Narrowest", "the focus range stops at its narrowest")
+  local narrowBand, narrowDepth = camera.tiltShift.width, camera.depthOfField.range
+  for _ = 1, 6 do
+    lens.changeFocusRange(settings, 1)
+  end
+  lens.apply(camera, settings, focus, 720)
+  assert(lens.focusRangeName(settings) == "Widest", "the focus range stops at its widest")
+  assert(
+    camera.tiltShift.width > narrowBand * 5 and camera.depthOfField.range > narrowDepth * 5,
+    "a wider range keeps more of the view sharp"
+  )
+  assert(camera.tiltShift.width <= 0.9, "the sharp band leaves some blur")
   settings.tiltShift = false
   lens.cyclePixels(settings)
   lens.cyclePixels(settings)
@@ -202,6 +222,8 @@ local TAPS = {
   [120] = "1",
   [130] = "f",
   [140] = "p",
+  [142] = "[",
+  [144] = "]",
   [150] = "t",
   [240] = "1",
   [245] = "l",
@@ -229,6 +251,20 @@ local function beforeFrame(context)
     context.key("left", true)
   elseif frame == 130 then
     context.key("left", false)
+  elseif frame == 132 then
+    -- Q and E together with the arrows tilt and orbit instead of walking.
+    context.key("q", true)
+    context.key("e", true)
+    context.key("up", true)
+    context.key("right", true)
+  elseif frame == 138 then
+    context.key("up", false)
+    context.key("right", false)
+    context.key("down", true)
+  elseif frame == 146 then
+    context.key("down", false)
+    context.key("q", false)
+    context.key("e", false)
   elseif frame == 160 then
     context.pointer(640, 300, true)
   elseif frame == 161 then

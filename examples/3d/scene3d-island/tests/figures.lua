@@ -9,7 +9,10 @@
 -- repeated taps leave a frame between them.
 local TAPS = {
   [1] = "tab",
-  -- 240 lines -> 360 -> full -> 180, then the tilt-shift still at 82.
+  -- 240 lines -> 360 -> full -> 90 -> 120 -> 180, then the tilt-shift still
+  -- at 82.
+  [72] = "p",
+  [74] = "p",
   [76] = "p",
   [78] = "p",
   [80] = "p",
@@ -21,8 +24,10 @@ local TAPS = {
   [90] = "p",
   -- Depth of field on for the still at 96.
   [93] = "f",
-  -- Back to 180 lines for the focus pull.
+  -- Full -> 90 -> 120 -> 180 lines for the focus pull, which starts at 102.
   [97] = "p",
+  [99] = "p",
+  [101] = "p",
 }
 
 -- Pull focus from the dock to the peak and then to the cabin.
