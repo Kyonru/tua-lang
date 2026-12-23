@@ -81,7 +81,7 @@ local function run()
   end
 
   frame()
-  stack:draw()
+  flow.draw()
   local baseline = #require("library").assets:inspect()
   local initialWins = profile.snapshot().wins
   for _ = 1, 3 do
@@ -103,7 +103,7 @@ local function run()
     press("escape")
     press("t")
     assert(flow.snapshot().liveVisits == 0 and flow.snapshot().screen == "title")
-    stack:draw()
+    flow.draw()
     assert(flow.snapshot().resources == baseline)
   end
 
@@ -117,7 +117,7 @@ local function run()
   local saved, problem = profile.contract:load()
   assert(not problem and saved and saved.cleared == 2 and saved.wins == initialWins + 1)
   press("t")
-  stack:draw()
+  flow.draw()
   assert(flow.snapshot().resources == baseline)
   enterFirst()
   -- A stationary courier is eventually caught. Verify game-over and retry.

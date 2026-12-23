@@ -13,5 +13,6 @@ function love.conf(t)
     window.width = 800
     window.height = 480
     window.vsync = 1
+    window.msaa = 4
   end
 end

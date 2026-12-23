@@ -625,8 +625,9 @@ to build, Framework Lua 39 ms and 108 ms, and Beacon Run 127 ms and 473 ms.
 These single samples are useful integration evidence. They do not establish
 latency percentiles or gameplay performance.
 
-Beacon Run also passed a 64-frame native replay, used to capture the gameplay
-and pause images in the [examples guide](../examples.md#beacon-run).
+Beacon Run also passed a 64-frame native replay during release qualification.
+The current [examples guide](../examples.md#beacon-run) uses a longer replay
+that collects cells and stuns a drone before pausing.
 
 The installed Apple silicon VSIX passed the adopted-project integration suite
 in both VS Code and VSCodium. The installed Game Console suite exercised Run,

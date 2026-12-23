@@ -1,0 +1,323 @@
+-- Draw the station as a clear, unobstructed recovery deck.
+local style = require("style")
+local p = style.palette
+local color, fill, label = style.color, style.fill, style.label
+
+export type Point = { x: number, y: number }
+export type Cell = { x: number, y: number, collected: boolean }
+export type Drone = { x: number, y: number, stun: number }
+export type State = {
+  level: number,
+  player: Point,
+  cells: { Cell },
+  drones: { Drone },
+  health: number,
+  collected: number,
+  score: number,
+  invulnerable: boolean,
+  pulseReady: boolean,
+  pulseAge: number,
+  status: "playing" | "cleared" | "lost",
+}
+
+local floorOne = { 0.16, 0.30, 0.46 }
+local floorTwo = { 0.30, 0.19, 0.40 }
+local lane = { 0.28, 0.57, 0.59 }
+local laneTwo = { 0.55, 0.36, 0.58 }
+local shadow = { 0.065, 0.11, 0.24 }
+local railPaint = { 0.78, 0.49, 0.35 }
+local hatchPaint = { 0.20, 0.33, 0.51 }
+local railAnchors = { 44, 260, 484, 734 }
+
+local function station(number: number)
+  love.graphics.clear(p.background[1], p.background[2], p.background[3])
+
+  -- The deck boundary follows the playable area. The center lane is paint,
+  -- and the perimeter markings sit flush with the floor.
+  color(p.edge)
+  love.graphics.polygon(
+    "fill",
+    18,
+    90,
+    30,
+    78,
+    770,
+    78,
+    782,
+    90,
+    782,
+    434,
+    770,
+    446,
+    30,
+    446,
+    18,
+    434
+  )
+  fill(number == 1 and floorOne or floorTwo, 22, 90, 756, 344)
+  local deckColor = number == 1 and lane or laneTwo
+  color(deckColor)
+  love.graphics.polygon("fill", 30, 98, 758, 98, 770, 110, 770, 184, 734, 220, 66, 220, 30, 184)
+  love.graphics.polygon(
+    "fill",
+    30,
+    320,
+    66,
+    284,
+    734,
+    284,
+    770,
+    320,
+    770,
+    414,
+    758,
+    426,
+    42,
+    426,
+    30,
+    414
+  )
+  fill(number == 1 and floorOne or floorTwo, 22, 224, 756, 56)
+  color(p.muted, 0.20)
+  love.graphics.line(22, 224, 778, 224)
+  love.graphics.line(22, 280, 778, 280)
+
+  -- Inset seams and strips of non-slip paint frame the two broad deck plates.
+  color(p.background, 0.28)
+  love.graphics.line(44, 110, 44, 178, 72, 206, 728, 206, 756, 178, 756, 110)
+  love.graphics.line(44, 414, 44, 326, 72, 298, 728, 298, 756, 326, 756, 414)
+  color(p.muted, 0.17)
+  love.graphics.line(68, 220, 200, 220)
+  love.graphics.line(600, 220, 732, 220)
+  love.graphics.line(68, 284, 200, 284)
+  love.graphics.line(600, 284, 732, 284)
+
+  -- Structural rails and a few painted approach markings give the space scale.
+  fill(shadow, 30, 82, 740, 8)
+  fill(shadow, 30, 434, 740, 8)
+  for _, x in ipairs(railAnchors) do
+    fill(railPaint, x, 84, 22, 4)
+    fill(railPaint, x, 436, 22, 4)
+  end
+  color(p.muted, 0.26)
+  for index = 0, 3 do
+    local y = 105 + index * 8
+    love.graphics.line(31, y, 38, y)
+    love.graphics.line(762, y, 769, y)
+  end
+  for index = 0, 3 do
+    local y = 384 + index * 8
+    love.graphics.line(31, y, 38, y)
+    love.graphics.line(762, y, 769, y)
+  end
+  love.graphics.polygon("fill", 32, 240, 40, 240, 49, 252, 40, 264, 32, 264, 41, 252)
+  love.graphics.polygon("fill", 658, 240, 666, 240, 675, 252, 666, 264, 658, 264, 667, 252)
+  love.graphics.polygon("fill", 674, 240, 682, 240, 691, 252, 682, 264, 674, 264, 683, 252)
+end
+
+local function cellPad(cell: Cell)
+  local x, y = cell.x, cell.y
+  color(p.edge)
+  love.graphics.polygon(
+    "fill",
+    x - 13,
+    y - 23,
+    x + 13,
+    y - 23,
+    x + 23,
+    y - 13,
+    x + 23,
+    y + 13,
+    x + 13,
+    y + 23,
+    x - 13,
+    y + 23,
+    x - 23,
+    y + 13,
+    x - 23,
+    y - 13
+  )
+  color(shadow)
+  love.graphics.circle("fill", x, y, 19)
+  color(p.dim)
+  love.graphics.arc("line", "open", x, y, 19, -math.pi * 0.8, -math.pi * 0.2)
+  love.graphics.arc("line", "open", x, y, 19, math.pi * 0.2, math.pi * 0.8)
+  if not cell.collected then
+    -- A gold power canister, with a bright core and mechanical contacts.
+    color(p.cell)
+    love.graphics.rectangle("fill", x - 8, y - 12, 16, 24, 3)
+    fill(shadow, x - 9, y - 11, 18, 4)
+    fill(shadow, x - 9, y + 7, 18, 4)
+    fill(p.paper, x - 3, y - 6, 6, 12)
+    fill(p.cell, x - 4, y - 14, 8, 2)
+    fill(p.cell, x - 4, y + 12, 8, 2)
+  else
+    color(p.dim)
+    love.graphics.line(x - 4, y, x - 1, y + 3, x + 5, y - 3)
+  end
+end
+
+local function gateBay(gate: Point, collected: number)
+  local x, y = gate.x, gate.y
+  local opened = collected == 3
+  fill(shadow, x - 26, y - 32, 52, 64)
+  fill(p.edge, x - 26, y - 32, 8, 64)
+  fill(p.edge, x + 18, y - 32, 8, 64)
+  fill(p.dim, x - 18, y - 32, 36, 8)
+  fill(p.dim, x - 18, y + 24, 36, 8)
+  for index = 1, 3 do
+    fill(index <= collected and p.cell or p.dim, x - 14 + (index - 1) * 11, y - 30, 7, 4)
+  end
+  if opened then
+    fill(p.courier, x - 18, y - 24, 3, 48)
+    fill(p.courier, x + 15, y - 24, 3, 48)
+    color(p.courier)
+    love.graphics.polygon(
+      "fill",
+      x - 8,
+      y - 8,
+      x + 2,
+      y - 8,
+      x + 12,
+      y,
+      x + 2,
+      y + 8,
+      x - 8,
+      y + 8,
+      x + 2,
+      y
+    )
+  else
+    fill(p.panel, x - 16, y - 22, 32, 44)
+    fill(p.edge, x - 16, y - 3, 32, 6)
+    color(p.dim)
+    love.graphics.line(x, y - 22, x, y + 22)
+    color(p.cell)
+    love.graphics.rectangle("line", x - 5, y - 2, 10, 8)
+    love.graphics.arc("line", "open", x, y - 2, 4, math.pi, math.pi * 2)
+  end
+end
+
+local function droneShape(drone: Drone, player: Point)
+  local x, y = drone.x, drone.y
+  love.graphics.push()
+  love.graphics.translate(x, y)
+  love.graphics.rotate(math.atan2(player.y - y, player.x - x))
+  color(shadow, 0.8)
+  love.graphics.ellipse("fill", 0, 3, 13, 12)
+  local shell = drone.stun > 0 and p.muted or p.danger
+  color(shell)
+  love.graphics.polygon("fill", 10, -10, 12, -7, 5, -3, -7, -4, -10, -10, -4, -11, 0, -7)
+  love.graphics.polygon("fill", 10, 10, 12, 7, 5, 3, -7, 4, -10, 10, -4, 11, 0, 7)
+  color(shell)
+  love.graphics.circle("fill", -2, 0, 8)
+  color(p.panel)
+  love.graphics.circle("fill", -2, 0, 5)
+  fill(drone.stun > 0 and p.courier or p.paper, 0, -2, 6, 4)
+  love.graphics.pop()
+  if drone.stun > 0 then
+    color(p.courier)
+    love.graphics.line(x - 15, y - 15, x - 10, y - 19)
+    love.graphics.line(x + 10, y + 19, x + 15, y + 15)
+  end
+end
+
+local function courier(player: Point, heading: number, invulnerable: boolean)
+  local x, y = player.x, player.y
+  color(shadow, 0.7)
+  love.graphics.ellipse("fill", x + 2, y + 5, 14, 11)
+  love.graphics.push()
+  love.graphics.translate(x, y)
+  love.graphics.rotate(heading)
+  color(p.courier, invulnerable and 0.65 or 1)
+  love.graphics.polygon("fill", 12, 0, 3, -9, -9, -9, -12, -5, -12, 5, -9, 9, 3, 9)
+  fill(p.panel, -11, -7, 7, 14)
+  color(p.paper)
+  love.graphics.polygon("fill", 8, 0, 2, -5, -1, -5, -1, 5, 2, 5)
+  love.graphics.pop()
+end
+
+local function hud(state: State, charge: number, small: Font, large: Font)
+  label(small, "STATION", 22, 13, p.muted)
+  label(large, string.format("%02d", state.level), 22, 27, p.paper)
+  label(small, "CELLS", 142, 13, p.muted)
+  label(small, "HULL", 276, 13, p.muted)
+  label(small, "PULSE", 414, 13, p.muted)
+  label(small, "SCORE", 653, 13, p.muted)
+  for index = 1, 3 do
+    local x = 142 + (index - 1) * 30
+    fill(index <= state.collected and p.cell or p.edge, x + 3, 36, 18, 18)
+    fill(p.background, x + 6, 39, 12, 3)
+    fill(p.background, x + 6, 48, 12, 3)
+    local hullX = 276 + (index - 1) * 30
+    color(index <= state.health and p.paper or p.edge)
+    love.graphics.polygon(
+      "fill",
+      hullX,
+      38,
+      hullX + 24,
+      38,
+      hullX + 24,
+      47,
+      hullX + 12,
+      54,
+      hullX,
+      47
+    )
+  end
+  fill(p.edge, 414, 44, 148, 7)
+  fill(p.courier, 414, 44, 148 * charge, 7)
+  if state.pulseReady then
+    fill(p.courier, 568, 38, 4, 15)
+  end
+  label(large, string.format("%04d", state.score), 653, 27, p.paper)
+  fill(p.edge, 22, 66, 756, 1)
+
+  label(small, "WASD / arrows", 22, 455, p.paper)
+  label(small, "Move", 22 + small:getWidth("WASD / arrows") + 10, 455, p.muted)
+  label(small, "Space", 238, 455, p.paper)
+  label(small, "Pulse", 292, 455, p.muted)
+  label(small, "Esc", 606, 455, p.paper)
+  label(small, "Pause", 642, 455, p.muted)
+  label(small, "R", 704, 455, p.paper)
+  label(small, "Restart", 721, 455, p.muted)
+end
+
+local function draw(state: State, gate: Point, heading: number)
+  station(state.level)
+  love.graphics.push("all")
+  love.graphics.setScissor(18, 78, 764, 368)
+  -- The hatch is attached to the east bulkhead. These painted approaches
+  -- are purely visual; movement and collision remain in level.tua.
+  fill(p.edge, gate.x + 22, gate.y - 30, 26, 60)
+  fill(hatchPaint, gate.x + 27, gate.y - 23, 21, 46)
+  fill(railPaint, gate.x + 26, gate.y - 30, 22, 4)
+  fill(railPaint, gate.x + 26, gate.y + 26, 22, 4)
+  gateBay(gate, state.collected)
+  for _, cell in ipairs(state.cells) do
+    local endY = if cell.y < 252 then 90 else 434
+    color(p.background, 0.24)
+    love.graphics.line(cell.x - 4, cell.y, cell.x - 4, endY)
+    love.graphics.line(cell.x + 4, cell.y, cell.x + 4, endY)
+    fill(p.edge, cell.x - 9, endY - 3, 18, 6)
+    cellPad(cell)
+  end
+  for _, drone in ipairs(state.drones) do
+    droneShape(drone, state.player)
+  end
+  if state.pulseAge > 0 then
+    color(p.courier, state.pulseAge / 0.32)
+    love.graphics.setLineWidth(2)
+    love.graphics.circle("line", state.player.x, state.player.y, 136 * (1 - state.pulseAge / 0.32))
+  end
+  courier(state.player, heading, state.invulnerable)
+  love.graphics.pop()
+end
+
+return {
+  draw = draw,
+  hud = hud,
+  courier = courier,
+  cellPad = cellPad,
+  gateBay = gateBay,
+}
