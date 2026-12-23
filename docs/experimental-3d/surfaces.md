@@ -101,7 +101,29 @@ settings menu or HUD.
 
 A game can keep a few named profiles as plain tables and apply one with
 `setShadows`. The [island example](lens.md#try-the-island) switches between
-four.
+four:
+
+- **Dynamic**: shadows on, 2048-pixel map, soft edges, and the hiker casts.
+- **Static**: the same map, but the hiker shows a dark disc instead.
+- **Handheld**: a 1024-pixel map with hard edges, and the disc.
+- **No shadows**: shadows off, and the disc.
+
+On an RG35XX Plus handheld (Mali-G31 GPU, 640×480), one run of the island
+gave these mean frame times with the hiker walking. Each frame waited for the
+GPU to finish, so the times include work hidden below the 60 Hz display cap.
+
+| View | Dynamic | Static | Handheld | No shadows |
+| --- | --- | --- | --- | --- |
+| Pixel view, 160 lines, with tilt-shift | 61 ms | 34 ms | 33 ms | 31 ms |
+| Full resolution | 74 ms | 67 ms | 62 ms | 54 ms |
+
+The walking hiker's shadow redraws the whole island's map every frame, which
+nearly doubles the frame in the pixel view. With few pixels to light, the
+other settings change little there. At full resolution each pixel's
+comparison costs more, so a smaller map, hard edges or no shadows save more.
+Baked lighting would cost about the same as no shadows. The hiker's
+collision checks took about 12 ms of each walking frame on the handheld's
+CPU. Standing still, the pixel view took 20 to 22 ms.
 
 For thin silhouettes such as wires, request multisampling when creating the world
 with `Scene3D.world({ lighting = "daylight", msaa = 4 })`. The internal scene canvas
