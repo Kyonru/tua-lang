@@ -210,7 +210,7 @@ return catalog
 def level_cache(binary, project, puc51, luajit):
     # The runnable authored level exercises PNG palette and cover paint,
     # PGM elevation, LDtk points/headings/path samples and loader geometry.
-    example = HERE.parent.parent.parent / "examples/authored-level"
+    example = HERE.parent.parent.parent / "examples/love/authored-level"
     project.mkdir(parents=True)
     shutil.copytree(example / "maps", project / "maps")
     (project / "src").mkdir()

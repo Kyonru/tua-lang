@@ -30,9 +30,9 @@ output path to exercise a buffered jump, smooth drawing at 144 FPS, pause,
 and reset.
 
 ```sh
-python3 scripts/love_replay.py --project examples/fixed-step \
+python3 scripts/love_replay.py --project examples/framework/fixed-step \
   --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/fixed-step/tests/replay.lua \
+  --scenario examples/framework/fixed-step/tests/replay.lua \
   --frames 120 --fps 144 --output /tmp/tua-fixed-step-replay
 ```
 

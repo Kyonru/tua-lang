@@ -11,15 +11,15 @@ Prepare a clean participant project from the root of the Tua checkout. Use the S
 ```sh
 repo="$PWD"
 session=$(mktemp -d)
-git archive HEAD examples/scene3d-bridge | tar -x -C "$session"
+git archive HEAD examples/3d/scene3d-bridge | tar -x -C "$session"
 ln -s "$repo/docs" "$session/docs"
 ln -s "$repo/target" "$session/target"
 git rev-parse HEAD
 git status --short
-cd "$session/examples/scene3d-bridge"
+cd "$session/examples/3d/scene3d-bridge"
 mkdir -p .vscode
-printf '%s\n' '{"tua.server.path":"../../target/release/tua"}' > .vscode/settings.json
-../../target/release/tua build
+printf '%s\n' '{"tua.server.path":"../../../target/release/tua"}' > .vscode/settings.json
+../../../target/release/tua build
 lua "$repo/scripts/check-bridge-placement.lua" starter
 pwd
 ```
@@ -31,7 +31,7 @@ Let the participant use the public guide and their editor. Ask them to narrate t
 After the participant demonstrates the result, rebuild their actual source and check it:
 
 ```sh
-../../target/release/tua build
+../../../target/release/tua build
 lua "$repo/scripts/check-bridge-placement.lua" placed
 ```
 

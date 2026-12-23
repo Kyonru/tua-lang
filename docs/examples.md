@@ -14,30 +14,27 @@ If you already have the standalone CLI, enter an example folder containing
 `love build` after building, or `tua dev` for hot reload. You can also open that
 folder in VS Code and use **Tua: Run LOVE Project** without building the compiler.
 
-| Start with | When you want |
+## Example catalog
+
+Browse the [complete source catalog](https://github.com/Kyonru/tua-lang/tree/main/examples).
+Projects are grouped by the workflow they teach.
+
+| Folder under `examples/` | What you will find |
 | --- | --- |
-| `love-minimal` | The smallest LOVE build/run example. |
-| `starter` | A starting point with ordinary LÖVE callbacks and one fixed-step helper. |
-| `beacon-run` | [A complete two-station game](#beacon-run) with the lifecycle and simulation helpers. |
-| `framework-lua` | The same helpers in a plain Lua project using explicit imports. |
-| `features` | Focused Luau and Tua tooling samples. |
-| `screens` | [Title, gameplay, pause and game-over screens](screens.md) in one file each, with typed navigation and visit cleanup. |
-| `resources` | [Typed lazy loading, shared scope ownership and a loading bar](resources.md). |
-| `fixed-step` | [Fixed-rate simulation, buffered input, interpolation and slow motion](fixed-step.md). |
-| `timers` | [Timed waves, cooldowns and independent pause animation](timers.md). |
-| `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
-| `starfall` | A playable game with scenes, input, camera, and persistence. |
-| `love-tua` | A game combining typed systems with existing Lua libraries. |
-| `authored-level` | [Painted placements, PGM heights and LDtk paths](level-authoring.md) in a headless harbor example. |
-| `logging` | [Try game logs, runtime failures, rotating files and the on-screen overlay](debugging/logs.md#try-a-runtime-failure). |
-| `audio-system` | Audio buses, cues, music scenes, and analysis metadata. |
-| `dialogue/durable` | Typed local-action reconciliation with Save receipts and crash-window recovery tests. |
-| `dialogue/showcase` | [Seven interchangeable LÖVE presentations](dialogue/showcase.md), localized story, rich text, voice, bounded channels and presentation controls. |
-| `dialogue/checkpoint` | Line, choice and wait checkpoints; optional typed Save persistence with recovery tests. |
-| `dialogue/audio` | Playable character chatter, recording cues, independent mute and pause controls. |
-| `dialogue/localization` | Headless English/French conversations, plural text, independent locales and translation coverage. |
-| `unit-testing` | Typed functions and plain Lua specs run through Busted. |
-| `linter` | Intentionally failing examples of diagnostics. |
+| [`framework/`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework) | Starter, plain Lua helpers, screens, resources, timers, fixed-step and pause/input examples. |
+| [`games/`](https://github.com/Kyonru/tua-lang/tree/main/examples/games) | Beacon Run, Starfall and the Love Tua bullet hell. |
+| [`love/`](https://github.com/Kyonru/tua-lang/tree/main/examples/love) | Minimal and mixed Lua projects, saves, audio, authored levels and virtual resolution. |
+| [`3d/`](https://github.com/Kyonru/tua-lang/tree/main/examples/3d) | Experimental rendering, models, animation, movement, courtyard tutorial and playable 3D games. |
+| [`dialogue/`](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue) | Focused conversations, localization, actions, rich text, audio and the complete showcase. |
+| [`tooling/`](https://github.com/Kyonru/tua-lang/tree/main/examples/tooling) | Logging, project configuration, unit tests and intentional lint diagnostics. |
+| [`features/`](https://github.com/Kyonru/tua-lang/tree/main/examples/features) | The buildable language and game-helper tour. |
+| [`tutorials/`](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials) | The arena game checkpoints, playable character and enemy wave. |
+| [`type-libraries/`](https://github.com/Kyonru/tua-lang/tree/main/examples/type-libraries) | Copyable declaration subsets for existing Lua libraries. |
+
+Start with `framework/starter` for a minimal game, `love/love-minimal` for
+basic build and run, or [Beacon Run](#beacon-run) to see the systems working
+together. For dialogue, follow [Your first dialogue](tutorials/first-dialogue.md).
+For 3D, follow [Build a courtyard](tutorials/courtyard-3d/index.md).
 
 ## Beacon Run {#beacon-run}
 
@@ -48,7 +45,7 @@ progress and a pause menu.
 ![Beacon Run gameplay with signal cells, a drone and the locked gate](assets/examples/beacon-run.png)
 
 ```bash
-cd examples/beacon-run
+cd examples/games/beacon-run
 tua check
 tua build
 love build
@@ -71,11 +68,11 @@ flowchart TD
 
 | Source | What to learn |
 | --- | --- |
-| [`flow.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/flow.tua) | [Screens](screens.md) own visits and loading transitions. |
-| [`library.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/library.tua) | [Assets](resources.md) share and preload resources. |
-| [`level.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/level.tua) | [FixedStep](fixed-step.md) drives gameplay at 120 Hz, with [timers](timers.md) for waves and cooldowns. |
-| [`profile.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/profile.tua) | A versioned [save contract](save-contracts.md) stores progress. |
-| [`briefing.tdialogue`](https://github.com/Kyonru/tua-lang/blob/main/examples/beacon-run/src/briefing.tdialogue) | An authored [dialogue](dialogue/index.md) branches by player choice. |
+| [`flow.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/flow.tua) | [Screens](screens.md) own visits and loading transitions. |
+| [`library.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/library.tua) | [Assets](resources.md) share and preload resources. |
+| [`level.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/level.tua) | [FixedStep](fixed-step.md) drives gameplay at 120 Hz, with [timers](timers.md) for waves and cooldowns. |
+| [`profile.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/profile.tua) | A versioned [save contract](save-contracts.md) stores progress. |
+| [`briefing.tdialogue`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/briefing.tdialogue) | An authored [dialogue](dialogue/index.md) branches by player choice. |
 
 Every level visit closes its timers, active audio and asset scope before
 the next visit starts. The pause screen stops gameplay updates while keeping
@@ -88,9 +85,9 @@ Both images were captured from a deterministic native LÖVE replay. From the
 checkout root, regenerate them with the local compiler and LÖVE:
 
 ```bash
-python3 scripts/love_replay.py --project examples/beacon-run \
+python3 scripts/love_replay.py --project examples/games/beacon-run \
   --tua target/debug/tua --love /path/to/love \
-  --scenario examples/beacon-run/tests/replay.lua \
+  --scenario examples/games/beacon-run/tests/replay.lua \
   --frames 64 --fps 30 --seed 71 --capture \
   --output /tmp/beacon-replay
 ```
@@ -102,9 +99,9 @@ See [Packaging Games](packaging.md) for standalone builds.
 
 ### Start smaller
 
-Copy [`examples/starter`](https://github.com/Kyonru/tua-lang/tree/main/examples/starter)
+Copy [`examples/framework/starter`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/starter)
 to start with a minimal Luau game and one optional helper, or try
-[`examples/framework-lua`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework-lua)
+[`examples/framework/framework-lua`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/framework-lua)
 to use the same lifecycle helpers from ordinary Lua.
 
 ### Qualification
@@ -132,7 +129,7 @@ make build-features
 
 The feature tour opts out of the default standard lint set because several
 files demonstrate intentionally incomplete or suspicious patterns. Use the
-dedicated `examples/linter` fixture to exercise those rules.
+dedicated `examples/tooling/linter` fixture to exercise those rules.
 
 The feature tour includes placeholder assets under `src/assets/` so static LOVE
 asset validation, asset-path completion, and asset metadata hovers can run
@@ -160,7 +157,7 @@ copyable declaration subset, not an executable example or bundled HUMP runtime.
 See [timer migration](lua-interop/migration.md#keep-existing-timers-and-engine-services)
 for installation, supported methods and update ownership.
 
-## `examples/linter`
+## `examples/tooling/linter` {#exampleslinter}
 
 A standard Luau project with intentional lint diagnostics. The examples name
 the rules for declarations, control flow, library calls, symbols, and
@@ -168,14 +165,14 @@ directives.
 
 ```bash
 cargo build -p tua-cli
-cd examples/linter
-../../target/debug/tua lint
+cd examples/tooling/linter
+../../../target/debug/tua lint
 ```
 
 The lint command exits with status `1` by design. Run `tua check` to see type
 and project diagnostics alongside lint warnings.
 
-## `examples/love-minimal`
+## `examples/love/love-minimal` {#exampleslove-minimal}
 
 A small LOVE project for basic compile-and-run validation.
 
@@ -189,7 +186,7 @@ make run-love-minimal
     `make run-love-full`, `make run-love-tua`, and `make run-audio-system`
     require a local LOVE installation.
 
-## `examples/love-full`
+## `examples/love/love-full` {#exampleslove-full}
 
 A larger LOVE conversion example with Lua interop.
 
@@ -200,7 +197,7 @@ make run-love-full
 
 The run target uses a smoke mode suitable for local validation.
 
-## `examples/love-tua`
+## `examples/games/love-tua` {#exampleslove-tua}
 
 A small playable bullet hell that combines Tua's ECS, object pool, store, state
 machine, and input helpers with a hand-written Lua projectile-pattern module
@@ -216,7 +213,7 @@ tracked Feel runtime and declarations under `lib/feel`. Tua indexes the
 declarations without emitting them, copies runtime Lua unchanged, and writes
 the runnable project under `build/`.
 
-## `examples/starfall`
+## `examples/games/starfall` {#examplesstarfall}
 
 A small complete game: collect stars and dodge meteors in a world larger than
 the screen, with title, play, and game-over scenes and a saved high score. It
@@ -226,7 +223,7 @@ uses the built-in [`Camera`](camera.md) and [`tween`](tweening.md) modules with
 ```bash
 make run-starfall
 # Alternatively, with the standalone CLI:
-cd examples/starfall
+cd examples/games/starfall
 tua dev
 # After closing the game:
 tua package
@@ -237,7 +234,7 @@ tua package
 smoke-starfall` plays a scripted round and quits, which exercises the whole
 game in LOVE without input.
 
-## `examples/audio-system`
+## `examples/love/audio-system` {#examplesaudio-system}
 
 A self-contained LOVE audio project demonstrating typed buses, sound-effect
 cues, layered music scenes, beat and bar events, and cached waveform and tempo
@@ -254,7 +251,7 @@ The synthetic `sample*.wav` fixtures deliberately include an ambiguous tempo,
 so `TL2012` may report a low-confidence analysis warning. The example authors
 the intended BPM for that scene and remains safe to build and run.
 
-## `examples/project-model`
+## `examples/tooling/project-model` {#examplesproject-model}
 
 A focused fixture for configured source/output roots, project-relative module
 resolution, and mixed `.tua` compilation plus `.lua` copying.
@@ -263,13 +260,13 @@ resolution, and mixed `.tua` compilation plus `.lua` copying.
 make build-project-model
 ```
 
-## `examples/unit-testing`
+## `examples/tooling/unit-testing` {#examplesunit-testing}
 
 A headless unit-test project with typed data, an exported alias,
 and mixed Luau and Lua specs. Install Busted, then run from the repository root:
 
 ```bash
-cd examples/unit-testing
+cd examples/tooling/unit-testing
 tua test
 ```
 

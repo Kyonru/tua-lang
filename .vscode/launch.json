@@ -75,7 +75,7 @@
         "--extensionDevelopmentPath=${workspaceFolder}/editors/vscode",
         "--log",
         "SolenodonteLabs.tua:debug",
-        "${workspaceFolder}/examples/love-full"
+        "${workspaceFolder}/examples/love/love-full"
       ],
       "outFiles": ["${workspaceFolder}/editors/vscode/dist/**/*.js"],
       "preLaunchTask": "Build Extension and Server",
@@ -99,7 +99,7 @@
         "--extensionDevelopmentPath=${workspaceFolder}/editors/vscode",
         "--log",
         "SolenodonteLabs.tua:debug",
-        "${workspaceFolder}/examples/love-full"
+        "${workspaceFolder}/examples/love/love-full"
       ],
       "outFiles": ["${workspaceFolder}/editors/vscode/dist/**/*.js"],
       "preLaunchTask": "Build Extension and Release Server",
@@ -123,7 +123,7 @@
         "--extensionDevelopmentPath=${workspaceFolder}/editors/vscode",
         "--log",
         "SolenodonteLabs.tua:debug",
-        "${workspaceFolder}/examples/love-full"
+        "${workspaceFolder}/examples/love/love-full"
       ],
       "outFiles": ["${workspaceFolder}/editors/vscode/dist/**/*.js"],
       "preLaunchTask": "Build Extension and Stage Server",
@@ -140,7 +140,7 @@
         "--extensionDevelopmentPath=${workspaceFolder}/editors/vscode",
         "--log",
         "SolenodonteLabs.tua:debug",
-        "${workspaceFolder}/examples/love-full"
+        "${workspaceFolder}/examples/love/love-full"
       ],
       "outFiles": ["${workspaceFolder}/editors/vscode/dist/**/*.js"],
       "preLaunchTask": "Build Extension and Release Server",

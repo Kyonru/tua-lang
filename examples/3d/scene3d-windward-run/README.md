@@ -2,7 +2,7 @@
 
 Windward Run is a 3D platformer built with typed Tua and Kenney's Platformer Kit. In Standard, follow the floating islands to the gold star. The first level has five islands, and each star loads a level with one more. Challenge keeps generating islands as long as you keep landing.
 
-The game uses [FixedStep](../../docs/fixed-step.md) for its 120 Hz simulation
+The game uses [FixedStep](../../../docs/fixed-step.md) for its 120 Hz simulation
 with a 100 ms frame clamp and up to 12 ticks per update.
 
 ## Play
@@ -14,7 +14,7 @@ tua build
 love build
 ```
 
-When using a Tua compiler built in this checkout, run `../../target/debug/tua build` for the first command.
+When using a Tua compiler built in this checkout, run `../../../target/debug/tua build` for the first command.
 
 | Control | Action |
 | --- | --- |
@@ -65,7 +65,7 @@ The shared [type declarations](src/types.d.luau) describe flight stats, upgrade 
 
 The course adds thrust before moving the capsule and recharges fuel after checking ground support. [`jetpack.tua`](src/jetpack.tua) uses the resolved pose to place the twin nozzles and emit downward smoke that drifts and fades in world space.
 
-[Scene3D movement](../../docs/experimental-3d/movement.md) · [Scene3D reference](../../docs/experimental-3d/reference.md)
+[Scene3D movement](../../../docs/experimental-3d/movement.md) · [Scene3D reference](../../../docs/experimental-3d/reference.md)
 
 The build imports the bundled Platformer Kit 4.1 GLBs and color texture through Tua's `scene3d-model` pipeline. It generates the Lua modules locally, including Oopi's animation clips. [Kenney Platformer Kit](https://kenney.nl/assets/platformer-kit) · [Bundled CC0 license](models/License.txt)
 
@@ -81,7 +81,7 @@ The same scenario drives keyboard input through desktop LÖVE and captures the j
 
 ```sh
 TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py \
-  --project examples/scene3d-windward-run --tua target/debug/tua --love love \
-  --scenario examples/scene3d-windward-run/tests/replay.lua \
+  --project examples/3d/scene3d-windward-run --tua target/debug/tua --love love \
+  --scenario examples/3d/scene3d-windward-run/tests/replay.lua \
   --frames 5700 --fps 60 --output /tmp/tua-windward-replay
 ```

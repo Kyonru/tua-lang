@@ -393,6 +393,6 @@ existing file header instead of adding a second `tua-ignore-file` comment.
 Suppression quick fixes respect `inline_ignores`, `inline_ignore_scopes`, and
 `inline_ignore_max_per_file`, and are never included in safe fix-all.
 
-The repository's `examples/linter` project demonstrates common standard rules
+The repository's `examples/tooling/linter` project demonstrates common standard rules
 with intentionally suspicious Luau source. Running `tua lint` there is
 expected to exit with status `1`.

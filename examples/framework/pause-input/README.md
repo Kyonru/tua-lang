@@ -9,7 +9,7 @@ behavior visible without requiring assets or a larger game.
 Use a current Tua compiler and LÖVE 11.5. From the repository root:
 
 ```sh
-cd examples/pause-input
+cd examples/framework/pause-input
 tua check
 tua build
 love build
@@ -62,12 +62,12 @@ tua build
 From the repository root, use fresh output directories and adjust executable paths:
 
 ```sh
-python3 scripts/love_replay.py --project examples/pause-input \
+python3 scripts/love_replay.py --project examples/framework/pause-input \
   --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
   --scenario-module scenario --frames 60 --fps 30 --seed 71 \
   --output /tmp/tua-pause-regression
 
-python3 scripts/love_replay.py --project examples/pause-input \
+python3 scripts/love_replay.py --project examples/framework/pause-input \
   --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
   --scenario-module flow_scenario --frames 130 --fps 30 --seed 71 \
   --output /tmp/tua-game-flow --video
@@ -82,7 +82,7 @@ explicitly loaded by the runner. Video capture requires ffmpeg and does not meas
 
 ## Next steps
 
-Read the [integrated game chapter](../../docs/tutorials/arena-game/playable-loop.md), then consult
-[state machines](../../docs/state-machines.md), [input](../../docs/input.md) and
-[tweening](../../docs/tweening.md). These are host policies composed from ordinary
+Read the [integrated game chapter](../../../docs/tutorials/arena-game/playable-loop.md), then consult
+[state machines](../../../docs/state-machines.md), [input](../../../docs/input.md) and
+[tweening](../../../docs/tweening.md). These are host policies composed from ordinary
 helpers, not a required game framework.

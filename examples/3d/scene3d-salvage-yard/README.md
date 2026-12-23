@@ -9,7 +9,7 @@ cargo and textures are procedural. The collection mechanic takes inspiration fro
 From the repository root, run:
 
 ```sh
-cd examples/scene3d-salvage-yard
+cd examples/3d/scene3d-salvage-yard
 tua dev
 ```
 
@@ -37,7 +37,7 @@ scrap. Use the middle entrance to reach the ramp when the narrow covered passage
 gets too tight. If growth would put the ball inside a wall or beam, the scrap
 stays in place so you can try it from a clearer approach.
 
-The game uses [FixedStep](../../docs/fixed-step.md) for its 120 Hz simulation
+The game uses [FixedStep](../../../docs/fixed-step.md) for its 120 Hz simulation
 with a 100 ms frame clamp and up to 12 ticks per update.
 
 ## What the game does
@@ -63,8 +63,8 @@ scrap or restarting a shift keeps the static yard mesh and renderer cached.
 
 The public sphere queries provide hit fractions, normals, overlap clearance and
 placement identities. They support this game loop without runtime changes.
-[Scene3D movement guide](../../docs/experimental-3d/movement.md) ·
-[API reference](../../docs/experimental-3d/reference.md#sceneworld)
+[Scene3D movement guide](../../../docs/experimental-3d/movement.md) ·
+[API reference](../../../docs/experimental-3d/reference.md#sceneworld)
 
 - **Sphere movement.** The API supplies individual queries. Callers own the
   remaining-time loop, separation and contact-budget behavior. A reusable helper
@@ -95,9 +95,9 @@ speed. The old-radius sweep in that fixture would miss the wall.
 From the repository root, run a native replay with a fresh output directory:
 
 ```sh
-python3 scripts/love_replay.py --project examples/scene3d-salvage-yard \
+python3 scripts/love_replay.py --project examples/3d/scene3d-salvage-yard \
   --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/scene3d-salvage-yard/tests/replay.lua \
+  --scenario examples/3d/scene3d-salvage-yard/tests/replay.lua \
   --frames 520 --fps 60 --seed 71 --output /tmp/tua-salvage-replay
 ```
 

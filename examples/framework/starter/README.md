@@ -15,4 +15,4 @@ draw function as you add game behavior. Run `tua dev` while developing,
 or `tua package` to make a portable `.love` archive.
 
 For a new empty project instead, run `tua init` in the new directory.
-For a complete multi-screen game, see [Beacon Run](../beacon-run/README.md).
+For a complete multi-screen game, see [Beacon Run](../../games/beacon-run/README.md).

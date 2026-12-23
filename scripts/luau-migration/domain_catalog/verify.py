@@ -19,9 +19,9 @@ BASELINE = "5938117f43834a2d7b745471a11bf7281868ee33"
 LUAU = "54a2ea00831df4c791e6cfc896a98da75d1ae126"
 LSP = "cfa5c378c6370f0eca852910e6fbdf8e4d8921c6"
 ENTRY = "scripts/luau-migration/domain_catalog/fixtures/main.tua"
-LUA_RUNTIME = "examples/love-tua/lib/feel/init.lua"
-LUA_DECLARATION = "examples/love-tua/lib/feel/types/feel.lua"
-PROJECT = "examples/love-tua/tua.toml"
+LUA_RUNTIME = "examples/games/love-tua/lib/feel/init.lua"
+LUA_DECLARATION = "examples/games/love-tua/lib/feel/types/feel.lua"
+PROJECT = "examples/games/love-tua/tua.toml"
 WAVE = "examples/features/src/assets/wave.glsl"
 SCENE = "scripts/luau-migration/domain_catalog/fixtures/scene.glsl"
 SHARED = "scripts/luau-migration/domain_catalog/fixtures/shared.glsl"
@@ -306,7 +306,7 @@ def main():
         assert actual.read_text() == read_baseline(LUA_RUNTIME)
         result = subprocess.run(
             [str(executable), str(FIXTURES / "runtime.lua")],
-            cwd=ROOT / "examples/love-tua", capture_output=True, text=True, check=True,
+            cwd=ROOT / "examples/games/love-tua", capture_output=True, text=True, check=True,
         )
         assert result.stdout.strip() == "unchanged LuaCATS-backed runtime passed"
         runtime = {

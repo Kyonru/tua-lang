@@ -31,7 +31,7 @@ async function run() {
   const extensionUri = vscode.Uri.file(path.resolve(__dirname, "../.."));
   const panel = vscode.window.createWebviewPanel("tuaPreviewTest", "Tua Preview Test", vscode.ViewColumn.One, {
     enableScripts: true,
-    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love-full/game/assets")), previewGraphRoot(extensionUri)],
+    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love/love-full/game/assets")), previewGraphRoot(extensionUri)],
   });
   const dialoguePreviewHtml = (webview, uri, preview, message, mock) =>
     renderDialoguePreviewHtml(webview, uri, preview, message, mock, previewGraphAssets(webview, extensionUri));
@@ -939,7 +939,7 @@ async function run() {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true, "audio explorer should fit a narrow editor");
     await screenshot("audio-explorer-narrow");
     await workbench.send("Emulation.clearDeviceMetricsOverride");
-    const fontUri = vscode.Uri.file(path.join(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"));
+    const fontUri = vscode.Uri.file(path.join(__dirname, "../../../../examples/love/love-full/game/assets/sniglet.otf"));
     await load(fontPreviewHtml(panel.webview, fontUri), "sniglet.otf font preview");
     await waitFor(() => evaluate("document.getElementById('status').textContent === 'Font loaded'"), "font asset loaded in preview host");
     await evaluate("(() => { const input = document.getElementById('sample-text'); input.value = 'Quack & <Quack>'; input.dispatchEvent(new Event('input')); })()");

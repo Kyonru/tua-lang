@@ -34,8 +34,8 @@ const LOCAL_TIMEOUT_MS = productionLocalTimeoutMs();
 const SCENARIOS = Object.freeze([
   {
     id: "tua-identifier-menu-open",
-    datasetPath: "examples/love-full/src/player.tua",
-    copyRoot: "examples/love-full",
+    datasetPath: "examples/love/love-full/src/player.tua",
+    copyRoot: "examples/love/love-full",
     sourceSha256: "ebac4655b1059229846a306106d4d89fff1c39dd4f1d4755300b3f9ffb351654",
     editedSha256: "ef97986c530cb46eddc9796d8fd14f431d82ee26e0edcb6ec4a4310a96b7377d",
     // Down-movement branch, after selecting PLAYER_SPRITES.DOWN.
@@ -51,8 +51,8 @@ const SCENARIOS = Object.freeze([
   },
   {
     id: "tua-comma-menu-closed",
-    datasetPath: "examples/love-full/src/obstacles.tua",
-    copyRoot: "examples/love-full",
+    datasetPath: "examples/love/love-full/src/obstacles.tua",
+    copyRoot: "examples/love/love-full",
     sourceSha256: "93fdf87187d0bcf72216007071dfaa8d334dbc7ba6f3d1512d04d6000e37c0d8",
     editedSha256: "1cb91dfeb751a303d627a9519ab1eab68b070569ecb37311788370c9642bf694",
     // Collision branch, after sound.play_hurt().
@@ -83,8 +83,8 @@ const SCENARIOS = Object.freeze([
   },
   {
     id: "tua-comma-menu-closed-third",
-    datasetPath: "examples/love-full/src/friends.tua",
-    copyRoot: "examples/love-full",
+    datasetPath: "examples/love/love-full/src/friends.tua",
+    copyRoot: "examples/love/love-full",
     sourceSha256: "6270a58eb61b38cac6d87ee1fd2fe95a07f6cc5b985dad4748ce35d37865a034",
     editedSha256: "dbbf65b991718a684a537ec5de6d13d683c114f5a08f2bc75b347e904f1ceeb8",
     // Offscreen friend removal, before collision handling.

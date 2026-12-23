@@ -28,17 +28,17 @@ guides cannot silently omit an example.
 
 - `src/fixed_step.tua` runs gameplay timers inside a fixed-rate tick and keeps a press
   from a frame with no tick. See the [fixed-step guide](../../docs/fixed-step.md) and
-  `examples/fixed-step`.
+  `examples/framework/fixed-step`.
 
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
-  See the [Resources guide](../../docs/resources.md) and playable `examples/resources`.
+  See the [Resources guide](../../docs/resources.md) and playable `examples/framework/resources`.
 
 - `src/timers.tua` shows recurring callbacks, cancelable handles, duration
   progress, a sequence written as one function and independent timing. See the [Timers guide](../../docs/timers.md)
-  and `examples/timers` for the playable LÖVE example.
+  and `examples/framework/timers` for the playable LÖVE example.
 
 - `src/screens.tua` demonstrates an independent scene stack, typed destination
-  arguments, a pause overlay and visit-owned cleanup. Run `examples/screens`
+  arguments, a pause overlay and visit-owned cleanup. Run `examples/framework/screens`
   for the playable native LÖVE example.
 
 - `src/cleanup_scope.tua` registers a signal handler and a store watcher in a
@@ -145,7 +145,7 @@ guides cannot silently omit an example.
 - `src/tweening.tua` demonstrates the opt-in tween module, easing, delay, and
   per-frame updates.
 - `src/audio.tua` demonstrates a typed audio system with static bus and cue
-  names. Its placeholder WAV supports checking; use `examples/audio-system` to
+  names. Its placeholder WAV supports checking; use `examples/love/audio-system` to
   play audio and inspect analysis metadata.
 - `src/audio_design.tua` renders a short, seeded SoundData cue with the opt-in
   `AudioDesign` global and gives the result a `Source` type.
@@ -217,10 +217,10 @@ guides cannot silently omit an example.
   `build/`, while the LSP can still infer simple returned module exports from
   it.
 
-Workflow features have their own runnable projects: `examples/unit-testing`
-for Busted, `examples/audio-system` for audio analysis, `examples/linter` for
-diagnostics, `examples/love-minimal` for build/run and hot reload, and
-`examples/starfall` for a complete game. Shader and asset editor behavior is
+Workflow features have their own runnable projects: `examples/tooling/unit-testing`
+for Busted, `examples/love/audio-system` for audio analysis, `examples/tooling/linter` for
+diagnostics, `examples/love/love-minimal` for build/run and hot reload, and
+`examples/games/starfall` for a complete game. Shader and asset editor behavior is
 in `src/assets.tua` with `src/assets/wave.glsl`; the source-mapping and
 navigation samples are in `src/navigation.tua`.
 

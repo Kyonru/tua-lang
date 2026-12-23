@@ -29,12 +29,12 @@ buttons beside `describe` and each `it`. The suite button runs both Counter
 tests; each case button runs only that named test. Discovery does not run tests.
 
 Use **Tua: Run Unit Tests** for the whole project, or see
-[Testing Tua](../../docs/testing.md) for setup, executable selection, and limits.
+[Testing Tua](../../../docs/testing.md) for setup, executable selection, and limits.
 
 The dedicated `tests/` directory is included in checking and formatting, receives
 test-scoped Busted types, and is omitted from production builds and packages.
 Specs import `counter` from `src/`.
 
 With LuaCov installed for the Busted interpreter, run `tua test --coverage coverage.json`
-to export line coverage mapped to these source files. See [testing](../../docs/testing.md#measure-line-coverage)
+to export line coverage mapped to these source files. See [testing](../../../docs/testing.md#measure-line-coverage)
 for the report format and limitations.

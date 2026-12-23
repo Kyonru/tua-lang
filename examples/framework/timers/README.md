@@ -58,4 +58,4 @@ luajit ../tests/benchmark.lua
 For native LÖVE, copy `tests/benchmark.lua` as `main.lua` with the generated
 `tuatimer.lua` into a disposable directory and run `love` on that directory.
 
-See the [Timers guide](../../docs/timers.md) for scheduling and ownership rules.
+See the [Timers guide](../../../docs/timers.md) for scheduling and ownership rules.

@@ -116,7 +116,7 @@ animations twice.
 `Tween.remove(t)` and `t:stop()` both stop a tween early.
 
 For a runnable pause menu with separate input routing and a native scenario,
-see [pause-input](https://github.com/Kyonru/tua-lang/tree/main/examples/pause-input).
+see [pause-input](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/pause-input).
 Poll input while paused to keep press/release edges current; gate gameplay
 updates separately from UI updates.
 

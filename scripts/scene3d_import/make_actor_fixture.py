@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import zlib
 
-OUT = Path(__file__).resolve().parents[2] / "examples/scene3d-actors/models/zombie.glb"
+OUT = Path(__file__).resolve().parents[2] / "examples/3d/scene3d-actors/models/zombie.glb"
 
 
 def build():

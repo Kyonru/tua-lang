@@ -186,7 +186,7 @@ the new screen's own `update` does.
 ## Organize screens in files
 
 Give each screen its own file once a game has more than one or two. The
-[Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/screens)
+[Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/screens)
 uses this layout:
 
 ```text
@@ -503,13 +503,13 @@ enter the appropriate screen after loading it.
 
 ## Try the example
 
-Run [the Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/screens)
+Run [the Screens example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/screens)
 to try a title menu, timed round, translucent pause overlay, restart and game-over
 screen, each in its own file. The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/screens.tua)
 demonstrates a small typed stack without LÖVE rendering.
 
 ```sh
-cd examples/screens
+cd examples/framework/screens
 tua build
 love build
 ```

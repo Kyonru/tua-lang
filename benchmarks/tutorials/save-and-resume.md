@@ -37,9 +37,9 @@ Lua is neither edited nor committed. It verifies the native filesystem/data back
 From the repository root:
 
 ```sh
-python3 scripts/love_replay.py --project examples/love-save \
+python3 scripts/love_replay.py --project examples/love/love-save \
   --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/love-save/tests/replay.lua --frames 130 --fps 30 --seed 71 \
+  --scenario examples/love/love-save/tests/replay.lua --frames 130 --fps 30 --seed 71 \
   --output /tmp/tua-save-tutorial-qualified --video
 ```
 

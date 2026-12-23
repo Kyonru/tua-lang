@@ -10,7 +10,7 @@ containing the game's `tua.toml`. On success, inspect the generated
 and playable build can still be present. Check the new command's exit status
 before using either as evidence that the edit worked.
 
-These diagnostic excerpts come from the `examples/authored-level` harbor.
+These diagnostic excerpts come from the `examples/love/authored-level` harbor.
 They all have code `TL2011` and identify the `harbor` pipeline and its JSON
 manifest. The excerpts omit the common prefix and temporary directory.
 

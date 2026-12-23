@@ -349,7 +349,7 @@ end
     return { mainPath };
   }
   fs.mkdirSync(path.dirname(fontPath), { recursive: true });
-  fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"), fontPath);
+  fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love/love-full/game/assets/sniglet.otf"), fontPath);
   fs.writeFileSync(
     configPath,
     ['language = "luau"', 'source = "src"', 'out = "build"', 'main = "main.tua"', ""].join("\n"),

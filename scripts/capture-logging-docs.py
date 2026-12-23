@@ -58,7 +58,7 @@ def main():
         for suite in ("game-console", "game-console-files"):
             subprocess.run(["node", "editors/vscode/test/real-server/run.js"], cwd=ROOT,
                            env={**env, "TUA_REAL_SERVER_SUITE": suite}, check=True, timeout=180)
-        subprocess.run(["python3", "examples/logging/tests/verify.py", "--tua", compiler,
+        subprocess.run(["python3", "examples/tooling/logging/tests/verify.py", "--tua", compiler,
                         "--love", love, "--screenshot", str(captures / "game-log-overlay.png")],
                        cwd=ROOT, check=True, timeout=180)
         images = inspect(captures)

@@ -189,7 +189,7 @@ See [Typed Save Contracts](../../save-contracts.md) for the full contract and li
 - Start a fresh run, leave before clearing it, and resume the previous boundary.
 - Request a reset and cancel. Confirm that the same checkpoint is still available.
 
-Try the [standalone save and resume example](https://github.com/Kyonru/tua-lang/tree/main/examples/love-save)
+Try the [standalone save and resume example](https://github.com/Kyonru/tua-lang/tree/main/examples/love/love-save)
 to practice persistence in a smaller project.
 
 Next: [profile and measure this same game](profile-the-game.md).

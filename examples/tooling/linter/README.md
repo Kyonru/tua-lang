@@ -7,8 +7,8 @@ From the repository root:
 
 ```sh
 cargo build -p tua-cli
-cd examples/linter
-../../target/debug/tua lint
+cd examples/tooling/linter
+../../../target/debug/tua lint
 ```
 
 The command prints diagnostics and exits with status `1` by design. Comments

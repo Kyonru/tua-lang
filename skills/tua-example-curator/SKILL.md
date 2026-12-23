@@ -1,6 +1,6 @@
 ---
 name: tua-example-curator
-description: Keep Tua examples runnable, representative, and aligned with docs. Use when editing examples/features, examples/love-minimal, examples/love-full, generated example output, LOVE assets, interop samples, or docs that describe bundled examples.
+description: Keep Tua examples runnable, representative, and aligned with docs. Use when editing examples/features, examples/love/love-minimal, examples/love/love-full, generated example output, LOVE assets, interop samples, or docs that describe bundled examples.
 ---
 
 # Tua Example Curator

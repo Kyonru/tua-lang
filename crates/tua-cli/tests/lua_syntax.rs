@@ -45,11 +45,11 @@ fn emitted_example_lua_passes_syntax_validation() {
 
     for fixture in [
         Fixture {
-            name: "love-minimal",
+            name: "love/love-minimal",
             out: "build",
         },
         Fixture {
-            name: "love-full",
+            name: "love/love-full",
             out: "game",
         },
         Fixture {
@@ -57,7 +57,7 @@ fn emitted_example_lua_passes_syntax_validation() {
             out: "build",
         },
     ] {
-        let temp = TempDir::new(&format!("lua-syntax-{}", fixture.name));
+        let temp = TempDir::new(&format!("lua-syntax-{}", fixture.name.replace('/', "-")));
         copy_dir_all(&example_root(fixture.name), temp.path())
             .unwrap_or_else(|source| panic!("failed to copy {}: {source}", fixture.name));
 

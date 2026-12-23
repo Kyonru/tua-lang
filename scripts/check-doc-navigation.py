@@ -97,6 +97,22 @@ def is_plan_url(url):
     return path == "plans" or path.startswith("plans/")
 
 
+def check_example_links():
+    # Resolve source links against the checkout so moved examples are caught
+    # before GitHub Pages publishes links to main.
+    pattern = re.compile(
+        r"https://github\.com/Kyonru/tua-lang/(?:blob|tree)/main/"
+        r"(examples(?:/[^\s)#?>]*)?)(?=[\s)#?>]|$)"
+    )
+    count = 0
+    for doc in (ROOT / "docs").rglob("*.md"):
+        for match in pattern.finditer(doc.read_text(encoding="utf-8")):
+            relative = unquote(match.group(1))
+            assert (ROOT / relative).exists(), f"{doc.relative_to(ROOT)} links to missing {relative}"
+            count += 1
+    print(f"Verified {count} documentation links to example source paths")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true", help="Check the local preview output")
@@ -108,6 +124,7 @@ def main():
     plans = []
     check_nav(config["project"]["nav"], pages)
     check_nav(plans_config["nav"], plans)
+    check_example_links()
     plan_urls = {url for _, url, _ in plans}
     plan_sources = (ROOT / "docs/plans").rglob("*.md")
     assert plan_urls == {

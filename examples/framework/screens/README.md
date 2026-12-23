@@ -66,5 +66,5 @@ consumes the resume press, restarts 100 times, quits to the title from the pause
 overlay, switches to the game-over screen, starts another round and closes the
 stack. It exits after a successful run.
 
-See the [Screens guide](../../docs/screens.md) for methods, hook order, cleanup
+See the [Screens guide](../../../docs/screens.md) for methods, hook order, cleanup
 and failure recovery.

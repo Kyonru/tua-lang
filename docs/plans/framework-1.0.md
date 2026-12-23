@@ -53,7 +53,7 @@ test.
   pattern to start with. The [result](#f0-prototype-result) chose a helper:
   [`Scope`](../scope.md) shipped, each `Screens` visit owns one, and F3 confirmed shared asset
   ownership.
-- [x] Prototype `FixedStep` in a copy of `examples/scene3d-salvage-yard`.
+- [x] Prototype `FixedStep` in a copy of `examples/3d/scene3d-salvage-yard`.
   The native before/after route replays matched, including delivery and restart.
 
 ## Rules for every milestone
@@ -255,7 +255,7 @@ so the runtime keeps a separate list.
 ## F1 · Scenes {#f1-scenes-and-lifecycle}
 
 **Implementation in progress.** The `Screens` runtime, native Luau contract,
-[guide](../screens.md) and `examples/screens` are available. Each visit owns an
+[guide](../screens.md) and `examples/framework/screens` are available. Each visit owns an
 F0 [`Scope`](../scope.md) that its stack closes.
 
 Hook order supports both choices. By default, `switch` and `reset` enter the
@@ -290,7 +290,7 @@ qualification continue under F7.
   imports, local shadowing, runtime replacement, entry argument diagnostics,
   stack method completion and hover. Installed-editor and multi-platform
   qualification remain open.
-- `examples/screens` builds four transitions in game code: blob, fade, slide
+- `examples/framework/screens` builds four transitions in game code: blob, fade, slide
   and wipe. They draw a picture of the stack taken before each change, so
   `Screens` needs no transition API.
 - `scripts/verify-framework-reload.py` runs `tua dev` with stock LÖVE and edits
@@ -382,7 +382,7 @@ machine. It has one screen flow and says that it needs no scene framework.
 
 **Implemented — initial qualification complete.** The `Timer` runtime and
 native Luau contract are available. See the [Timers guide](../timers.md) and
-`examples/timers` for the supported API and gameplay example. The scheduler
+`examples/framework/timers` for the supported API and gameplay example. The scheduler
 uses independent groups and integrates with scene-owned cleanup through the
 existing `visit:defer` and `Scope` APIs.
 
@@ -422,7 +422,7 @@ below. The direct loop omits cancellation, error handling and lifecycle.
 | 10,000 | Recurring each update | 0.256902 | 1.248784 |
 
 All measured timed loops reported 0.000 KiB heap growth with GC stopped.
-Reproduce with `examples/timers/tests/benchmark.lua`. This is a synthetic
+Reproduce with `examples/framework/timers/tests/benchmark.lua`. This is a synthetic
 dispatch benchmark. Representative game frame budgets and installed-editor
 qualification remain separate release work.
 
@@ -453,7 +453,7 @@ qualification remain separate release work.
 ## F3 · Typed resources {#f3-typed-resources}
 
 **Implemented.** See the [typed resources guide](../resources.md) and
-`examples/resources` for the initial API, including typed directory access,
+`examples/framework/resources` for the initial API, including typed directory access,
 scope ownership, incremental loading, transactional resource replacement and
 a sampled Runtime Inspector category. The compiler uses the captured source
 asset index; the runtime uses LÖVE's directory and resource APIs.
@@ -517,7 +517,7 @@ shows sampled loaded resources and their owners.
 ## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
 
 **Implemented.** The [fixed-step simulation guide](../fixed-step.md)
-documents the optional runtime. The runnable `examples/fixed-step` has
+documents the optional runtime. The runnable `examples/framework/fixed-step` has
 two drawing lanes so the latest tick and interpolated pose can be compared.
 
 **Reference:** [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/)
@@ -559,7 +559,7 @@ Menus, visual effects and camera smoothing can continue at frame rate.
 | Arena tutorial, final checkpoint | 3,600 mixed updates matched the previous combat implementation field by field |
 | Packaged example | The portable `.love` ran its headless benchmark successfully |
 
-CI replays `examples/fixed-step` at 144 FPS in LÖVE on Linux.
+CI replays `examples/framework/fixed-step` at 144 FPS in LÖVE on Linux.
 `make fixed-step-replays` runs that replay and the Salvage Yard, Relay Room
 and Windward Run routes above; it opens LÖVE windows, so it is a local check.
 
@@ -605,8 +605,8 @@ Follow the [release process](../releases.md) and the
 ### Local integration evidence
 
 [Beacon Run](../examples.md#beacon-run) combines the five new helpers with
-audio, branching dialogue and versioned saves. `examples/starter` demonstrates
-one optional helper, and `examples/framework-lua` imports the helpers from
+audio, branching dialogue and versioned saves. `examples/framework/starter` demonstrates
+one optional helper, and `examples/framework/framework-lua` imports the helpers from
 ordinary Lua. `make framework-check` builds all three from fresh source copies.
 
 The clean-copy qualifier ran on macOS Apple silicon with LÖVE 11.5 and the

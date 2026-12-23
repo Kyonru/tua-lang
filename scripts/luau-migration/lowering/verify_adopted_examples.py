@@ -9,7 +9,8 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
-PROJECTS = ("love-minimal", "project-model", "love-full", "love-tua")
+PROJECTS = {"love-minimal": "love", "project-model": "tooling",
+            "love-full": "love", "love-tua": "games"}
 PLAIN = {"love-full": ["game/" + name + ".lua"
                        for name in ("background", "inspect", "particles", "sound", "utils")]}
 NEW_FILES = {"love-full": ["src/screen.tua"], "love-tua": ["types.d.luau"]}
@@ -34,7 +35,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     projects = {}
     for name in PROJECTS:
-        prefix = Path("examples") / name
+        prefix = Path("examples") / PROJECTS[name] / name
         original = ROOT / prefix
         project = out / name
         project.mkdir()

@@ -5,6 +5,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ## [Unreleased]
 
+### Changed
+
+- Reorganized the example projects into 3D, framework, games, LÖVE and tooling
+  collections. Updated documentation, scripts and test fixtures to use the new
+  paths, and added a browsable example catalog.
+
 ## [1.0.0] - 2026-12-22
 
 ### Release summary

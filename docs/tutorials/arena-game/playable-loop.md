@@ -215,7 +215,7 @@ shows authored routes; live state still belongs to the running session.
 
 Use the [playable character example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/playable-character)
 to practice movement, sprite animation, and camera follow in a small project. The
-[pause and input example](https://github.com/Kyonru/tua-lang/tree/main/examples/pause-input)
+[pause and input example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/pause-input)
 shows how a menu can keep animating while gameplay is paused.
 
 See [input](../../input.md), [sprites](../../sprites.md), [camera](../../camera.md)

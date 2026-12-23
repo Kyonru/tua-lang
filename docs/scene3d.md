@@ -8,7 +8,7 @@ Use this exercise to practice placement in the existing bridge project. For a bl
 
 ## Edit the bridge starter
 
-Open `examples/scene3d-bridge` and run `tua dev` with a Scene3D-capable compiler. The starter supplies a deck, supports, three camera views and a picking HUD. For a new project, enable the helper in `tua.toml`:
+Open `examples/3d/scene3d-bridge` and run `tua dev` with a Scene3D-capable compiler. The starter supplies a deck, supports, three camera views and a picking HUD. For a new project, enable the helper in `tua.toml`:
 
 ```toml
 [scene3d]

@@ -83,7 +83,7 @@ local function pickInViewport(world, camera, windowX, windowY)
 end
 ```
 
-From `examples/shove-scene3d`, run `tua dev` to try a complete version.
+From `examples/3d/shove-scene3d`, run `tua dev` to try a complete version.
 Pick the orange crate, press **Space** to change world resolution and pick it again. Its identity
 should stay the same. [Shöve viewport guide](../shove.md)
 

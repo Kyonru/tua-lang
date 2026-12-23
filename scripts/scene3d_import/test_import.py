@@ -9,7 +9,7 @@ import gltf
 import obj
 from import_model import Inputs, output, packed_geometry
 
-FIXTURE = Path(__file__).resolve().parents[2] / "examples/scene3d-model/models/crate.glb"
+FIXTURE = Path(__file__).resolve().parents[2] / "examples/3d/scene3d-model/models/crate.glb"
 
 
 class ModelImport(unittest.TestCase):

@@ -102,7 +102,7 @@ def verify(binary, root):
     # Use the real existing LuaCATS declaration/runtime pair, not a guessed
     # interface or a rewritten runtime Lua asset.
     repo = Path(__file__).resolve().parents[3]
-    feel = repo / "examples/love-tua/lib/feel"
+    feel = repo / "examples/games/love-tua/lib/feel"
     runtime = src / "lib/feel/init.lua"
     runtime.parent.mkdir(parents=True)
     declaration = root / "types/feel/feel.lua"

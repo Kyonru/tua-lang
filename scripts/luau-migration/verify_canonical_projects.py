@@ -13,7 +13,7 @@ import tempfile
 import tomllib
 
 REPO = Path(__file__).resolve().parents[2]
-LINT_EXAMPLE = Path("examples/linter")
+LINT_EXAMPLE = Path("examples/tooling/linter")
 
 
 def tracked(*patterns):

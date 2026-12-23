@@ -9,7 +9,7 @@ checkpointing, historical schema validation and deliberate recovery decisions.
 Use a current Tua compiler and LÖVE 11.5. From the repository root:
 
 ```sh
-cd examples/love-save
+cd examples/love/love-save
 tua check
 tua build
 love build
@@ -64,7 +64,7 @@ separate LÖVE processes sharing a fresh UUID-based test identity. It does not u
 modify `tua-save-example`. Use a new output directory each time:
 
 ```sh
-python3 tests/verify.py --tua ../../target/release/tua \
+python3 tests/verify.py --tua ../../../target/release/tua \
   --love /Applications/love.app/Contents/MacOS/love \
   --output /tmp/tua-save-persistence
 ```
@@ -78,9 +78,9 @@ fixtures for inspection and never delete another game's files.
 From the repository root, capture the actual UI (requires ffmpeg for video):
 
 ```sh
-python3 scripts/love_replay.py --project examples/love-save \
+python3 scripts/love_replay.py --project examples/love/love-save \
   --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/love-save/tests/replay.lua --frames 130 --fps 30 --seed 71 \
+  --scenario examples/love/love-save/tests/replay.lua --frames 130 --fps 30 --seed 71 \
   --output /tmp/tua-save-ui --video
 ```
 
@@ -90,7 +90,7 @@ typed source and the authored Lua tests separately; generated output is not comm
 
 ## Next steps
 
-Follow the [integrated game chapter](../../docs/tutorials/arena-game/save-progress.md). Consult
-[save contracts](../../docs/save-contracts.md) for validation and recovery guarantees.
+Follow the [integrated game chapter](../../../docs/tutorials/arena-game/save-progress.md). Consult
+[save contracts](../../../docs/save-contracts.md) for validation and recovery guarantees.
 Consequential inventory actions and cloud synchronization need additional design;
 they are not implied by this score example.

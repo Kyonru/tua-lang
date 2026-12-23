@@ -7,8 +7,9 @@ import subprocess
 import tempfile
 
 REPO = Path(__file__).resolve().parents[1]
-EXAMPLES = ("pause-input", "love-minimal", "love-full", "love-save", "love-tua",
-            "audio-system", "features", "logging", "project-model", "starfall", "resources", "fixed-step")
+EXAMPLES = ("framework/pause-input", "love/love-minimal", "love/love-full", "love/love-save",
+            "games/love-tua", "love/audio-system", "features", "tooling/logging",
+            "tooling/project-model", "games/starfall", "framework/resources", "framework/fixed-step")
 
 
 def copy_project(name, destination):

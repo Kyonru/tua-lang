@@ -5,12 +5,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { cases, compare, diagnostic, manifest } = require("./real_games");
+const { cases, compare, diagnostic, manifest, gameRoot } = require("./real_games");
 
 test("all frozen real-game source anchors retain actual authored candidate sites", () => {
   const root = path.resolve(__dirname, "../../../examples");
   for (const game of cases) {
-    const source = fs.readFileSync(path.join(root, game.project, "src", game.file), "utf8");
+    const source = fs.readFileSync(path.join(gameRoot(root, game.project), "src", game.file), "utf8");
     assert(source.includes(game.completion), game.project);
     assert(source.includes(game.hover), game.project);
   }

@@ -24,8 +24,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-inspector-soak-")), outp
 if (workload === "starfall") {
   const project = path.join(root, "starfall");
   fs.mkdirSync(project);
-  fs.cpSync(path.resolve(__dirname, "../../../examples/starfall/src"), path.join(project, "src"), { recursive: true });
-  fs.copyFileSync(path.resolve(__dirname, "../../../examples/starfall/tua.toml"), path.join(project, "tua.toml"));
+  fs.cpSync(path.resolve(__dirname, "../../../examples/games/starfall/src"), path.join(project, "src"), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, "../../../examples/games/starfall/tua.toml"), path.join(project, "tua.toml"));
   const mainPath = path.join(project, "src/main.tua");
   const main = fs.readFileSync(mainPath, "utf8")
     .replace('local save = require("save")', 'local save = { load = function() return 0 end, store = function(_) end }')

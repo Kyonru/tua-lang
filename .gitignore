@@ -3,15 +3,17 @@
 /reports/
 /examples/*/build/
 /examples/*/dist/
+/examples/*/*/build/
+/examples/*/*/dist/
 /experiments/
 /internal/
-/examples/love-full/game/friends.lua
-/examples/love-full/game/main.lua
-/examples/love-full/game/obstacles.lua
-/examples/love-full/game/player.lua
-/examples/love-full/game/score.lua
-/examples/love-full/game/*.lua.map.json
-/examples/love-full/game/*.lua.map
+/examples/love/love-full/game/friends.lua
+/examples/love/love-full/game/main.lua
+/examples/love/love-full/game/obstacles.lua
+/examples/love/love-full/game/player.lua
+/examples/love/love-full/game/score.lua
+/examples/love/love-full/game/*.lua.map.json
+/examples/love/love-full/game/*.lua.map
 /editors/vscode/node_modules/
 /editors/vscode/bin/
 /editors/vscode/dist/
@@ -84,9 +86,6 @@ Backups.backupdb
 MobileBackups.trash
 tmbootpicker.efi
 /temp
-
-# Independently runnable dialogue scenarios are nested one level deeper.
-/examples/dialogue/*/build/
 
 # Generated formatter source notices bundled with the extension.
 /editors/vscode/third-party/

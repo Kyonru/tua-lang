@@ -176,30 +176,30 @@ jobs:
         run: xvfb-run --auto-servernum python3 scripts/verify-asset-reload.py --tua target/debug/tua --love /usr/bin/love --out target/native-asset-reload
       - name: Replay the fixed-step example
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/fixed-step --tua target/debug/tua --love /usr/bin/love --scenario examples/fixed-step/tests/replay.lua --frames 120 --fps 144 --output target/native-fixed-step-replay
+        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/framework/fixed-step --tua target/debug/tua --love /usr/bin/love --scenario examples/framework/fixed-step/tests/replay.lua --frames 120 --fps 144 --output target/native-fixed-step-replay
       - name: Test native Busted example
         if: runner.os == 'Linux'
-        working-directory: examples/unit-testing
+        working-directory: examples/tooling/unit-testing
         run: |
           busted --version
           cargo run --quiet --package tua-cli -- test
       - name: Build love-minimal
-        working-directory: examples/love-minimal
+        working-directory: examples/love/love-minimal
         run: cargo run --quiet --package tua-cli -- build
       - name: Build love-full
-        working-directory: examples/love-full
+        working-directory: examples/love/love-full
         run: cargo run --quiet --package tua-cli -- build
       - name: Build love-tua
-        working-directory: examples/love-tua
+        working-directory: examples/games/love-tua
         run: cargo run --quiet --package tua-cli -- build
       - name: Build audio-system
-        working-directory: examples/audio-system
+        working-directory: examples/love/audio-system
         run: cargo run --quiet --package tua-cli -- build
       - name: Build feature examples
         working-directory: examples/features
         run: cargo run --quiet --package tua-cli -- build
       - name: Build project-model
-        working-directory: examples/project-model
+        working-directory: examples/tooling/project-model
         run: cargo run --quiet --package tua-cli -- build
       - name: Exercise editor regression smoke
         run: make editor-regression-smoke

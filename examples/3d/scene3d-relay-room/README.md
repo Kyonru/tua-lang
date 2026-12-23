@@ -7,7 +7,7 @@ dungeon. You start alone in a room that is outside the guards’ patrol route.
 Build and launch from the repository root.
 
 ```sh
-cd examples/scene3d-relay-room
+cd examples/3d/scene3d-relay-room
 tua build
 TUA_RELAY_SEED=71 love build
 ```
@@ -37,7 +37,7 @@ cells are remembered. Gold and green mark discovered objectives. Red markers
 show guards only while their tiles are currently visible. Opening the gate
 reveals the vault beyond it.
 
-The game uses [FixedStep](../../docs/fixed-step.md) for its 120 Hz simulation
+The game uses [FixedStep](../../../docs/fixed-step.md) for its 120 Hz simulation
 with a 100 ms frame clamp and up to 12 ticks per update.
 
 ## How it works
@@ -59,7 +59,7 @@ with a 100 ms frame clamp and up to 12 ticks per update.
 - Scene3D handles 3D character movement, wall collision, guard vision raycasts,
   key and extraction sensors, and depth-aware drawing. The game controls
   detection range, alarm buildup, and extraction rules. See the
-  [Scene3D reference](../../docs/experimental-3d/reference.md).
+  [Scene3D reference](../../../docs/experimental-3d/reference.md).
 
 The bundled asset notices are in [Dungeon Kit](models/dungeon/License.txt)
 and [Mini Shop](models/mini-shop/License.txt). The vendored Lua versions
@@ -86,8 +86,8 @@ tua build
 Run the native replay from the repository root with a new output directory.
 
 ```sh
-TUA_RELAY_SEED=71 python3 scripts/love_replay.py --project examples/scene3d-relay-room \
+TUA_RELAY_SEED=71 python3 scripts/love_replay.py --project examples/3d/scene3d-relay-room \
   --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/scene3d-relay-room/tests/replay.lua \
+  --scenario examples/3d/scene3d-relay-room/tests/replay.lua \
   --frames 2400 --fps 60 --seed 71 --output /tmp/tua-relay-dungeon-replay
 ```

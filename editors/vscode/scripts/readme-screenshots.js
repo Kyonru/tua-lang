@@ -105,8 +105,8 @@ async function main() {
   try {
     const project = path.join(temp, "Starfall");
     fs.mkdirSync(project);
-    fs.cpSync(path.resolve(extension, "../../examples/starfall/src"), path.join(project, "src"), { recursive: true });
-    fs.copyFileSync(path.resolve(extension, "../../examples/starfall/tua.toml"), path.join(project, "tua.toml"));
+    fs.cpSync(path.resolve(extension, "../../examples/games/starfall/src"), path.join(project, "src"), { recursive: true });
+    fs.copyFileSync(path.resolve(extension, "../../examples/games/starfall/tua.toml"), path.join(project, "tua.toml"));
     fs.mkdirSync(path.join(project, "src/assets"));
     fs.copyFileSync(path.resolve(extension, "../../examples/features/src/assets/player.png"), path.join(project, "src/assets/player.png"));
     fs.writeFileSync(path.join(project, "src/sprites.tua"), `-- Demo sprite sheet: preview playback without starting the game.\nlocal Player = spriteSheet({\n  image = "assets/player.png",\n  frame = { width = 128, height = 128, border = 1 },\n  animations = {\n    idle = { from = 0, to = 2, row = 0, fps = 8 },\n    walk = { from = 3, to = 6, row = 0, fps = 12 },\n  },\n})\nreturn Player\n`);
