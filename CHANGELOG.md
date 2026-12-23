@@ -50,8 +50,10 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   Their runtime is bundled only when a project calls one of the three
   methods.
 - Add the Scene3D island example: a small low-poly island built from
-  flat-colored triangles, with keys to cycle the pixel view, toggle tilt-shift
-  and depth of field, and click to pull focus.
+  flat-colored triangles. Walk a hiker over the terrain and onto the dock
+  while the camera follows and turns around them. Change the lens, move the
+  sun and pull focus with a keyboard and mouse or a gamepad. The HUD shows the
+  controls for the device in use and the frame rate.
 
 ### Changed
 

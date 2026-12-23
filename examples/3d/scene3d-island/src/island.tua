@@ -192,37 +192,27 @@ local function dock(mesh: lowpoly.Builder)
   end
 end
 
+-- The hiker is a separate model with its feet at the origin, facing +Z,
+-- so the game can move and turn it.
 local function hiker(mesh: lowpoly.Builder)
-  local base = point(HIKER.x, height(HIKER.x, HIKER.z), HIKER.z)
-  lowpoly.box(mesh, point(base.x - 0.12, base.y + 0.25, base.z), point(0.16, 0.5, 0.2), DARK, 0.6)
-  lowpoly.box(
-    mesh,
-    point(base.x + 0.12, base.y + 0.25, base.z + 0.06),
-    point(0.16, 0.5, 0.2),
-    DARK,
-    0.6
-  )
-  lowpoly.cone(mesh, point(base.x, base.y + 0.45, base.z), 0.3, 0.75, 6, JACKET, 0.18, 0.3)
-  lowpoly.box(
-    mesh,
-    point(base.x - 0.2, base.y + 0.85, base.z - 0.2),
-    point(0.34, 0.5, 0.26),
-    AUTUMN,
-    0.6
-  )
+  lowpoly.box(mesh, point(-0.12, 0.25, 0), point(0.16, 0.5, 0.2), DARK)
+  lowpoly.box(mesh, point(0.12, 0.25, 0), point(0.16, 0.5, 0.2), DARK)
+  lowpoly.cone(mesh, point(0, 0.45, 0), 0.3, 0.75, 6, JACKET, 0.18, 0.3)
+  lowpoly.box(mesh, point(0, 0.85, -0.26), point(0.36, 0.5, 0.24), AUTUMN)
   local random = love.math.newRandomGenerator(5)
-  lowpoly.blob(
-    mesh,
-    point(base.x, base.y + 1.42, base.z),
-    point(0.42, 0.44, 0.42),
-    FACE,
-    random,
-    0.04
-  )
-  lowpoly.cone(mesh, point(base.x, base.y + 1.55, base.z), 0.27, 0.28, 6, ROOF, 0.05)
+  lowpoly.blob(mesh, point(0, 1.42, 0), point(0.42, 0.44, 0.42), FACE, random, 0.04)
+  lowpoly.box(mesh, point(0, 1.44, 0.2), point(0.08, 0.08, 0.08), DARK)
+  lowpoly.cone(mesh, point(0, 1.55, 0), 0.27, 0.28, 6, ROOF, 0.05)
 end
 
-local function scatter(mesh: lowpoly.Builder)
+-- A hidden collider standing on the ground.
+type Obstacle = {
+  center: ScenePoint,
+  size: ScenePoint,
+}
+
+local function scatter(mesh: lowpoly.Builder): { Obstacle }
+  local obstacles: { Obstacle } = {}
   local random = love.math.newRandomGenerator(23)
   local placed: { ScenePoint } = {}
   local function clear(x: number, z: number, room: number): boolean
@@ -248,13 +238,20 @@ local function scatter(mesh: lowpoly.Builder)
     if y > 0.9 and y < 4.8 and clear(x, z, 1.7) then
       local base = point(x, y - 0.1, z)
       local roll = random:random()
+      local size
       if y > 2.3 or roll < 0.45 then
-        pine(mesh, base, 0.75 + random:random() * 0.55, random:random() * 6)
+        size = 0.75 + random:random() * 0.55
+        pine(mesh, base, size, random:random() * 6)
       else
         local leaves = roll < 0.8 and LEAF or AUTUMN
-        roundTree(mesh, base, 0.6 + random:random() * 0.35, random, leaves)
+        size = 0.6 + random:random() * 0.35
+        roundTree(mesh, base, size, random, leaves)
       end
       table.insert(placed, base)
+      table.insert(obstacles, {
+        center = point(x, y + 1.2 * size, z),
+        size = point(size, 2.4 * size, size),
+      })
     end
   end
   for _ = 1, 26 do
@@ -266,14 +263,22 @@ local function scatter(mesh: lowpoly.Builder)
       local center = point(x, y + size * 0.25, z)
       lowpoly.blob(mesh, center, point(size * 1.3, size, size * 1.1), ROCK, random, 0.25)
       table.insert(placed, center)
+      table.insert(obstacles, {
+        center = center,
+        size = point(size * 1.1, size, size * 0.9),
+      })
     end
   end
+  return obstacles
 end
 
 export type Island = {
   world: SceneWorld,
   water: SceneWaterSurface,
-  hiker: ScenePoint,
+  -- The hiker's model, feet and heading at the start.
+  hikerAsset: SceneModelAsset,
+  start: ScenePoint,
+  startYaw: number,
   cabin: ScenePoint,
   height: (x: number, z: number) -> number,
 }
@@ -285,10 +290,11 @@ local function create(): Island
   local colors = lowpoly.palette(COLORS)
   local mesh = lowpoly.builder(colors)
   terrain(mesh)
-  scatter(mesh)
+  local obstacles = scatter(mesh)
   cabin(mesh)
   dock(mesh)
-  hiker(mesh)
+  local figure = lowpoly.builder(colors)
+  hiker(figure)
   local rampData = love.image.newImageData(4, 1)
   rampData:setPixel(0, 0, 0.74, 0.70, 0.9, 1)
   rampData:setPixel(1, 0, 0.86, 0.83, 0.93, 1)
@@ -309,6 +315,14 @@ local function create(): Island
     },
   }
   world:addModel(asset, { position = point(0, 0, 0) })
+  local hikerAsset: SceneModelAsset = {
+    parts = {
+      {
+        mesh = lowpoly.build(figure),
+        material = material,
+      },
+    },
+  }
   local field = Scene3D.heightfield({
     originX = ORIGIN,
     originZ = ORIGIN,
@@ -318,21 +332,40 @@ local function create(): Island
     spacingZ = SPACING,
   }, height)
   world:addTerrain(field, { color = { 0.5, 0.7, 0.4 } }, { visible = false, layer = "ground" })
-  local hikerFeet = point(HIKER.x, height(HIKER.x, HIKER.z), HIKER.z)
-  world:addBox({
-    center = point(hikerFeet.x, hikerFeet.y + 0.85, hikerFeet.z),
-    size = point(0.7, 1.7, 0.7),
-    visible = false,
-    layer = "props",
-  })
+  -- Scene3D turns placements the opposite way from lowpoly.box, so the
+  -- colliders negate the drawn yaw.
   local cabinFloor = height(CABIN.x, CABIN.z)
   world:addBox({
     center = point(CABIN.x, cabinFloor + 1.4, CABIN.z),
     size = point(2.8, 2.8, 2.2),
-    yaw = 0.35,
+    yaw = -0.35,
     visible = false,
     layer = "props",
   })
+  -- The deck, plus invisible rails along its sides and across its end. A
+  -- capsule could otherwise roll its rounded bottom over the deck's edges.
+  local function dockBox(along: number, across: number, y: number, size: ScenePoint)
+    local c, s = math.cos(0.55), math.sin(0.55)
+    world:addBox({
+      center = point(along * c - across * s, y, along * s + across * c),
+      size = size,
+      yaw = -0.55,
+      visible = false,
+      layer = "props",
+    })
+  end
+  dockBox(13.65, 0, 0.32, point(5.5, 0.12, 1.6))
+  dockBox(13.65, -0.85, 1, point(5.5, 1.2, 0.1))
+  dockBox(13.65, 0.85, 1, point(5.5, 1.2, 0.1))
+  dockBox(16.45, 0, 1, point(0.1, 1.2, 1.8))
+  for _, obstacle in ipairs(obstacles) do
+    world:addBox({
+      center = obstacle.center,
+      size = obstacle.size,
+      visible = false,
+      layer = "props",
+    })
+  end
   local water = Scene3D.waterSurface({
     center = point(0, 0, 0),
     size = {
@@ -345,7 +378,9 @@ local function create(): Island
   return {
     world = world,
     water = water,
-    hiker = point(hikerFeet.x, hikerFeet.y + 1.1, hikerFeet.z),
+    hikerAsset = hikerAsset,
+    start = point(HIKER.x, height(HIKER.x, HIKER.z) + 0.2, HIKER.z),
+    startYaw = math.pi,
     cabin = point(CABIN.x, cabinFloor + 1.2, CABIN.z),
     height = height,
   }

@@ -1,48 +1,61 @@
--- Drive the island for the documentation figures. The HUD is hidden, so
--- each captured frame shows only the scene. scripts/render-lens-figures.py
--- picks the stills and GIF frames from this timeline. The pixel view uses
--- 180 lines, so each scene pixel is a 4x4 block of the 720-pixel window.
-local function press(context, key, times)
-  for _ = 1, times or 1 do
-    context.key(key, true)
-    context.key(key, false)
-  end
-end
+-- Drive the island for the documentation figures. scripts/render-lens-figures.py
+-- picks the stills and GIF frames from this timeline. Tab hides the HUD, a
+-- scroll pulls the camera back, and the hiker walks up to the trail so the
+-- island fills the view. The camera settles before the first still. The
+-- pixel view uses 180 lines, so each scene pixel is a 4x4 block of the
+-- 720-pixel window.
+--
+-- Input polls once per update, so each tap holds its key for one frame, and
+-- repeated taps leave a frame between them.
+local TAPS = {
+  [1] = "tab",
+  -- 240 lines -> 360 -> full -> 180, then the tilt-shift still at 82.
+  [76] = "p",
+  [78] = "p",
+  [80] = "p",
+  -- Tilt-shift off for the pixel-view still at 85.
+  [83] = "t",
+  -- 180 lines -> 240 -> 360 -> full for the still at 92.
+  [86] = "p",
+  [88] = "p",
+  [90] = "p",
+  -- Depth of field on for the still at 96.
+  [93] = "f",
+  -- Back to 180 lines for the focus pull.
+  [97] = "p",
+}
+
+-- Pull focus from the dock to the peak and then to the cabin.
+local CLICKS = {
+  [104] = { 150, 600 },
+  [164] = { 440, 60 },
+  [224] = { 850, 330 },
+}
 
 local function setup()
-  love.graphics.print = function() end
-  love.graphics.rectangle = function() end
+  love.wheelmoved(0, -2)
 end
 
 local function beforeFrame(context)
   local frame = context.frame
   if frame == 1 then
-    -- Stop the slow turn so the stills share one view.
-    press(context, "space")
-  elseif frame == 2 then
-    -- 240 lines -> 360 -> full -> 180.
-    press(context, "p", 3)
-  elseif frame == 5 then
-    press(context, "t")
-  elseif frame == 8 then
-    press(context, "p", 3)
-  elseif frame == 11 then
-    press(context, "f")
-  elseif frame == 14 then
-    press(context, "p")
-  elseif frame == 20 then
-    -- Pull focus from the dock to the peak and then to the cabin.
-    context.pointer(300, 640, true)
-  elseif frame == 21 then
-    context.pointer(300, 640, false)
-  elseif frame == 80 then
-    context.pointer(560, 210, true)
-  elseif frame == 81 then
-    context.pointer(560, 210, false)
-  elseif frame == 140 then
-    context.pointer(950, 380, true)
-  elseif frame == 141 then
-    context.pointer(950, 380, false)
+    context.key("up", true)
+  elseif frame == 45 then
+    context.key("up", false)
+  end
+  if TAPS[frame - 1] then
+    context.key(TAPS[frame - 1], false)
+  end
+  if TAPS[frame] then
+    context.key(TAPS[frame], true)
+  end
+  local click = CLICKS[frame]
+  if click then
+    context.pointer(click[1], click[2], true)
+  end
+  click = CLICKS[frame - 1]
+  if click then
+    context.pointer(click[1], click[2], false)
   end
 end
 

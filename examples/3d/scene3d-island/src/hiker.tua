@@ -1,0 +1,142 @@
+-- The hiker: an upright capsule that walks over the island, turns toward
+-- its heading and stays on dry land or the dock.
+export type Hiker = {
+  world: SceneWorld,
+  model: SceneModelInstance,
+  body: SceneCharacter,
+  feet: ScenePoint,
+  yaw: number,
+  stride: number,
+}
+
+local SPEED = 3.2
+local TURN_RATE = 12
+-- Feet must end each step on walkable support at or above this height,
+-- so the hiker walks the beach and the dock but not into the sea.
+local SHORE = 0.02
+local FILTER: SceneQueryFilter = {
+  mask = {
+    ground = true,
+    props = true,
+  },
+}
+local FOLLOW: SceneGroundFollow = {
+  maxDrop = 0.6,
+  stepHeight = 0.3,
+  maxSlopeAngle = math.rad(50),
+}
+
+local function pose(hiker: Hiker)
+  -- A small bob while walking.
+  local lift = math.abs(math.sin(hiker.stride)) * 0.06
+  hiker.model:setTransform({
+    position = {
+      x = hiker.feet.x,
+      y = hiker.feet.y + lift,
+      z = hiker.feet.z,
+    },
+    yaw = hiker.yaw,
+  })
+end
+
+local function create(
+  world: SceneWorld,
+  asset: SceneModelAsset,
+  feet: ScenePoint,
+  yaw: number
+): Hiker
+  local body = world:addCharacter({
+    owner = "hiker",
+    layer = "actors",
+    feet = feet,
+    radius = 0.3,
+    height = 1.75,
+    maxDrop = FOLLOW.maxDrop,
+    stepHeight = FOLLOW.stepHeight,
+    maxSlopeAngle = FOLLOW.maxSlopeAngle,
+  })
+  -- Settle onto the ground below the starting point.
+  local support = body:support(2, FILTER)
+  if support then
+    body:move({
+      x = 0,
+      y = -support.gap,
+      z = 0,
+    }, false, FILTER)
+  end
+  local hiker: Hiker = {
+    world = world,
+    model = world:addModel(asset, { position = body:shape().feet, yaw = yaw }),
+    body = body,
+    feet = body:shape().feet,
+    yaw = yaw,
+    stride = 0,
+  }
+  pose(hiker)
+  return hiker
+end
+
+-- Whether a step of this size ends on dry, walkable support.
+local function allowed(hiker: Hiker, x: number, z: number): boolean
+  local motion = hiker.world:moveCapsule(hiker.body:shape(), {
+    x = x,
+    y = 0,
+    z = z,
+  }, FILTER, FOLLOW)
+  return motion.support ~= nil and motion.feet.y >= SHORE
+end
+
+-- Walk along a world-space direction of length up to one. Returns whether
+-- the hiker moved. A blocked diagonal step slides along one axis, so the
+-- hiker follows the shoreline instead of stopping.
+local function walk(hiker: Hiker, dx: number, dz: number, dt: number): boolean
+  local amount = math.sqrt(dx * dx + dz * dz)
+  if amount < 0.05 then
+    hiker.stride = 0
+    pose(hiker)
+    return false
+  end
+  local step = SPEED * dt * math.min(1, amount) / amount
+  local x, z = dx * step, dz * step
+  if not allowed(hiker, x, z) then
+    if allowed(hiker, x, 0) then
+      z = 0
+    elseif allowed(hiker, 0, z) then
+      x = 0
+    else
+      x, z = 0, 0
+    end
+  end
+  local moved = false
+  if x ~= 0 or z ~= 0 then
+    local before = hiker.feet
+    hiker.feet = hiker.body:move({
+      x = x,
+      y = 0,
+      z = z,
+    }, true, FILTER).feet
+    moved = (hiker.feet.x - before.x) ^ 2 + (hiker.feet.z - before.z) ^ 2 > 1e-8
+  end
+  local wanted = math.atan2(dx, dz)
+  local turn = (wanted - hiker.yaw + math.pi) % (2 * math.pi) - math.pi
+  hiker.yaw = hiker.yaw + turn * (1 - math.exp(-TURN_RATE * dt))
+  hiker.stride = moved and hiker.stride + dt * 11 or 0
+  pose(hiker)
+  return moved
+end
+
+-- A point at chest height for the camera and the lens focus.
+local function chest(hiker: Hiker): ScenePoint
+  return {
+    x = hiker.feet.x,
+    y = hiker.feet.y + 1.1,
+    z = hiker.feet.z,
+  }
+end
+
+return {
+  create = create,
+  walk = walk,
+  chest = chest,
+  SHORE = SHORE,
+}

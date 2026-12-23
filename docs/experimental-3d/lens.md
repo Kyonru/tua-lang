@@ -27,17 +27,30 @@ after the scene, such as the HUD, stays at full resolution.
 ## Try the island
 
 From the Tua checkout, run `cd examples/3d/scene3d-island`, then `tua dev`.
-The island turns slowly in a 240-line pixel view with tilt-shift.
+A hiker stands on the beach in a pixel view with tilt-shift. Walk them around
+the island, onto the dock, and between the trees and the cabin. The camera
+follows and turns around them. Depth of field and the tilt-shift band stay on
+the hiker.
 
-| Key | Action |
-| --- | --- |
-| **P** | Cycle the pixel view: 180, 240 and 360 lines, then full resolution |
-| **T** | Turn tilt-shift on or off |
-| **F** | Turn depth of field on or off |
-| Click | Focus on the clicked point and move the tilt-shift band to it |
-| **H** | Focus on the hiker again |
-| Drag, wheel | Orbit and zoom |
-| **Space** | Pause the turn |
+| Keyboard | Gamepad | Action |
+| --- | --- | --- |
+| Arrows or WASD | D-pad or left stick | Walk |
+| **Q**, **E** | L2, R2 | Turn the camera around the hiker |
+| **P** | L1 + left face button | Cycle the pixel view: a quarter, a third and half of the window height, then full resolution |
+| **T** | L1 + top face button | Turn tilt-shift on or off |
+| **F** | L1 + right face button | Turn depth of field on or off |
+| Shift + arrows | R1 + D-pad | Move the sun around the island or up and down |
+| Wheel | L1 + D-pad up or down | Zoom |
+| **Tab** | L1 + bottom face button | Hide or show the HUD |
+| **Esc** | Menu, or L1 + Select | Quit |
+| Click | — | Focus on the clicked point |
+| **H** | — | Focus on the hiker again |
+| Drag | — | Orbit and tilt the camera |
+
+In a 720-pixel window, the pixel view uses 180, 240 and 360 lines. On a
+640×480 handheld it uses 120, 160 and 240. Each height divides the window
+evenly, so every scene pixel is a square block of the same size. Face buttons
+go by position because controllers label them differently.
 
 With depth of field on, click the dock, the peak and then the cabin. The focus
 eases toward each point, like a camera operator pulling focus:
@@ -45,8 +58,11 @@ eases toward each point, like a camera operator pulling focus:
 ![Focus moves from the dock to the peak and then to the cabin](../assets/experimental-3d/lens/lens-focus-pull.gif)
 
 The island is built from flat-colored triangles in `src/lowpoly.tua`, lit by
-the daylight sun with a four-step toon ramp. `src/lens.tua` holds the lens
-settings, and `src/main.tua` handles input and draws the HUD.
+the daylight sun with a four-step toon ramp. The hiker in `src/hiker.tua` is
+a Scene3D character capsule that follows the ground. Hidden boxes block the
+cabin, the trees and the rocks, and invisible rails keep the hiker on the dock.
+`src/lens.tua` holds the lens settings, `src/sunlight.tua` moves the sun,
+`src/hud.tua` draws the HUD, and `src/main.tua` handles input and the camera.
 
 ## Draw the scene with large pixels
 

@@ -6,10 +6,11 @@ export type Settings = {
   bandCenter: number,
 }
 
--- Scene heights for the pixel view; zero draws at full resolution. Each
--- divides the 720-pixel window evenly, so every scene pixel is a square
--- block of the same size.
-local PIXEL_HEIGHTS = { 180, 240, 360, 0 }
+-- The pixel view draws a quarter, a third or half of the window height, so
+-- every scene pixel is a square block of the same size: 180, 240 and 360
+-- lines in a 720-pixel window, or 120, 160 and 240 in a 480-pixel one.
+-- Zero draws at full resolution.
+local PIXEL_DIVISORS = { 4, 3, 2, 0 }
 
 local function defaults(): Settings
   return {
@@ -21,16 +22,17 @@ local function defaults(): Settings
 end
 
 local function cyclePixels(settings: Settings)
-  settings.pixelIndex = settings.pixelIndex % #PIXEL_HEIGHTS + 1
+  settings.pixelIndex = settings.pixelIndex % #PIXEL_DIVISORS + 1
 end
 
-local function pixelHeight(settings: Settings): number
-  return PIXEL_HEIGHTS[settings.pixelIndex]
+local function pixelHeight(settings: Settings, viewHeight: number): number
+  local divisor = PIXEL_DIVISORS[settings.pixelIndex]
+  return divisor > 0 and math.floor(viewHeight / divisor) or 0
 end
 
 -- Focus is a distance along the view direction in world units.
-local function apply(camera: SceneCamera, settings: Settings, focus: number)
-  local height = pixelHeight(settings)
+local function apply(camera: SceneCamera, settings: Settings, focus: number, viewHeight: number)
+  local height = pixelHeight(settings, viewHeight)
   camera:setResolution(height > 0 and height or nil)
   if settings.tiltShift then
     camera:setTiltShift({
@@ -54,19 +56,9 @@ local function apply(camera: SceneCamera, settings: Settings, focus: number)
   end
 end
 
-local function describe(settings: Settings): { string }
-  local height = pixelHeight(settings)
-  return {
-    "P  Pixel view: " .. (height > 0 and (height .. " lines") or "off"),
-    "T  Tilt-shift: " .. (settings.tiltShift and "on" or "off"),
-    "F  Depth of field: " .. (settings.depthOfField and "on" or "off"),
-  }
-end
-
 return {
   defaults = defaults,
   cyclePixels = cyclePixels,
   pixelHeight = pixelHeight,
   apply = apply,
-  describe = describe,
 }

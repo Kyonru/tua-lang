@@ -1,52 +1,150 @@
--- Replay the island lens controls: cycle the pixel view, toggle tilt-shift
--- and depth of field, refocus with a click and orbit with a drag.
-local function verify()
-  local island = require("island")
+-- Replay the island controls: walk, turn the camera, cycle the pixel view,
+-- toggle tilt-shift and depth of field, refocus with a click, orbit with a
+-- drag, hide the HUD and move the sun. verify() also walks a hiker in a
+-- fresh island.
+local function verifyLens()
   local lens = require("lens")
-  assert(island.height(0, 0) > 2, "the hill rises in the middle")
-  assert(island.height(20, 20) < 0, "the corners are under water")
   local settings = lens.defaults()
   local seen = {}
   for _ = 1, 4 do
-    seen[lens.pixelHeight(settings)] = true
+    seen[lens.pixelHeight(settings, 720)] = true
     lens.cyclePixels(settings)
   end
   assert(
     seen[180] and seen[240] and seen[360] and seen[0],
     "the pixel view cycles through every height"
   )
-  assert(lens.pixelHeight(settings) == 240, "four presses return to the start")
+  assert(lens.pixelHeight(settings, 720) == 240, "four presses return to the start")
+  assert(lens.pixelHeight(settings, 480) == 160, "a 480-pixel window keeps square blocks")
 
   local Scene3D = require("tuascene3d")
   local camera = Scene3D.camera({ projection = "perspective", fovY = 0.6 })
   camera:setViewport(0, 0, 1280, 720)
   camera:lookAt({ x = 0, y = 10, z = 30 }, { x = 0, y = 0, z = 0 })
   local focus = camera:project({ x = 0, y = 0, z = 0 }).depth
-  lens.apply(camera, settings, focus)
+  lens.apply(camera, settings, focus, 720)
   assert(camera.lensHeight == 240 and camera.tiltShift, "the default lens is a tilted pixel view")
   assert(camera.depthOfField == nil, "depth of field starts off")
   settings.depthOfField = true
   settings.tiltShift = false
   lens.cyclePixels(settings)
   lens.cyclePixels(settings)
-  lens.apply(camera, settings, focus)
+  lens.apply(camera, settings, focus, 720)
   assert(camera.depthOfField.focus == focus, "depth of field focuses at the given distance")
   assert(camera.lensHeight == nil and camera.tiltShift == nil, "the full view has no tilt-shift")
 end
 
-local function press(context, key)
-  context.key(key, true)
-  context.key(key, false)
+local function walkFor(Hiker, hiker, dx, dz, seconds, check)
+  for _ = 1, math.floor(seconds * 60) do
+    Hiker.walk(hiker, dx, dz, 1 / 60)
+    if check then
+      check(hiker.feet)
+    end
+  end
 end
+
+local function verifyHiker()
+  local island = require("island").create()
+  local Hiker = require("hiker")
+  local function onLand(feet)
+    assert(feet.y >= Hiker.SHORE, ("the hiker stays out of the sea: %f"):format(feet.y))
+  end
+
+  -- South from the start reaches the beach and stops at the water.
+  local hiker = Hiker.create(island.world, island.hikerAsset, island.start, island.startYaw)
+  local start = hiker.feet
+  walkFor(Hiker, hiker, 0, 1, 8, onLand)
+  assert(hiker.feet.z > start.z + 2, "the hiker walks down to the beach")
+  local beach = hiker.feet
+  walkFor(Hiker, hiker, 0, 1, 1, onLand)
+  assert(math.abs(hiker.feet.z - beach.z) < 0.05, "the shoreline stops the hiker")
+  assert(math.abs(hiker.yaw) < 0.05, "the hiker turns to face the walk")
+
+  -- Toward the cabin, the hiker stops outside its walls.
+  island.world:remove(hiker.body)
+  island.world:remove(hiker.model)
+  hiker = Hiker.create(island.world, island.hikerAsset, island.start, island.startYaw)
+  local cx, cz = island.cabin.x - hiker.feet.x, island.cabin.z - hiker.feet.z
+  local length = math.sqrt(cx * cx + cz * cz)
+  walkFor(Hiker, hiker, cx / length, cz / length, 6, onLand)
+  local left = math.sqrt((hiker.feet.x - island.cabin.x) ^ 2 + (hiker.feet.z - island.cabin.z) ^ 2)
+  assert(left > 1.3, ("the cabin blocks the hiker: %f"):format(left))
+  assert(left < length - 3, "the hiker walks toward the cabin")
+
+  -- From the end of the trail, the hiker steps onto the dock and stops at
+  -- its far end.
+  island.world:remove(hiker.body)
+  island.world:remove(hiker.model)
+  local trailEnd = { x = 9.3, y = island.height(9.3, 5.7) + 0.2, z = 5.7 }
+  hiker = Hiker.create(island.world, island.hikerAsset, trailEnd, 0)
+  local ux, uz = math.cos(0.55), math.sin(0.55)
+  walkFor(Hiker, hiker, ux, uz, 1.5, onLand)
+  local along = hiker.feet.x * ux + hiker.feet.z * uz
+  assert(
+    along > 11.5 and hiker.feet.y > 0.3,
+    ("the hiker is on the dock: %f %f"):format(along, hiker.feet.y)
+  )
+  walkFor(Hiker, hiker, ux, uz, 3, onLand)
+  along = hiker.feet.x * ux + hiker.feet.z * uz
+  assert(
+    along > 15.5 and along < 16.2 and hiker.feet.y > 0.35,
+    ("the hiker stops at the end of the dock: %f"):format(along)
+  )
+
+  island.water:release()
+  island.world:release()
+end
+
+local function verifySun()
+  local Sunlight = require("sunlight")
+  local sun = Sunlight.defaults()
+  Sunlight.move(sun, 0, 10)
+  assert(sun.elevation == Sunlight.HIGHEST, "the sun stops below the zenith")
+  Sunlight.move(sun, 0, -10)
+  assert(sun.elevation == Sunlight.LOWEST, "the sun stays above the horizon")
+  Sunlight.move(sun, -7, 0)
+  assert(sun.azimuth >= 0 and sun.azimuth < 2 * math.pi, "the sun circles the island")
+end
+
+local function verify()
+  local island = require("island")
+  assert(island.height(0, 0) > 2, "the hill rises in the middle")
+  assert(island.height(20, 20) < 0, "the corners are under water")
+  verifyLens()
+  verifySun()
+  verifyHiker()
+end
+
+-- Input polls once per update, so each tap holds its key for one frame,
+-- and repeated taps leave a frame between them.
+local TAPS = {
+  [130] = "f",
+  [140] = "p",
+  [150] = "t",
+  [250] = "h",
+  [285] = "p",
+  [287] = "p",
+  [290] = "tab",
+}
 
 local function beforeFrame(context)
   local frame = context.frame
-  if frame == 40 then
-    press(context, "f")
-  elseif frame == 80 then
-    press(context, "p")
-  elseif frame == 120 then
-    press(context, "t")
+  if TAPS[frame - 1] then
+    context.key(TAPS[frame - 1], false)
+  end
+  if TAPS[frame] then
+    context.key(TAPS[frame], true)
+  end
+  if frame == 20 then
+    context.key("up", true)
+  elseif frame == 70 then
+    context.key("up", false)
+    context.key("q", true)
+  elseif frame == 100 then
+    context.key("q", false)
+    context.key("left", true)
+  elseif frame == 130 then
+    context.key("left", false)
   elseif frame == 160 then
     context.pointer(640, 300, true)
   elseif frame == 161 then
@@ -57,9 +155,17 @@ local function beforeFrame(context)
     context.pointer(400 + (frame - 200) * 6, 360, true)
   elseif frame == 231 then
     context.pointer(580, 360, false)
-  elseif frame == 260 then
-    press(context, "p")
-    press(context, "p")
+  elseif frame == 250 then
+    context.key("e", true)
+  elseif frame == 265 then
+    context.key("e", false)
+    context.key("lshift", true)
+    context.key("right", true)
+    context.key("down", true)
+  elseif frame == 285 then
+    context.key("right", false)
+    context.key("down", false)
+    context.key("lshift", false)
   end
 end
 

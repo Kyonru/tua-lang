@@ -16,20 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "examples/3d/scene3d-island"
 OUTPUT = ROOT / "docs/assets/experimental-3d/lens"
 MAC_LOVE = Path("/Applications/love.app/Contents/MacOS/love")
-FRAMES = 202
+FRAMES = 286
 
 # Frame numbers come from tests/figures.lua. Pixel-view frames scale with
 # nearest sampling: a 180-line scene becomes 3x3 blocks at 960 pixels wide
 # and 2x2 blocks at 640.
 STILLS = {
-    "lens-tilt-shift.png": (4, "neighbor"),
-    "lens-pixel-view.png": (7, "neighbor"),
-    "lens-full-resolution.png": (10, "lanczos"),
-    "lens-depth-of-field.png": (13, "lanczos"),
+    "lens-tilt-shift.png": (82, "neighbor"),
+    "lens-pixel-view.png": (85, "neighbor"),
+    "lens-full-resolution.png": (92, "lanczos"),
+    "lens-depth-of-field.png": (96, "lanczos"),
 }
 GIFS = {
     # Focus pulls from the dock to the peak and then to the cabin.
-    "lens-focus-pull.gif": range(16, 201, 3),
+    "lens-focus-pull.gif": range(100, 285, 3),
 }
 GIF_FPS = 20
 GIF_WIDTH = 640

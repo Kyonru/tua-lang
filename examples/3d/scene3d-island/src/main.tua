@@ -1,26 +1,85 @@
--- A low-poly island seen through a miniature lens. Toggle the pixel view,
--- tilt-shift and depth of field, and click the scene to refocus.
+-- A hiker on a low-poly island, seen through a miniature lens. Walk with the
+-- arrow keys or the D-pad, and turn the camera around the hiker with Q and E
+-- or L2 and R2. Change the lens with its keys, or hold L1 and press a face
+-- button. Hold Shift or R1 and use the arrows or D-pad to move the sun.
 local island = require("island").create()
 local lens = require("lens")
+local Hiker = require("hiker")
+local Hud = require("hud")
+local Sunlight = require("sunlight")
+
+local TURN_SPEED = 1.8
+local ZOOM_SPEED = 20
+local SUN_TURN = 1.2
+local SUN_RAISE = 0.6
 
 local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(32) })
 local settings = lens.defaults()
+local sun = Sunlight.defaults()
+local hiker = Hiker.create(island.world, island.hikerAsset, island.start, island.startYaw)
 local orbit = {
   yaw = 2.75,
   pitch = 0.6,
-  distance = 38,
-  spin = true,
+  distance = 28,
 }
-local target: ScenePoint = {
-  x = 0,
-  y = 1.2,
-  z = 0,
-}
-local focusPoint: ScenePoint = island.hiker
+local target: ScenePoint = Hiker.chest(hiker)
+-- A clicked point keeps the focus until the hiker walks. Nil follows the
+-- hiker.
+local focusPoint: ScenePoint? = nil
 -- The lens eases toward the focus point's depth, like pulling focus.
 local focusDepth = 0
+local showHud = true
 local drag: { x: number, y: number, moved: boolean }? = nil
 local sky: Mesh? = nil
+
+-- Face buttons use SDL's position names: x is left, y is top, b is right
+-- and a is bottom, whatever the labels on the controller say.
+local controls = input({
+  controls = {
+    left = { "key:left", "key:a", "button:dpleft", "axis:leftx-" },
+    right = { "key:right", "key:d", "button:dpright", "axis:leftx+" },
+    forward = { "key:up", "key:w", "button:dpup", "axis:lefty-" },
+    back = { "key:down", "key:s", "button:dpdown", "axis:lefty+" },
+    turnLeft = { "key:q", "axis:triggerleft+" },
+    turnRight = { "key:e", "axis:triggerright+" },
+    modifier = { "button:leftshoulder" },
+    sunModifier = { "key:lshift", "key:rshift", "button:rightshoulder" },
+    pixels = { "key:p" },
+    tilt = { "key:t" },
+    blur = { "key:f" },
+    hud = { "key:tab" },
+    home = { "key:h" },
+    padPixels = { "button:x" },
+    padTilt = { "button:y" },
+    padBlur = { "button:b" },
+    padHud = { "button:a" },
+    select = { "button:back" },
+    menu = { "key:escape", "button:guide" },
+  },
+  pairs = {
+    move = { "left", "right", "forward", "back" },
+  },
+  deadzone = 0.25,
+})
+
+type Chord = "padPixels" | "padTilt" | "padBlur" | "padHud" | "select"
+
+-- Hold L1 and press a button, in either order.
+local function chord(button: Chord): boolean
+  return (controls:down("modifier") and controls:pressed(button))
+    or (controls:pressed("modifier") and controls:down(button))
+end
+
+local function connect()
+  local chosen: Joystick? = nil
+  for _, joystick in ipairs(love.joystick.getJoysticks()) do
+    if joystick:isGamepad() then
+      chosen = joystick
+      break
+    end
+  end
+  controls.config.joystick = chosen
+end
 
 local function aim()
   local width, height = love.graphics.getDimensions()
@@ -52,29 +111,23 @@ function love.load()
     middle = { 0.84, 0.88, 0.96, 0.35 },
     far = { 0.95, 0.90, 0.86, 0.95 },
   })
+  connect()
+  Sunlight.apply(island.world, sun)
   aim()
-  focusDepth = camera:project(focusPoint).depth
-  lens.apply(camera, settings, focusDepth)
+  focusDepth = camera:project(target).depth
+  lens.apply(camera, settings, focusDepth, love.graphics.getHeight())
+end
+
+function love.joystickadded()
+  connect()
+end
+
+function love.joystickremoved()
+  connect()
 end
 
 function love.resize()
   sky = nil
-end
-
-function love.keypressed(key: string)
-  if key == "p" then
-    lens.cyclePixels(settings)
-  elseif key == "t" then
-    settings.tiltShift = not settings.tiltShift
-  elseif key == "f" then
-    settings.depthOfField = not settings.depthOfField
-  elseif key == "h" then
-    focusPoint = island.hiker
-  elseif key == "space" then
-    orbit.spin = not orbit.spin
-  elseif key == "escape" then
-    love.event.quit()
-  end
 end
 
 function love.mousepressed(x: number, y: number, button: number)
@@ -110,22 +163,73 @@ function love.mousereleased(x: number, y: number, button: number)
   local hit = island.world:raycast(camera:screenRay(x, y), 200)
   if hit then
     focusPoint = hit.point
-    settings.bandCenter = y / love.graphics.getHeight()
   end
 end
 
 function love.wheelmoved(_x: number, y: number)
-  orbit.distance = math.max(16, math.min(60, orbit.distance - y * 2))
+  orbit.distance = math.max(12, math.min(60, orbit.distance - y * 2))
 end
 
 function love.update(dt: number)
-  if orbit.spin and not drag then
-    orbit.yaw = orbit.yaw + dt * 0.08
+  controls:update()
+  if controls:pressed("menu") or chord("select") then
+    love.event.quit()
+    return
   end
+  if controls:pressed("pixels") or chord("padPixels") then
+    lens.cyclePixels(settings)
+  end
+  if controls:pressed("tilt") or chord("padTilt") then
+    settings.tiltShift = not settings.tiltShift
+  end
+  if controls:pressed("blur") or chord("padBlur") then
+    settings.depthOfField = not settings.depthOfField
+  end
+  if controls:pressed("hud") or chord("padHud") then
+    showHud = not showHud
+  end
+  if controls:pressed("home") then
+    focusPoint = nil
+  end
+
+  local x, y = controls:get("move")
+  if controls:down("sunModifier") then
+    -- R1 or Shift with the D-pad or arrows moves the sun instead.
+    if x ~= 0 or y ~= 0 then
+      Sunlight.move(sun, x * SUN_TURN * dt, -y * SUN_RAISE * dt)
+      Sunlight.apply(island.world, sun)
+    end
+    x, y = 0, 0
+  elseif controls:down("modifier") then
+    -- L1 with the D-pad zooms instead of walking.
+    orbit.distance = math.max(12, math.min(60, orbit.distance + y * ZOOM_SPEED * dt))
+    x, y = 0, 0
+  end
+  orbit.yaw = orbit.yaw + (controls:get("turnLeft") - controls:get("turnRight")) * TURN_SPEED * dt
+  -- Walk relative to the camera: up walks away from it.
+  local c, s = math.cos(orbit.yaw), math.sin(orbit.yaw)
+  if Hiker.walk(hiker, c * x + s * y, s * x - c * y, dt) then
+    focusPoint = nil
+  end
+
+  local follow = 1 - math.exp(-6 * dt)
+  local chest = Hiker.chest(hiker)
+  target = {
+    x = target.x + (chest.x - target.x) * follow,
+    y = target.y + (chest.y - target.y) * follow,
+    z = target.z + (chest.z - target.z) * follow,
+  }
   aim()
-  local wanted = camera:project(focusPoint).depth
-  focusDepth = focusDepth + (wanted - focusDepth) * (1 - math.exp(-5 * dt))
-  lens.apply(camera, settings, focusDepth)
+  local height = love.graphics.getHeight()
+  local projected = camera:project(focusPoint or chest)
+  focusDepth = focusDepth + (projected.depth - focusDepth) * (1 - math.exp(-5 * dt))
+  -- Keep the sharp tilt-shift band on the focus.
+  local screenY = projected.y
+  if screenY then
+    local band = math.max(0.15, math.min(0.85, screenY / height))
+    settings.bandCenter = settings.bandCenter + (band - settings.bandCenter) * follow
+  end
+  lens.apply(camera, settings, focusDepth, height)
   island.water:update(dt, {
     x = 0.8,
     z = 0.4,
@@ -140,15 +244,44 @@ function love.draw()
   island.world:draw(camera, "solid", function(frame: SceneFrame)
     frame:water(island.water, 1)
   end)
-  love.graphics.setColor(0.16, 0.14, 0.22, 0.75)
-  love.graphics.rectangle("fill", 10, 10, 330, 104, 6, 6)
-  love.graphics.setColor(1, 1, 1)
-  local lines = lens.describe(settings)
-  table.insert(lines, "Click to focus   H  Focus the hiker")
-  table.insert(lines, "Drag to orbit   Wheel to zoom   Space  Pause the turn")
-  for index, line in ipairs(lines) do
-    love.graphics.print(line, 20, 4 + index * 18)
+  if not showHud then
+    return
   end
+  -- Gamepad buttons are named by position, since labels differ by brand.
+  local gamepad = controls.config.joystick ~= nil and controls:getActiveDevice() ~= "kbm"
+  local keys = gamepad and { "L1+Left", "L1+Top", "L1+Right", "R1+D-pad" }
+    or { "P", "T", "F", "Shift+Arrows" }
+  local height = lens.pixelHeight(settings, love.graphics.getHeight())
+  local rows: { Hud.Row } = {
+    {
+      key = keys[1],
+      label = "Pixel view",
+      value = height > 0 and (height .. " lines") or "Off",
+      active = height > 0,
+    },
+    {
+      key = keys[2],
+      label = "Tilt-shift",
+      value = settings.tiltShift and "On" or "Off",
+      active = settings.tiltShift,
+    },
+    {
+      key = keys[3],
+      label = "Depth of field",
+      value = settings.depthOfField and "On" or "Off",
+      active = settings.depthOfField,
+    },
+    {
+      key = keys[4],
+      label = "Sun",
+      value = ("%d° high"):format(math.floor(math.deg(sun.elevation) + 0.5)),
+      active = true,
+    },
+  }
+  local hints = gamepad
+      and "D-pad walk · L2 R2 turn · L1+Up/Down zoom · L1+Bottom hide · Menu quit"
+    or "Arrows walk · Q E turn · Drag orbit · Wheel zoom · Click focus · H hiker · Tab hide · Esc quit"
+  Hud.draw("Lens and light", rows, hints, love.timer.getFPS())
 end
 
 function love.quit()

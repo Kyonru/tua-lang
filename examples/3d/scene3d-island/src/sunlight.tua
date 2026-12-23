@@ -1,0 +1,42 @@
+-- The sun's place in the sky. Azimuth circles the light around the island
+-- and elevation raises it from the horizon. A low sun is warmer and dimmer.
+export type Sunlight = {
+  azimuth: number,
+  elevation: number,
+}
+
+local LOWEST = math.rad(10)
+local HIGHEST = math.rad(80)
+-- At and above this elevation the light keeps its midday color.
+local MIDDAY = math.rad(45)
+
+local function defaults(): Sunlight
+  return {
+    azimuth = 1.04,
+    elevation = math.rad(43),
+  }
+end
+
+local function move(sun: Sunlight, turn: number, raise: number)
+  sun.azimuth = (sun.azimuth + turn) % (2 * math.pi)
+  sun.elevation = math.max(LOWEST, math.min(HIGHEST, sun.elevation + raise))
+end
+
+local function apply(world: SceneWorld, sun: Sunlight)
+  local flat = math.cos(sun.elevation)
+  world.sun:setDirection({
+    x = flat * math.sin(sun.azimuth),
+    y = -math.sin(sun.elevation),
+    z = flat * math.cos(sun.azimuth),
+  })
+  local day = math.min(1, (sun.elevation - LOWEST) / (MIDDAY - LOWEST))
+  world.sun:setColor({ 1, 0.62 + 0.33 * day, 0.42 + 0.44 * day }, 0.75 + 0.3 * day)
+end
+
+return {
+  defaults = defaults,
+  move = move,
+  apply = apply,
+  LOWEST = LOWEST,
+  HIGHEST = HIGHEST,
+}
