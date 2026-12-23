@@ -11,7 +11,7 @@ const path = require("node:path");
 const net = require("node:net");
 const { spawnSync } = require("node:child_process");
 const { parseArgs } = require("node:util");
-const { cases } = require("./real_games");
+const { cases, gameRoot } = require("./real_games");
 const extensionTools = path.resolve(__dirname, "../../../editors/vscode");
 const { runTests } = require(path.join(extensionTools, "node_modules/@vscode/test-electron"));
 const { localVSCodeExecutable } = require(path.join(extensionTools, "test/vscode-executable"));
@@ -90,7 +90,7 @@ async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-visible-"));
   try {
     const project = path.join(root, "project");
-    fs.cpSync(path.resolve(values.projects, game.project), project, {
+    fs.cpSync(gameRoot(values.projects, game.project), project, {
       recursive: true,
       filter: (file) => !["build", "dist", ".tua-cache"].includes(path.basename(file)),
     });

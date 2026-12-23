@@ -62,7 +62,8 @@ def qualify(tua, love, output):
     }
     with tempfile.TemporaryDirectory(prefix="tua-framework-") as directory:
         for name, (helpers, flag, marker) in PROJECTS.items():
-            original = ROOT / "examples" / name
+            category = "games" if name == "beacon-run" else "framework"
+            original = ROOT / "examples" / category / name
             project = Path(directory) / name
             shutil.copytree(original / "src", project / "src")
             shutil.copyfile(original / "tua.toml", project / "tua.toml")

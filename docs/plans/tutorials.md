@@ -370,8 +370,8 @@ other contributors' work separate. Do not push or publish without authorization.
 | Existing dialogue starter | Complete | `examples/dialogue/first-conversation`; `b1d4d112`, `edb2c04c`, `52647cee` |
 | M0 | Complete | API/source audit below; no runtime changes required |
 | M1 | Complete | `examples/tutorials/playable-character`; `8a11c484`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/playable-character.md) |
-| M2 | Complete | `examples/pause-input`; `257701a2`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/game-flow.md) |
-| M3 | Complete | `examples/love-save`; `46a9df23`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/save-and-resume.md) |
+| M2 | Complete | `examples/framework/pause-input`; `257701a2`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/game-flow.md) |
+| M3 | Complete | `examples/love/love-save`; `46a9df23`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/save-and-resume.md) |
 | M4 | Complete | `examples/tutorials/enemy-wave`; `936b615a`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/enemy-wave.md) |
 | M5 | Complete in C2 | `02-combat-waves`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-02.md) |
 | M6 | Complete in C4 | `04-sound`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-04.md) |
@@ -399,11 +399,11 @@ that all ten future compositions have passed runtime qualification.
 | Guide | Owning example decision | Existing source to consult | Asset / API boundary |
 | --- | --- | --- | --- |
 | M1 | New `examples/tutorials/playable-character` | `features/src/input.tua`, `sprites.tua`, `camera.tua` | Kenney CC0 character atlas, unchanged PNG; `input`, `spriteSheet`, `Camera.new` |
-| M2 | Extend `examples/pause-input` | `features/src/state_machine.tua`, existing pause scenario | Primitives; add explicit title/state-machine flow without weakening held-input tests |
-| M3 | Extend `examples/love-save` | `features/src/save_contracts.tua` | No assets; versioned `Save.contract`, historical schemas and explicit recovery |
+| M2 | Extend `examples/framework/pause-input` | `features/src/state_machine.tua`, existing pause scenario | Primitives; add explicit title/state-machine flow without weakening held-input tests |
+| M3 | Extend `examples/love/love-save` | `features/src/save_contracts.tua` | No assets; versioned `Save.contract`, historical schemas and explicit recovery |
 | M4 | New `examples/tutorials/enemy-wave` | `features/src/ecs.tua`, `object_pool.tua` | Primitives; `ECS`, query/lifecycle APIs, optional `objectPool` effect |
 | M5 | New `examples/tutorials/responsive-weapon` | Pooling/tween/camera feature sources | Primitives; bounded reuse and cosmetic feedback remain separate |
-| M6 | New `examples/tutorials/scene-audio` | `examples/audio-system`, `features/src/audio.tua` | Small generated/licensed audio; `audioSystem` sources and bus ownership |
+| M6 | New `examples/tutorials/scene-audio` | `examples/love/audio-system`, `features/src/audio.tua` | Small generated/licensed audio; `audioSystem` sources and bus ownership |
 | M7 | New `examples/tutorials/first-shader` | `features/src/shaders.tua`, `shader_preload.tua` | Authored GLSL; existing `ShaderScan` setup/preload callbacks |
 | M8 | New `examples/tutorials/enemy-decisions` | `features/src/behavior_tree.tua`, `behavior_tree_ecs.tua` | Primitives; tree definition versus per-actor runner, context checking |
 | M9 | New `examples/tutorials/translate-a-game` | `features/src/localization.tua`, `examples/dialogue/localization` | Plain catalogs and built-in font for selected Latin locales; opt-in i18n |

@@ -3019,13 +3019,13 @@ mod tests {
 
     #[test]
     fn luacats_interface_actual_feel_declaration_runtime_pair_and_spans() {
-        let declaration = "examples/love-tua/lib/feel/types/feel.lua";
-        let source = include_str!("../../../../examples/love-tua/lib/feel/types/feel.lua");
+        let declaration = "examples/games/love-tua/lib/feel/types/feel.lua";
+        let source = include_str!("../../../../examples/games/love-tua/lib/feel/types/feel.lua");
         let library =
-            ProjectTypeLibrary::new("examples/love-tua/lib/feel/types", "feel", "lib.feel");
+            ProjectTypeLibrary::new("examples/games/love-tua/lib/feel/types", "feel", "lib.feel");
         let module = module(
             declaration,
-            Some("examples/love-tua/lib/feel/init.lua"),
+            Some("examples/games/love-tua/lib/feel/init.lua"),
             "lib.feel",
         );
         let key = luacats_declared_module_key(Path::new(declaration), source, &library).unwrap();
@@ -3444,7 +3444,7 @@ return Module
         let feel = project_luacats_interface(LuaCatsInput {
             module: &module(feel_path, Some("src/lib/feel/init.lua"), "lib.feel"),
             declaration_path: Path::new(feel_path),
-            source: include_str!("../../../../examples/love-tua/lib/feel/types/feel.lua"),
+            source: include_str!("../../../../examples/games/love-tua/lib/feel/types/feel.lua"),
             library: None,
         })
         .unwrap();

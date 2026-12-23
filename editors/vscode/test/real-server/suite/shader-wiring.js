@@ -30,13 +30,17 @@ async function pointerTools(view) {
   let modifiers = 0;
   async function alt(held) {
     modifiers = held ? 1 : 0;
-    await browser.send("Input.dispatchKeyEvent", {
-      type: held ? "keyDown" : "keyUp", key: "Alt", code: "AltLeft", windowsVirtualKeyCode: 18, modifiers,
-    });
+    // Deliver the stationary modifier change to the webview. The Linux
+    // workbench can consume a synthetic Alt key-up in its menu bar before
+    // it reaches the iframe. The drag and release still use native mouse
+    // input with the corresponding modifier mask.
+    await view.evaluate(`window.dispatchEvent(new KeyboardEvent(${JSON.stringify(held ? "keydown" : "keyup")}, {
+      key: "Alt", code: "AltLeft", altKey: ${held}, bubbles: true,
+    }))`);
     await frames();
   }
   async function feedback(title, detail) {
-    const shown = await run(`
+    const read = () => run(`
       const panel = document.querySelector(".wire-feedback");
       if (!panel) return null;
       const box = panel.getBoundingClientRect();
@@ -48,7 +52,12 @@ async function pointerTools(view) {
           && box.top >= graph.top && box.bottom <= graph.bottom && getComputedStyle(panel).pointerEvents === "none",
       };
     `);
-    assert.equal(shown?.title, title);
+    let shown;
+    await waitFor(async () => {
+      shown = await read();
+      return shown?.title === title;
+    }, `wire feedback ${title}`);
+    assert.equal(shown.title, title);
     assert(shown.visible && shown.detail.includes(detail), JSON.stringify(shown));
   }
   const mouse = (type, x, y, pressed) => browser.send("Input.dispatchMouseEvent", {
@@ -84,7 +93,7 @@ async function pointerTools(view) {
         && !await run("return document.querySelector('#status').textContent.includes('Updating')");
     }, "the canvas to stop moving");
   }
-  async function point(selector, wire = false, segment) {
+  async function hitPoint(selector, wire = false, segment) {
     const origin = await browser.evaluate(`(() => {
       const frame = [...document.querySelectorAll("iframe")].find(f => f.src.startsWith("vscode-webview:") && f.clientWidth);
       const rect = frame?.getBoundingClientRect();
@@ -130,8 +139,17 @@ async function pointerTools(view) {
       const hit = document.elementFromPoint(x, y);
       return { x, y, ok: element.contains(hit), hit: hit?.outerHTML.slice(0, 120) };
     `);
-    assert(origin && part?.ok, JSON.stringify({ selector, origin, part }));
-    return [origin[0] + part.x, origin[1] + part.y];
+    return { origin, part };
+  }
+  async function point(selector, wire = false, segment) {
+    let hit;
+    await waitFor(async () => {
+      hit = await hitPoint(selector, wire, segment);
+      return hit.origin && hit.part?.ok;
+    }, `visible pointer target ${selector}`).catch(error => {
+      throw new Error(`${error.message}: ${JSON.stringify(hit)}`);
+    });
+    return [hit.origin[0] + hit.part.x, hit.origin[1] + hit.part.y];
   }
   const click = async (selector, wire = false) => {
     const p = await point(selector, wire);
@@ -219,7 +237,7 @@ async function pointerTools(view) {
   return { browser, run, wait, frames, screenshot, click, mouse, press, still, point, drag, paletteDrop, alt, feedback };
 }
 
-async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser }) {
+async function exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser, still }) {
   // The earlier debug-info command leaves a workbench notification over
   // the bottom-right canvas tools, outside the webview's hit-test area.
   await vscode.commands.executeCommand("notifications.clearAll");
@@ -233,6 +251,13 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
   await wait("!!document.querySelector('.node[data-label=\"sin(uv.x)\"]')", "load three users of X");
   await frames();
   await click("#fit");
+  // On a wide, maximized workbench Fit may already produce the same camera
+  // as Frame. Begin from a different zoom so this assertion exercises a
+  // meaningful camera change on both installed and development hosts.
+  const fitView = await run("return document.querySelector('.react-flow__viewport').style.transform");
+  await click("#zoom-out");
+  await wait("document.querySelector('.react-flow__viewport').style.transform !== " + JSON.stringify(fitView), "zoom out before framing");
+  await still();
   const before = wave.version;
   const geometry = () => run(`
     return [...document.querySelectorAll(".react-flow__viewport, .react-flow__node")].map(el => el.style.transform);
@@ -294,6 +319,7 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
   assert.equal(await run("return document.querySelector('#trace-detail span').textContent"), labels[1]);
   await screenshot("trace-step");
   await key("f", "KeyF", 70);
+  await wait("document.querySelector('.react-flow__viewport').style.transform !== " + JSON.stringify(initial[0]), "frame changes the camera");
   const framed = await geometry();
   assert.notEqual(framed[0], initial[0], "frame moves the viewport");
   assert.deepEqual(framed.slice(1), initial.slice(1), "frame leaves every card in place");
@@ -339,7 +365,7 @@ async function exerciseTrace(wave, replace, { click, wait, run, frames, screensh
 }
 
 async function exerciseInspectorWiring(view, wave, original, { replace, contains }) {
-  const { browser, run, wait, frames, screenshot, click, mouse, press, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
+  const { browser, run, wait, frames, screenshot, click, mouse, press, still, point, drag, paletteDrop, alt, feedback } = await pointerTools(view);
   const inspect = () => run(`
     const nodes = [...document.querySelectorAll('.node')].filter(n => n.matches('.draft,[data-builtin=Cosine],[aria-pressed=true]') || n.querySelector('.source[data-handleid=x]'));
     return JSON.stringify({
@@ -354,7 +380,7 @@ async function exerciseInspectorWiring(view, wave, original, { replace, contains
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{ size: 0.32 }, { size: 0.68 }] });
-    await exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser });
+    await exerciseTrace(wave, replace, { click, wait, run, frames, screenshot, browser, still });
     await undo(original.toString(), "0.01");
     assert(!wave.isDirty, "one undo removes the fixture after tracing");
     await replace(wave, original.toString(), source);

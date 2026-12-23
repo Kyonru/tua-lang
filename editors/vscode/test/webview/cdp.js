@@ -81,13 +81,13 @@ class BrowserSession {
     })()`);
   }
 
-  async documentContext(title) {
+  async documentContext(title, ready = "true") {
     return waitFor(async () => {
       // Replacing webview.html can leave a detached context alive briefly. The
       // newest matching document is the one currently displayed by VS Code.
       for (const context of [...this.contexts.values()].reverse()) {
         try {
-          if (await this.evaluate("document.title", context.id) === title) return context.id;
+          if (await this.evaluate(`document.title === ${JSON.stringify(title)} && (${ready})`, context.id)) return context.id;
         } catch { /* A replaced webview's execution context may already be gone. */ }
       }
     }, `webview document ${title}`);

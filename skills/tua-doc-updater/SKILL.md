@@ -36,8 +36,8 @@ separate docs request when the implementation changed.
   sample. Prefer updating `examples/features` for focused feature coverage.
 - Add comments in example source when possible, using Lua/Tua `--` comments to
   name the feature being demonstrated near the relevant code.
-- If a feature is better shown in a LOVE project, update `examples/love-minimal`
-  or `examples/love-full` instead of adding an artificial features sample.
+- If a feature is better shown in a LOVE project, update `examples/love/love-minimal`
+  or `examples/love/love-full` instead of adding an artificial features sample.
 - If examples demonstrate the behavior, update both example sources and their
   README summaries.
 - If CLI output, config keys, diagnostics, or LSP capabilities changed, update

@@ -241,7 +241,7 @@ poses. Press **H** to simulate a stall, **S** for slow motion, and
 *Captured by the example’s automated 144 FPS replay.*
 
 ```sh
-cd examples/fixed-step
+cd examples/framework/fixed-step
 tua build
 love build
 ```

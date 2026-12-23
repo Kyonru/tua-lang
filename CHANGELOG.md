@@ -5,6 +5,8 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ## [Unreleased]
 
+### Added
+
 - Add the optional `Hex` module for hexagonal grids. It measures distance,
   finds neighbors and directions, rotates cells, walks lines, rings and
   ranges, and keys cells by integer. `Hex.search` finds movement ranges and
@@ -39,6 +41,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   with the lowest priority first, with equal priorities in the order added.
 - Add the grid tactics example: three units take turns in order of time from a
   priority queue and move with eight-way movement ranges and route previews.
+
+### Changed
+
+- Reorganized the example projects into 3D, framework, games, LÖVE and tooling
+  collections. Updated documentation, scripts and test fixtures to use the new
+  paths, and added a browsable example catalog.
 
 ## [1.0.0] - 2026-12-22
 

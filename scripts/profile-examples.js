@@ -109,7 +109,7 @@ const outputPath = path.resolve(
 
 function profileCliProject(project) {
   const metrics = [];
-  const diagnosticOnly = project.relativeRoot === "examples/linter";
+  const diagnosticOnly = project.relativeRoot === "examples/tooling/linter";
   const commands = [
     ...(!diagnosticOnly ? [{
       label: "check",
@@ -293,11 +293,15 @@ function printProjectReport(projectReport) {
 }
 
 function discoverExampleProjects() {
-  return fs
-    .readdirSync(examplesRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => {
-      const root = path.join(examplesRoot, entry.name);
+  const categories = ["3d", "framework", "games", "love", "tooling"];
+  const roots = [path.join(examplesRoot, "features"), ...categories.flatMap((category) => {
+    const directory = path.join(examplesRoot, category);
+    return fs.readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(directory, entry.name));
+  })];
+  return roots
+    .map((root) => {
       const configPath = path.join(root, "tua.toml");
 
       if (!fs.existsSync(configPath)) {
@@ -307,7 +311,7 @@ function discoverExampleProjects() {
       const config = parseTuaToml(configPath);
 
       return {
-        name: entry.name,
+        name: path.basename(root),
         root,
         relativeRoot: path.relative(repoRoot, root).replaceAll(path.sep, "/"),
         sourceRoot: path.join(root, config.source || "src"),

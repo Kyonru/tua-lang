@@ -294,13 +294,13 @@ the old group would stop.
 
 ## Try the example
 
-Open [examples/timers](https://github.com/Kyonru/tua-lang/tree/main/examples/timers)
+Open [examples/framework/timers](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/timers)
 to play timed waves, fire with a cooldown, pause gameplay while the menu animates,
 and restart the scene. The feature tour includes a
 [headless timer sample](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/timers.tua).
 
 ```sh
-cd examples/timers
+cd examples/framework/timers
 tua build
 love build
 ```

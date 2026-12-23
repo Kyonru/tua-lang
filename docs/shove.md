@@ -12,7 +12,7 @@ notice accompany it.
 
 ## Draw at a fixed logical resolution
 
-Run `tua dev` in [examples/shove](https://github.com/Kyonru/tua-lang/tree/main/examples/shove). Resize the window and move the pointer over
+Run `tua dev` in [examples/love/shove](https://github.com/Kyonru/tua-lang/tree/main/examples/love/shove). Resize the window and move the pointer over
 the letterbox bars. The marker follows the pointer only inside the viewport.
 The HUD is drawn on its own layer.
 
@@ -56,7 +56,7 @@ and profiler controls.
 
 ## Draw a low-resolution Scene3D world with a sharp HUD
 
-Run `tua dev` in `examples/shove-scene3d`. Aim with the mouse or D-pad. Space
+Run `tua dev` in `examples/3d/shove-scene3d`. Aim with the mouse or D-pad. Space
 or Start switches the world between 320×240 and 640×480. Esc, Select or Menu
 exits. Resize the desktop window to see the letterbox bars.
 

@@ -18,3 +18,15 @@ scripts/luau-migration/contextual_hook/*.patch text eol=lf
 vendor/runtime/*.contract.d.luau text eol=lf
 scripts/luau-migration/domains/**/fixtures/*.luau text eol=lf
 scripts/luau-migration/lowering/fixtures/provenance.* text eol=lf
+
+# Shader Graph embeds GLSL catalog definitions and exact source fixtures.
+# Keep their canonical newlines independent of the checkout platform; editor
+# operations separately preserve LF and CRLF in authored GLSL documents.
+*.glsl text eol=lf
+
+# The repository formatter uses LF by default. Preserve the canonical bytes
+# of checked-in examples and templates across clean platform checkouts.
+*.tua text eol=lf
+*.luau text eol=lf
+*.lua text eol=lf
+*.tdialogue text eol=lf

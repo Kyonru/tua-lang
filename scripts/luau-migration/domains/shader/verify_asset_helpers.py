@@ -49,8 +49,8 @@ end
 ASSETS = {
     "player.png": "examples/features/src/assets/player.png",
     "wave.glsl": "examples/features/src/assets/wave.glsl",
-    "jump.wav": "examples/audio-system/src/sample.wav",
-    "theme.ogg": "examples/love-full/game/assets/sounds/sfx_bump.ogg",
+    "jump.wav": "examples/love/audio-system/src/sample.wav",
+    "theme.ogg": "examples/love/love-full/game/assets/sounds/sfx_bump.ogg",
     "ui.ttf": "examples/dialogue/showcase/src/assets/fonts/manrope.ttf",
 }
 HELPERS = ("image", "sound", "music", "font", "shader", "imageData",

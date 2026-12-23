@@ -10,7 +10,7 @@ use support::{copy_dir_all, example_root, love_executable, tua, wait_for_child_o
 #[test]
 fn screens_example_packages_and_optionally_runs_with_love() {
     let temp = TempDir::new("screens-example");
-    copy_dir_all(&example_root("screens"), temp.path()).unwrap();
+    copy_dir_all(&example_root("framework/screens"), temp.path()).unwrap();
     let output = tua()
         .args(["package", "--target", "love", "--name", "screens"])
         .current_dir(temp.path())
@@ -45,7 +45,7 @@ fn screens_example_packages_and_optionally_runs_with_love() {
 #[test]
 fn timer_example_packages_and_optionally_runs_with_love() {
     let project = support::TempDir::new("timer-example");
-    copy_dir_all(&example_root("timers"), project.path()).unwrap();
+    copy_dir_all(&example_root("framework/timers"), project.path()).unwrap();
     let result = support::tua()
         .args(["package", "--target", "love", "--name", "timers"])
         .current_dir(project.path())
@@ -81,7 +81,7 @@ fn timer_example_packages_and_optionally_runs_with_love() {
 #[test]
 fn fixed_step_example_packages_and_optionally_runs_with_love() {
     let project = TempDir::new("fixed-step-example");
-    let example = example_root("fixed-step");
+    let example = example_root("framework/fixed-step");
     fs::create_dir_all(project.path().join("src")).unwrap();
     for file in ["tua.toml", "src/main.tua", "src/conf.tua"] {
         fs::copy(example.join(file), project.path().join(file)).unwrap();
@@ -207,7 +207,7 @@ fn grid_tactics_example_packages_and_optionally_runs_with_love() {
 #[test]
 fn resource_example_packages_and_optionally_runs_with_love() {
     let project = TempDir::new("resource-example");
-    let example = example_root("resources");
+    let example = example_root("framework/resources");
     for file in [
         "tua.toml",
         "src/main.tua",
@@ -266,7 +266,7 @@ fn resource_example_packages_and_optionally_runs_with_love() {
 #[test]
 fn love_minimal_example_builds_and_optionally_runs_with_love() {
     let temp = TempDir::new("love-minimal");
-    let example = example_root("love-minimal");
+    let example = example_root("love/love-minimal");
 
     copy_dir_all(&example, temp.path()).expect("failed to copy love-minimal example");
 
@@ -321,7 +321,7 @@ fn love_minimal_example_builds_and_optionally_runs_with_love() {
 #[test]
 fn love_full_example_builds_and_optionally_runs_with_love() {
     let temp = TempDir::new("love-full");
-    let example = example_root("love-full");
+    let example = example_root("love/love-full");
 
     copy_dir_all(&example, temp.path()).expect("failed to copy love-full example");
 
@@ -406,7 +406,7 @@ fn love_full_example_builds_and_optionally_runs_with_love() {
 #[test]
 fn love_tua_example_keeps_tua_lua_and_vendored_feel_together() {
     let temp = TempDir::new("love-tua");
-    let example = example_root("love-tua");
+    let example = example_root("games/love-tua");
 
     copy_dir_all(&example, temp.path()).expect("failed to copy love-tua example");
 

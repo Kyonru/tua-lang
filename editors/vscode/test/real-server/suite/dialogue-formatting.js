@@ -20,7 +20,9 @@ async function verifyDialogueFormatting(mainPath) {
   const browser = await BrowserSession.connect(page.webSocketDebuggerUrl);
   const buttons = `[...document.querySelectorAll('.editor-actions .action-label')]
     .filter(element => /Emphasis|Italic|Underline|Strikethrough|Highlight|Whisper/.test(element.getAttribute('aria-label') || ''))`;
-  const menuButtons = `[...document.querySelectorAll('.context-view .action-menu-item .action-label')]
+  const visible = `element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'`;
+  const menuOpen = `[...document.querySelectorAll('.context-view .action-menu-item')].some(${visible})`;
+  const menuButtons = `[...document.querySelectorAll('.context-view .action-menu-item .action-label')].filter(${visible})
     .filter(element => /Emphasis|Italic|Underline|Strikethrough|Highlight|Whisper/.test(element.getAttribute('aria-label') || ''))`;
   async function pointerClick(point) {
     await browser.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", ...point });
@@ -28,7 +30,7 @@ async function verifyDialogueFormatting(mainPath) {
     await browser.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, ...point });
   }
   async function openOverflow() {
-    if (await browser.evaluate("!!document.querySelector('.context-view .action-menu-item')")) return true;
+    if (await browser.evaluate(menuOpen)) return true;
     const point = await browser.evaluate(`(() => {
       const button = document.querySelector('.editor-actions .codicon-toolbar-more');
       if (!button) return null;
@@ -37,13 +39,22 @@ async function verifyDialogueFormatting(mainPath) {
     })()`);
     if (!point) return false;
     await pointerClick(point);
-    await waitFor(() => browser.evaluate("!!document.querySelector('.context-view .action-menu-item')"), "editor overflow menu");
+    await waitFor(() => browser.evaluate(menuOpen), "editor overflow menu");
     return true;
   }
   async function closeOverflow() {
     await browser.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await browser.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await waitFor(() => browser.evaluate("!document.querySelector('.context-view .action-menu-item')"), "closed editor overflow menu");
+    if (await browser.evaluate(menuOpen)) {
+      // The active editor tab dismisses a context menu without moving the
+      // text cursor, even when the host does not deliver Escape to the menu.
+      const tab = await browser.evaluate(`(() => {
+        const rect = document.querySelector('.editor-group-container.active .tab.active')?.getBoundingClientRect();
+        return rect && {x: rect.left + rect.width/2, y: rect.top + rect.height/2};
+      })()`);
+      if (tab) await pointerClick(tab);
+    }
+    await waitFor(async () => !await browser.evaluate(menuOpen), "closed editor overflow menu");
   }
   const inspect = selector => browser.evaluate(`${selector}.map(element => ({
       label: element.getAttribute('aria-label'),
@@ -60,6 +71,7 @@ async function verifyDialogueFormatting(mainPath) {
     }
   }
   async function ready(active = []) {
+    await browser.focusActiveTextEditor();
     await waitFor(async () => {
       const items = await state();
       return items.length === 6 && items.every(item => !item.disabled &&

@@ -103,7 +103,7 @@ detected `bpm` and `beatOffset` when `confidence` meets the system's
 `analysisConfidence` threshold. Immediate playback does not require reliable
 timing, but beat- and bar-quantized transitions do.
 
-The `examples/audio-system` project demonstrates the complete flow with
+The `examples/love/audio-system` project demonstrates the complete flow with
 `src/sample.wav`. Its catalog key is `src/sample.wav`, while LÖVE loads the
 copied runtime asset as `sample.wav`.
 

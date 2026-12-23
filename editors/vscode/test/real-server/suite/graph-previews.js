@@ -19,11 +19,15 @@ async function verifyGraphPreviews(sourcePath) {
     { command: "tua.showObjectPoolExplorer", title: "Object Pool Explorer", label: "bullets",
       detail: "acquire", action: '#detail .detail-header button', source: 'local bullets' },
     { command: "tua.showSignalGraph", title: "Signal Graph", label: "enemy.hit",
-      detail: "emit", action: '.call-row.role-emit', source: 'EnemyEvents:emit' },
+      detail: "emit", action: '.call-row.role-emit', source: 'EnemyEvents:emit',
+      selection: { eventName: "enemy.hit" } },
   ]) {
     await vscode.window.showTextDocument(document, { preview: false });
-    await vscode.commands.executeCommand(preview.command);
-    const { browser, context } = await previewContext(port, preview.title);
+    await vscode.commands.executeCommand(preview.command, preview.selection);
+    const ready = `document.body.textContent.includes(${JSON.stringify(preview.label)}) &&
+      document.body.textContent.includes(${JSON.stringify(preview.detail)}) &&
+      !!document.querySelector(${JSON.stringify(preview.action)})`;
+    const { browser, context } = await previewContext(port, preview.title, ready);
     try {
       const rendered = await browser.evaluate(`({
         text: document.body.textContent,
@@ -39,9 +43,9 @@ async function verifyGraphPreviews(sourcePath) {
       assert.notEqual(sourceEditor.selection.active.line, expected.line, "source action must move the cursor");
       await browser.evaluate(`document.querySelector(${JSON.stringify(preview.action)}).click()`, context);
       await waitFor(() => {
-        const editor = vscode.window.activeTextEditor;
-        return editor?.document.uri.toString() === sourceUri.toString() &&
-          editor.selection.active.line === expected.line;
+        return vscode.window.visibleTextEditors.some(editor =>
+          editor.document.uri.toString() === sourceUri.toString() &&
+          editor.selection.active.line === expected.line);
       }, `${preview.title} source action at ${preview.source}`);
     } finally {
       browser.dispose();
@@ -50,14 +54,15 @@ async function verifyGraphPreviews(sourcePath) {
   console.log("REAL_SERVER_GRAPH_PREVIEWS ECS, pool, and Signal render and navigate to source");
 }
 
-async function previewContext(port, title) {
+async function previewContext(port, title, ready) {
   return waitFor(async () => {
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     for (const target of targets.filter(item => item.type === "iframe" && item.url.startsWith("vscode-webview:"))) {
       const browser = await BrowserSession.connect(target.webSocketDebuggerUrl);
       for (const context of [...browser.contexts.values()].reverse()) {
         try {
-          if (await browser.evaluate("document.title", context.id) === title) {
+          if (await browser.evaluate("document.title", context.id) === title &&
+              (!ready || await browser.evaluate(ready, context.id))) {
             return { browser, context: context.id };
           }
         } catch { /* Replaced webview context. */ }

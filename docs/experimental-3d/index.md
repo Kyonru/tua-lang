@@ -94,7 +94,7 @@ See the [build and run instructions](../examples.md#examplesfeatures).
 
 Create the world and keep the handles for placed objects when the level loads. Update the character, animated model or water surface once per simulation step. For each view, set its camera pose and viewport, then draw the same world. Submit camera-facing art inside each draw callback so each camera sees the correct orientation. To inspect an object, use the camera for the viewport containing the pointer and compare the hit handle with the handle returned at placement.
 
-Try this in `examples/scene3d-bridge`: place the starter crate once, switch views and pick its lid. Both cameras should report the same handle and world-space hit height. If a visible sprite cannot be picked, check which collision geometry you registered for it. [Geometry query guide](movement.md#choose-the-geometry-for-a-query)
+Try this in `examples/3d/scene3d-bridge`: place the starter crate once, switch views and pick its lid. Both cameras should report the same handle and world-space hit height. If a visible sprite cannot be picked, check which collision geometry you registered for it. [Geometry query guide](movement.md#choose-the-geometry-for-a-query)
 
 ## Compose an imported building with a moving part
 

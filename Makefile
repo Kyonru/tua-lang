@@ -24,7 +24,7 @@ VSIX := $(VSCODE_DIR)/tua-$(PROJECT_VERSION).vsix
 # vsce ignores the extension's subdirectory when rewriting README links, so
 # point them at this version's tag (as the release workflow does).
 VSCE_README_URLS := --baseContentUrl https://github.com/Kyonru/tua-lang/blob/v$(PROJECT_VERSION)/editors/vscode --baseImagesUrl https://github.com/Kyonru/tua-lang/raw/v$(PROJECT_VERSION)/editors/vscode
-EXAMPLE ?= examples/love-minimal
+EXAMPLE ?= examples/love/love-minimal
 ECS_BASE_REF ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
 ECS_LOVE_FLAGS ?=
 STORE_BASE_REF ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
@@ -410,11 +410,11 @@ benchmark-smoke: completion-ranking-smoke profile-examples-smoke representative-
 profile-all: profile-lsp profile-completion profile-examples profile-representative ## Run all LSP, completion, representative, and bundled-example profiles.
 
 .PHONY: check-example
-check-example: ## Check one example project. Override with EXAMPLE=examples/love-full.
+check-example: ## Check one example project. Override with EXAMPLE=examples/love/love-full.
 	cd $(EXAMPLE) && $(TUA) check
 
 .PHONY: build-example
-build-example: ## Build one example project. Override with EXAMPLE=examples/love-full.
+build-example: ## Build one example project. Override with EXAMPLE=examples/love/love-full.
 	cd $(EXAMPLE) && $(TUA) build
 
 .PHONY: build-examples
@@ -426,55 +426,55 @@ build-examples-clean: ## Format-check, type-check and build bundled examples wit
 	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)"
 
 .PHONY: build-love-minimal
-build-love-minimal: ## Compile examples/love-minimal to Lua.
-	cd examples/love-minimal && $(TUA) build
+build-love-minimal: ## Compile examples/love/love-minimal to Lua.
+	cd examples/love/love-minimal && $(TUA) build
 
 .PHONY: build-love-save
 build-love-save: ## Compile the typed save contract LOVE example.
-	cd examples/love-save && $(TUA) build
+	cd examples/love/love-save && $(TUA) build
 
 .PHONY: build-love-full
-build-love-full: ## Compile examples/love-full to Lua.
-	cd examples/love-full && $(TUA) build
+build-love-full: ## Compile examples/love/love-full to Lua.
+	cd examples/love/love-full && $(TUA) build
 
 .PHONY: check-starfall
 check-starfall: ## Check the Starfall game example.
-	cd examples/starfall && $(TUA) check
+	cd examples/games/starfall && $(TUA) check
 
 .PHONY: build-starfall
 build-starfall: ## Compile the Starfall game example.
-	cd examples/starfall && $(TUA) build
+	cd examples/games/starfall && $(TUA) build
 
 .PHONY: run-starfall
 run-starfall: build-starfall ## Build and play Starfall.
-	$(LOVE) examples/starfall/build
+	$(LOVE) examples/games/starfall/build
 
 .PHONY: smoke-starfall
 smoke-starfall: build-starfall ## Play a scripted Starfall round in LOVE and quit.
-	$(LOVE) examples/starfall/build --smoke
+	$(LOVE) examples/games/starfall/build --smoke
 
 .PHONY: check-love-tua
 check-love-tua: ## Check the mixed Tua/Lua bullet-hell example.
-	cd examples/love-tua && $(TUA) check
+	cd examples/games/love-tua && $(TUA) check
 
 .PHONY: build-love-tua
 build-love-tua: ## Compile the mixed Tua/Lua bullet-hell example.
-	cd examples/love-tua && $(TUA) build
+	cd examples/games/love-tua && $(TUA) build
 
 .PHONY: build-audio-system
 build-audio-system: ## Analyze and compile the first-class audio example.
-	cd examples/audio-system && $(TUA) build
+	cd examples/love/audio-system && $(TUA) build
 
 .PHONY: build-features
 build-features: ## Compile examples/features to Lua.
 	cd examples/features && $(TUA) build
 
 .PHONY: build-project-model
-build-project-model: ## Compile examples/project-model to Lua.
-	cd examples/project-model && $(TUA) build
+build-project-model: ## Compile examples/tooling/project-model to Lua.
+	cd examples/tooling/project-model && $(TUA) build
 
 .PHONY: watch-example
-watch-example: ## Watch one example project. Override with EXAMPLE=examples/love-full.
+watch-example: ## Watch one example project. Override with EXAMPLE=examples/love/love-full.
 	cd $(EXAMPLE) && $(TUA) watch
 
 .PHONY: lua-syntax
@@ -496,23 +496,23 @@ love-debugger-e2e: extension-deps ## Bind and hit a real source-mapped .tua brea
 
 .PHONY: run-love-minimal
 run-love-minimal: build-love-minimal ## Build and run the minimal LOVE example.
-	$(LOVE) examples/love-minimal/build
+	$(LOVE) examples/love/love-minimal/build
 
 .PHONY: run-love-full
 run-love-full: build-love-full ## Build and run the full LOVE example in smoke mode.
-	TUA_LOVE_FULL_SMOKE=1 $(LOVE) examples/love-full/game
+	TUA_LOVE_FULL_SMOKE=1 $(LOVE) examples/love/love-full/game
 
 .PHONY: run-love-tua
 run-love-tua: build-love-tua ## Build and run the bullet-hell LOVE/Tua showcase.
-	$(LOVE) examples/love-tua/build
+	$(LOVE) examples/games/love-tua/build
 
 .PHONY: run-audio-system
 run-audio-system: build-audio-system ## Build and run the first-class audio example.
-	$(LOVE) examples/audio-system/build
+	$(LOVE) examples/love/audio-system/build
 
 .PHONY: smoke-love-tua
 smoke-love-tua: build-love-tua ## Run the bullet-hell showcase for a short smoke pass.
-	TUA_LOVE_TUA_SMOKE=1 $(LOVE) examples/love-tua/build
+	TUA_LOVE_TUA_SMOKE=1 $(LOVE) examples/games/love-tua/build
 
 .PHONY: extension-deps
 extension-deps: ## Install VS Code extension npm dependencies.
@@ -598,7 +598,7 @@ extension-uninstall: ## Uninstall the VS Code extension with the code CLI.
 
 .PHONY: extension-open-example
 extension-open-example: ## Open the full LOVE example in VS Code for extension smoke testing.
-	$(CODE) examples/love-full
+	$(CODE) examples/love/love-full
 
 .PHONY: extension-open-features
 extension-open-features: ## Open the features example in VS Code for extension development.
@@ -650,14 +650,14 @@ endif
 fixed-step-replays: ## Replay the fixed-step example and the three 3D games in stock LÖVE (opens windows; set LOVE to its path).
 	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --package tua-cli
 	@run_dir=$$(mktemp -d "$(CURDIR)/target/fixed-step-replays.XXXXXX"); \
-	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/fixed-step \
-		--scenario examples/fixed-step/tests/replay.lua --frames 120 --fps 144 --output "$$run_dir/fixed-step" && \
-	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-salvage-yard \
-		--scenario examples/scene3d-salvage-yard/tests/replay.lua --frames 520 --fps 60 --seed 71 --output "$$run_dir/salvage-yard" && \
-	TUA_RELAY_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-relay-room \
-		--scenario examples/scene3d-relay-room/tests/replay.lua --frames 2400 --fps 60 --seed 71 --output "$$run_dir/relay-room" && \
-	TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/scene3d-windward-run \
-		--scenario examples/scene3d-windward-run/tests/replay.lua --frames 5700 --fps 60 --output "$$run_dir/windward-run" && \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/framework/fixed-step \
+		--scenario examples/framework/fixed-step/tests/replay.lua --frames 120 --fps 144 --output "$$run_dir/fixed-step" && \
+	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/3d/scene3d-salvage-yard \
+		--scenario examples/3d/scene3d-salvage-yard/tests/replay.lua --frames 520 --fps 60 --seed 71 --output "$$run_dir/salvage-yard" && \
+	TUA_RELAY_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/3d/scene3d-relay-room \
+		--scenario examples/3d/scene3d-relay-room/tests/replay.lua --frames 2400 --fps 60 --seed 71 --output "$$run_dir/relay-room" && \
+	TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/3d/scene3d-windward-run \
+		--scenario examples/3d/scene3d-windward-run/tests/replay.lua --frames 5700 --fps 60 --output "$$run_dir/windward-run" && \
 	echo "Fixed-step replays passed: $$run_dir"
 
 .PHONY: hex-scout-replay
@@ -686,4 +686,4 @@ grid-tactics-replay: ## Replay the grid tactics example in stock LÖVE (opens a 
 
 .PHONY: build-pause-input
 build-pause-input: ## Check formatting and compile the pause/input routing example.
-	cd examples/pause-input && $(TUA) fmt --check && $(TUA) build
+	cd examples/framework/pause-input && $(TUA) fmt --check && $(TUA) build

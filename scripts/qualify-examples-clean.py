@@ -7,8 +7,9 @@ import subprocess
 import tempfile
 
 REPO = Path(__file__).resolve().parents[1]
-EXAMPLES = ("pause-input", "love-minimal", "love-full", "love-save", "love-tua",
-            "audio-system", "features", "logging", "project-model", "starfall", "resources", "fixed-step",
+EXAMPLES = ("framework/pause-input", "love/love-minimal", "love/love-full", "love/love-save",
+            "games/love-tua", "love/audio-system", "features", "tooling/logging",
+            "tooling/project-model", "games/starfall", "framework/resources", "framework/fixed-step",
             "hex-scout", "grid-tactics")
 
 
@@ -40,7 +41,10 @@ def main():
     tua = args.tua.resolve()
     if not tua.is_file():
         raise ValueError(f"Missing CLI: {tua}")
-    with tempfile.TemporaryDirectory(prefix="tua-clean-examples-") as directory:
+    # Windows short paths contain a tilde. Exercise equivalent URI encodings
+    # on every host when checking LSP links and definitions.
+    prefix = "tua-clean-examples~" if args.features_lsp else "tua-clean-examples-"
+    with tempfile.TemporaryDirectory(prefix=prefix) as directory:
         destination = Path(directory)
         if args.features_lsp:
             project = copy_project("features", destination)

@@ -31,7 +31,7 @@ unzip -p /path/to/kenney_prototype-kit.zip 'Models/GLB format/Textures/colormap.
 
 The GLB looks for its texture under `Textures/`, so keep that spelling and
 capitalization. You can also copy the files directly from
-`examples/tutorials/courtyard-3d/models` in your checkout. The Tua importer
+`examples/3d/courtyard-3d/models` in your checkout. The Tua importer
 needs Python 3.9 or later.
 
 ## 2. Register the static pipeline

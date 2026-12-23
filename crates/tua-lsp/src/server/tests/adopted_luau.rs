@@ -3970,7 +3970,9 @@ return {
     let tokens = semantic_token_data(&response_with_id(server.output(), 5)["result"]);
     assert_eq!(
         tokens
-            .chunks_exact(5)
+            .as_chunks::<5>()
+            .0
+            .iter()
             .filter(|token| token[4].as_u64().unwrap() & (1 << 2) != 0)
             .count(),
         2

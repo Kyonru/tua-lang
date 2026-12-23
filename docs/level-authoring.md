@@ -19,16 +19,16 @@ in plain Lua with Scene3D disabled.
 
 ## Build the harbor example
 
-The repository includes a complete 3 × 2 level in `examples/authored-level/`. A painted post and reeds share the map with a beacon placed in LDtk.
+The repository includes a complete 3 × 2 level in `examples/love/authored-level/`. A painted post and reeds share the map with a beacon placed in LDtk.
 A boat can follow the channel through the beacon’s ordered waypoints. To run
 the example from the repository root, use a checkout containing
-`examples/authored-level` (commit `d496602e` or later on `experiment/scene3d`)
+`examples/love/authored-level` (commit `d496602e` or later on `experiment/scene3d`)
 and put its release compiler and Lua on your path. To build and select that
 compiler in a POSIX shell, run `cargo build --release -p tua-cli` followed by
 `export PATH="$PWD/target/release:$PATH"` from the repository root:
 
 ```sh
-cd examples/authored-level
+cd examples/love/authored-level
 tua build
 (cd build && lua main.lua)
 ```

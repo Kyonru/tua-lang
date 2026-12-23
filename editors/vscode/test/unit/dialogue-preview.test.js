@@ -105,6 +105,19 @@ test("hidden preview refreshes on reveal and rejects stale navigation", async ()
   panel.dispose();
 });
 
+test("a preview invalidated by project synchronization retries while the document stays current", async () => {
+  let requests = 0;
+  const f = fixture(async (document) => {
+    if (++requests === 1) throw Object.assign(new Error("document changed while request was running"), { code: -32801 });
+    return { documentVersion: document.version, preview };
+  });
+  await f.show();
+  assert.equal(requests, 2);
+  assert.match(f.panel().webview.html, /Hello %/);
+  assert.doesNotMatch(f.panel().webview.html, /Could not read dialogue/);
+  f.panel().dispose();
+});
+
 test("invalid source clears prior content and stale responses do not render", async () => {
   let result = { documentVersion: 1, preview };
   const f = fixture(async () => result);

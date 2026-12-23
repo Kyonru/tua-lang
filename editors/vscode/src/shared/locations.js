@@ -4,7 +4,9 @@ const path = require("path");
 const vscode = require("vscode");
 
 function activeFileUri() {
-  const uri = vscode.window.activeTextEditor?.document?.uri;
+  const input = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
+  const uri = typeof vscode.TabInputText === "function" && input instanceof vscode.TabInputText
+    ? input.uri : vscode.window.activeTextEditor?.document?.uri;
   return uri?.scheme === "file" ? uri.toString() : undefined;
 }
 

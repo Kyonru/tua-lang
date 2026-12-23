@@ -255,7 +255,7 @@ tua test
 
 `check` validates the project, `fmt --check` verifies formatting, and `test`
 executes assertions. One does not replace the others. A complete example is
-available in [`examples/unit-testing`](https://github.com/Kyonru/tua-lang/tree/main/examples/unit-testing).
+available in [`examples/tooling/unit-testing`](https://github.com/Kyonru/tua-lang/tree/main/examples/tooling/unit-testing).
 
 ## Output And Runtime Boundaries
 
@@ -314,7 +314,7 @@ scripted input against the real game callbacks. Ordinary builds do not include
 the runner. Run this from a Tua repository checkout:
 
 ```sh
-python3 scripts/love_replay.py --project examples/pause-input \
+python3 scripts/love_replay.py --project examples/framework/pause-input \
   --tua target/release/tua --love /path/to/love \
   --scenario-module scenario --frames 60 --fps 30 \
   --output /tmp/pause-replay --video
@@ -370,6 +370,6 @@ Fixed timestep and seeded Lua/LÖVE random sources improve repeatability; they
 do not make asynchronous work or all physics/GPU behavior deterministic. These
 are functional recordings, **not CPU, rendered-FPS or latency benchmarks**. GC
 policy remains project-controlled and is reported as unknown. The
-[pause/input example](https://github.com/Kyonru/tua-lang/tree/main/examples/pause-input)
+[pause/input example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/pause-input)
 checks paused gameplay, advancing UI, held input, command priority and practice
 mode gating using existing Tua features.

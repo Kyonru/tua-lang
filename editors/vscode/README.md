@@ -62,7 +62,7 @@ Setup does not add `tua` to your shell's `PATH`.
 ## See your project before you run it
 
 The following views were captured from the extension running in VS Code with
-its optional Indigo Carbon theme. The [Starfall example](https://github.com/Kyonru/tua-lang/tree/main/examples/starfall)
+its optional Indigo Carbon theme. The [Starfall example](https://github.com/Kyonru/tua-lang/tree/main/examples/games/starfall)
 supplies the game source. Static previews read source without executing the
 game; enable experimental previews with `tua.preview.enabled`. The seeded
 procedural-map preview runs only its own temporary sample project and never

@@ -20,11 +20,10 @@ workflow pages under `docs/`. Completed work belongs in
 - Fix correctness or responsiveness regressions before expanding language
   syntax.
 
-### Complete The 1.0.0 Game Framework Foundation
+### Extend Native Release Qualification
 
-- Follow the [1.0.0 framework plan](docs/plans/framework-1.0.md) through cleanup
-  scopes, fixed-step simulation, timers, scenes, typed resources, and integrated
-  game/release qualification.
+- Complete the remaining native Windows game launch and Intel macOS installed
+  editor checks recorded in the [1.0.0 framework plan](docs/plans/framework-1.0.md).
 - Preserve optional runtime inclusion, ordinary LÖVE workflows, typed editor
   assistance, explicit resource ownership and measured runtime performance.
   Establish stable API contracts with playable examples and cross-platform

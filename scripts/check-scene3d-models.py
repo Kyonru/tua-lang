@@ -21,7 +21,7 @@ parser.add_argument("--lua", nargs="+", default=["lua"])
 parser.add_argument("--fbx-dependencies", type=Path, help="node_modules containing locked three@0.185.1")
 args = parser.parse_args()
 compiler = args.tua.resolve()
-examples = ROOT / "examples"
+examples = ROOT / "examples" / "3d"
 fixtures = ROOT / "scripts/scene3d_import/fixtures"
 original = examples / "scene3d-model/models/crate.glb"
 doc, binary = gltf.load_container(original)

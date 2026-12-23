@@ -61,7 +61,14 @@ async function main() {
     // otherwise use a native OS context menu.
     const userSettings = path.join(tempRoot, "user-data", "User");
     fs.mkdirSync(userSettings, { recursive: true });
-    fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({ "window.menuStyle": "custom", ...(process.env.TUA_LOGGING_DOCS_LOVE ? { "tua.love.command": process.env.TUA_LOGGING_DOCS_LOVE, "workbench.startupEditor": "none" } : {}) }));
+    fs.writeFileSync(path.join(userSettings, "settings.json"), JSON.stringify({
+      "window.menuStyle": "custom",
+      "window.customMenuBarAltFocus": false,
+      "window.newWindowDimensions": "maximized",
+      "workbench.startupEditor": "none",
+      "chat.disableAIFeatures": true,
+      ...(process.env.TUA_LOGGING_DOCS_LOVE ? { "tua.love.command": process.env.TUA_LOGGING_DOCS_LOVE } : {}),
+    }));
     await runTests({
       extensionDevelopmentPath,
       extensionTestsPath,
@@ -82,10 +89,10 @@ async function main() {
         // Chromium stops animation frames in a covered window, and the graph
         // and its pointer checks wait for them.
         "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
-        ...(["shader-stages", "shader-preview", "shader-rewire", "shader-organization", "shader-discovery", "shader-graph", "shader-authoring", "shader-find", "shader-notes", "shader-typing", "shader-validation"].includes(process.env.TUA_REAL_SERVER_SUITE) ? [
-          "--skip-welcome", "--skip-release-notes",
-          "--disable-extension=github.copilot-chat", "--disable-extension=github.copilot",
-        ] : []),
+        // Keep the isolated test workbench free of first-run views and AI
+        // agent startup, which can take focus during native pointer gestures.
+        "--skip-welcome", "--skip-release-notes",
+        "--disable-extension=github.copilot-chat", "--disable-extension=github.copilot",
         `--user-data-dir=${path.join(tempRoot, "user-data")}`,
         `--extensions-dir=${path.join(tempRoot, "extensions")}`,
         `--remote-debugging-port=${cdpPort}`,
@@ -342,7 +349,7 @@ end
     return { mainPath };
   }
   fs.mkdirSync(path.dirname(fontPath), { recursive: true });
-  fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"), fontPath);
+  fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love/love-full/game/assets/sniglet.otf"), fontPath);
   fs.writeFileSync(
     configPath,
     ['language = "luau"', 'source = "src"', 'out = "build"', 'main = "main.tua"', ""].join("\n"),
@@ -641,11 +648,19 @@ async function runSuites() {
   const failures = [];
   for (const suite of suites) {
     process.env.TUA_REAL_SERVER_SUITE = suite;
-    try {
-      await main();
-    } catch (error) {
-      failures.push(new Error(`${suite}: ${error.message}`, { cause: error }));
-      console.error(error);
+    const attempts = process.env.CI === "true" ? 2 : 1;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        await main();
+        break;
+      } catch (error) {
+        console.error(error);
+        if (attempt === attempts || error.constructor?.name !== "TestRunFailedError") {
+          failures.push(new Error(`${suite}: ${error.message}`, { cause: error }));
+          break;
+        }
+        console.warn(`Retrying native editor suite ${suite} in a fresh test profile after exit code ${error.code}.`);
+      }
     }
   }
   if (failures.length) throw new AggregateError(failures, "Native extension suites failed");

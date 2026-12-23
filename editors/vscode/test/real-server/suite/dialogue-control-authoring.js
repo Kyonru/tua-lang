@@ -103,6 +103,12 @@ async function verifyDialogueControlAuthoring(mainPath) {
     await newControl("wait", "delay");
     await set("#writing-control-duration", "1.25");
     await set("#writing-control-target", "unused");
+    // A newer preview may replace the old document before the applied-edit
+    // message reaches its script. Verify that the new view still restores
+    // the newly created section and clears the completed draft.
+    await evalView(`window.addEventListener("message", event => {
+      if (event.data?.type === "dialogueGraphApplied") event.stopImmediatePropagation();
+    }, true)`);
     await reviewControl(/@wait 1\.25 \[target:unused\]/);
     await wait('document.getElementById("graph-selected").textContent === "delay" && document.getElementById("writing-control-duration").value === "1.25"', "new control section selected");
     await set("#writing-control-duration", "2");

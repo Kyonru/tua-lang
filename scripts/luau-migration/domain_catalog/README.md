@@ -61,7 +61,7 @@ overload calls are rejected by Luau. Generated origin records include the
 original catalog labels/spans, documentation, parameter names and baseline
 virtual-document URI.
 
-The actual examples/love-tua declaration file supplies FeelCue fields and
+The actual examples/games/love-tua declaration file supplies FeelCue fields and
 Feel methods using existing LuaCATS annotations. The parsed @meta identity
 and configured declaration/runtime prefix mapping select lib.feel; the
 analysis-only module response uses the actual runtime path as module ID, with

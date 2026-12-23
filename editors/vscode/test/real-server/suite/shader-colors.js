@@ -12,6 +12,15 @@ const textHistory = require("./text-history");
 module.exports = async function exerciseColors(view, wave, original) {
   const { browser, frames } = await require("./shader-wiring").pointerTools(view);
   try {
+    // Undo updates the editor before the server publishes the replacement
+    // graph. Track snapshot versions so the next palette click cannot address
+    // a stale graph while the document is already back at its original text.
+    await view.evaluate(`(() => {
+      window.tuaTestShaderSnapshotVersion = ${wave.version};
+      window.addEventListener("message", event => {
+        if (event.data?.type === "snapshot") window.tuaTestShaderSnapshotVersion = event.data.documentVersion;
+      });
+    })()`);
     await checkOperations(view, wave, original, browser, frames, "A", 26, 41);
     await checkOperations(view, wave, original, browser, frames, "B", 28, 39);
     await checkOperations(view, wave, original, browser, frames, "C", 23, 27);
@@ -28,8 +37,9 @@ async function checkOperations(view, wave, original, browser, frames, batch, nod
   assert.equal(rows.length, nodeCount);
   const initial = original.toString();
   const run = (fn, ...args) => view.evaluate("(" + fn + ")(..." + JSON.stringify(args) + ")");
-  const idle = () => run(() => !document.querySelector(".draft, .node[data-family=Color], .node[data-family=Composite], .node[data-family=UV], .node[data-family='Fake 3D']")
-    && !!document.querySelector(".node[data-label='0.01']") && !document.querySelector("#status").textContent.includes("Updating"));
+  const idle = () => run(version => window.tuaTestShaderSnapshotVersion === version &&
+    !document.querySelector(".draft, .node[data-family=Color], .node[data-family=Composite], .node[data-family=UV], .node[data-family='Fake 3D']")
+    && !!document.querySelector(".node[data-label='0.01']") && !document.querySelector("#status").textContent.includes("Updating"), wave.version);
   let count = 0;
   for (const row of rows) {
     const [id, , , , , title, family] = row.split(",");

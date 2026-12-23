@@ -202,7 +202,7 @@ progress bar, shares the image and font sizes the first already holds, plays
 its own copy of a sound, and releases its own resources when it closes.
 
 ```bash
-cd examples/resources
+cd examples/framework/resources
 tua build
 love build
 ```

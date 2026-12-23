@@ -49,6 +49,11 @@ const cliCases = [
 ];
 const ignoredDirectories = new Set(["build", "dist", ".tua-cache"]);
 
+function gameRoot(examples, name) {
+  const grouped = path.resolve(examples, "3d", name);
+  return fs.existsSync(grouped) ? grouped : path.resolve(examples, name);
+}
+
 function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
@@ -268,7 +273,7 @@ async function main() {
   save();
   for (const game of cases) {
     const root = path.join(output, game.project);
-    fs.cpSync(path.resolve(values.projects, game.project), root, {
+    fs.cpSync(gameRoot(values.projects, game.project), root, {
       recursive: true,
       filter: (file) => !ignoredDirectories.has(path.basename(file)),
     });
@@ -386,4 +391,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { cases, compare, diagnostic, manifest };
+module.exports = { cases, compare, diagnostic, manifest, gameRoot };

@@ -12,10 +12,10 @@ root = "../.."
 role = "tune"
 description = "Tua tuning projects plus Lua tuning data, used while developing and tuning thresholds."
 projects = [
-  "examples/love-full",
+  "examples/love/love-full",
   "examples/features",
-  "examples/project-model",
-  "examples/love-minimal",
+  "examples/tooling/project-model",
+  "examples/love/love-minimal",
 ]
 files = [
   "vendor/runtime/anim8.lua",
@@ -34,8 +34,8 @@ files = [
 role = "holdout"
 description = "Held-out Tua projects and frozen fixtures: the provisional Tua precision gate. Never tune on these."
 projects = [
-  "examples/love-tua",
-  "examples/audio-system",
+  "examples/games/love-tua",
+  "examples/love/audio-system",
   "benchmarks/inline-eval/holdout",
 ]
 exclude = ["/generated/"]

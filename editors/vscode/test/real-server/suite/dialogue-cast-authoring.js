@@ -44,7 +44,11 @@ async function verifyDialogueCastAuthoring(mainPath) {
       if (flow?.hidden) document.getElementById("expand-dialogue")?.click();
       return document.querySelector(".workspace-header")?.dataset.documentVersion === ${JSON.stringify(String(document.version))} &&
         !!document.querySelector(".dialogue-node");
-    })()`, "current dialogue preview");
+    })()`, "current dialogue preview").catch(async error => {
+      const state = await evaluate(`({ version: document.querySelector(".workspace-header")?.dataset.documentVersion,
+        nodes: document.querySelectorAll(".dialogue-node").length, message: document.body.innerText.slice(0, 800) })`);
+      throw new Error(`${error.message}: expected ${document.version}, ${JSON.stringify(state)}`);
+    });
     await evaluate('if (document.getElementById("dialogue-panel").hidden) document.getElementById("graph-toggle-tools").click()');
   }
   async function apply(selector, expected) {

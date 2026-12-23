@@ -617,7 +617,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
 
     support::copy_dir_all(
-        &support::example_root("scene3d").join("src"),
+        &support::example_root("3d/scene3d").join("src"),
         &temp.path().join("src"),
     )
     .unwrap();

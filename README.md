@@ -1,18 +1,60 @@
 # Tua
 
-Luau tooling for stock LÖVE and LuaJIT.
+<img src="docs/assets/icon.png" alt="Tua logo" width="72" align="right">
+
+**Luau tooling and an optional game framework for LÖVE and LuaJIT.**
 
 [Documentation](https://kyonru.github.io/tua-lang/) ·
-[GitHub Releases](https://github.com/Kyonru/tua-lang/releases) ·
-[VS Code Extension](editors/vscode/README.md)
+[Download](https://github.com/Kyonru/tua-lang/releases/latest) ·
+[VS Code](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua) ·
+[Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua)
 
-Write standard Luau in `.tua` or `.luau` files. Tua uses the upstream Luau
-parser and type checker, then compiles your source to readable Lua
-5.1-compatible code for stock LÖVE and LuaJIT. Keep existing `.lua` modules
-alongside your Luau code and use the same runtime and libraries.
+Tua brings type-checked [Luau](https://luau.org/) to games built with
+[LÖVE](https://love2d.org/) and applications running on LuaJIT. Write ordinary
+Luau in `.tua` or `.luau` files, get compiler-backed editor assistance, and
+build readable, Lua 5.1-compatible code that runs on the existing Lua runtime.
+
+Use Tua for a new game or adopt it gradually in an existing Lua project.
+It includes a compiler, CLI, language server, visual editor tools, and
+optional game systems that work with ordinary LÖVE callbacks and libraries.
+
+![Tua game workspace with source editing, project commands and asset navigation](docs/assets/editor/workspace.png)
+
+## What can you do with Tua?
+
+| | |
+| --- | --- |
+| **Write typed game code** | Standard Luau syntax, type inference, generics and LÖVE-aware completion. |
+| **Build games** | Compose scenes, timers, assets, fixed-step simulation, input, audio, ECS and other optional helpers. |
+| **Author content visually** | Edit shader graphs and branching dialogue, preview sprites, explore audio and manage localization. |
+| **Run and debug** | Launch and restart LÖVE, hot reload, inspect live game systems, profile and navigate runtime errors back to source. |
+| **Ship** | Format, lint, test, compile and package games for distribution. |
+
+## Get started
+
+1. Install the [Tua extension](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua)
+   in VS Code or [VSCodium](https://open-vsx.org/extension/SolenodonteLabs/tua).
+2. Install [LÖVE 11.x](https://love2d.org/) to run games.
+3. Open a new project folder and run **Tua: Initialize Tua Project** from the command palette.
+4. Open `src/main.tua` and run **Tua: Run LOVE Project**.
+
+The extension bundles the matching Tua binary. For terminal workflows, download
+the standalone CLI for macOS (Apple silicon or Intel), Linux x64 or Windows x64
+from [GitHub Releases](https://github.com/Kyonru/tua-lang/releases).
+
+See the [installation guide](docs/installation.md), [quickstart](docs/quickstart.md)
+and [Luau learning guide](docs/learn.md).
+
+### A small game in Luau
+
+Replace `src/main.tua` with the following example.
 
 ```luau
-type Player = { x: number, speed: number }
+type Player = {
+  x: number,
+  speed: number,
+}
+
 local player: Player = { x = 80, speed = 120 }
 
 function love.update(dt: number)
@@ -24,107 +66,83 @@ function love.draw()
 end
 ```
 
-The game runs the generated Lua, and type annotations are erased at build time.
-Luau is the default for both suffixes, including standalone files.
+With the standalone CLI on your PATH, run the commands from your project folder.
 
-Start with [Installation](docs/installation.md) and [Quickstart](docs/quickstart.md).
-If you're new to Lua, start with [Lua Basics](docs/lua-basics.md) and then
-[Learn Luau with Tua](docs/learn.md).
+```sh
+tua check
+tua build
+love build
+```
 
-## What Tua Provides
+The compiler checks the Luau source, erases type annotations and lowers Luau
+syntax such as `+=` to ordinary Lua. The generated game uses stock LÖVE.
+Existing `.lua` modules and assets are copied into the build alongside
+compiled Luau files. Optional game helper runtimes are included when referenced.
 
-- Check, format, lint, build, watch, test, and package a project from the
-  [CLI](docs/cli.md). Builds emit Lua from Luau files and copy ordinary Lua
-  modules and assets into the output. [`tua test`](docs/testing.md) runs
-  Busted specs.
-- Edit Luau with completion, diagnostics, navigation, rename, and inlay hints
-  from the [language server](docs/lsp.md). Tua supplies LÖVE API types and
-  checks asset paths and callback signatures.
-- Launch, hot reload, profile, and [debug LÖVE games](docs/debugging.md) with
-  source maps back to the authored code.
-- Use stock LÖVE APIs or add optional game helpers. Tua can infer components,
-  events, callback parameters, save shapes, and other types from the APIs
-  and configuration you use. Start with the
-  [feature guides](docs/language.md#feature-guides).
+## Game development
 
-## VS Code Extension
+Tua's game systems compose with each other and with your own Lua code.
+You can bring your existing libraries, choose the helpers your game needs,
+and use the LÖVE APIs directly.
 
-The extension lives in `editors/vscode` and is distributed through GitHub
-release VSIXs plus registry publishing for Visual Studio Marketplace and Open
-VSX. Published VSIX packages bundle the matching `tua` server binary for each
-platform, so extension installs do not download a server at activation time.
+| Area | Features |
+| --- | --- |
+| Game lifecycle | [Screens and scenes](docs/screens.md), [typed resources](docs/resources.md), [timers](docs/timers.md), [fixed-step simulation](docs/fixed-step.md) |
+| Gameplay | [ECS](docs/ecs.md), [state machines](docs/state-machines.md), [signals](docs/signals.md), [object pooling](docs/object-pooling.md) |
+| Presentation | [Camera](docs/camera.md), [sprites](docs/sprites.md), [tweening](docs/tweening.md), [shader graph](docs/shader-graph/index.md), [audio](docs/audio.md) |
+| Game data | [Typed input](docs/input.md), [stores](docs/stores.md), [save contracts](docs/save-contracts.md), [localization](docs/localization.md) |
+| Content | [Dialogue](docs/dialogue/index.md), [level authoring](docs/level-authoring.md), [asset pipelines](docs/asset-pipelines.md) |
+| 3D (experimental) | [Scene3D](docs/experimental-3d/index.md), cameras, models, animation and spatial queries |
 
-It provides compiler-backed Luau editing, LÖVE-aware completion and diagnostics,
-generated Lua inspection, project commands for running or debugging LÖVE, and
-source-linked explorers for assets, audio, modules, signals, state machines,
-ECS, and object pools. Experimental deterministic ghost text can be enabled for
-source-only statement snippets and conservative current-file recall; it stays
-local, reads no pattern database, and is off by default.
+Explore the [complete feature guide](docs/features/index.md).
 
-The opt-in [live Runtime Inspector](docs/debugging/inspector.md#live-runtime-inspector)
-shows per-player ECS components, active states, signal activity, pool counts,
-and store state with update and subscription counts.
-Its editor-owned development shim leaves build and release output untouched.
-Short [LÖVE performance captures](docs/debugging.md) show sampled CPU stacks,
-slow frames, and selected game-system timings with links back to Tua source.
+## Editor tools
 
-When deterministic ghost text is enabled, the extension tries it before
-experimental local Ollama completion. Ollama remains a separate opt-in and is
-compiler validated before display. Trusted local tools can also explicitly
-start the read-only `tua api --stdio` JSON-RPC session or `tua mcp --stdio`; neither
-service opens a network socket or starts automatically.
+| Shader Graph | Dialogue |
+| --- | --- |
+| [![Shader graph with connected nodes and a live preview](docs/assets/shader-graph/graph-preview.png)](docs/shader-graph/index.md) | [![Dialogue flow and conversation reader](docs/assets/editor/dialogue-reader.png)](docs/dialogue/index.md) |
+| Design GLSL effects with typed connections, reusable subgraphs and live previews. | Author branching conversations, rich text, characters, choices and localization, then playtest them. |
 
-## Learn More
+The [VS Code extension](editors/vscode/README.md) also offers source-linked
+asset and module explorers, state-machine graphs, audio workbench, sprite
+previews and [runtime inspection](docs/debugging/inspector.md).
 
-- [Documentation site](https://kyonru.github.io/tua-lang/)
-- [Installation](https://kyonru.github.io/tua-lang/installation/)
-- [Quickstart](https://kyonru.github.io/tua-lang/quickstart/)
-- [Luau in Tua](https://kyonru.github.io/tua-lang/language/)
-- [Typed state machines](https://kyonru.github.io/tua-lang/state-machines/)
-- [Typed state stores](https://kyonru.github.io/tua-lang/stores/)
-- [Typed input](https://kyonru.github.io/tua-lang/input/)
-- [Audio systems](https://kyonru.github.io/tua-lang/audio/)
-- [Localization](https://kyonru.github.io/tua-lang/localization/)
-- [Typed save contracts](https://kyonru.github.io/tua-lang/save-contracts/)
-- [CLI reference](https://kyonru.github.io/tua-lang/cli/)
-- [Language server](https://kyonru.github.io/tua-lang/lsp/)
-- [External API and MCP](https://kyonru.github.io/tua-lang/external-api-bridge/)
-- [Debugging](https://kyonru.github.io/tua-lang/debugging/)
-- [Examples](https://kyonru.github.io/tua-lang/examples/)
-- [Releases and compatibility](https://kyonru.github.io/tua-lang/releases/)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [Support](SUPPORT.md)
-- [CHANGELOG.md](CHANGELOG.md)
+[![Game Console showing a runtime failure with source navigation](docs/assets/editor/game-console-failure.png)](docs/debugging/logs.md)
 
-## Development
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and verification, the
-Makefile for specialized test and benchmark workflows, and
-[ROADMAP.md](ROADMAP.md) for current priorities.
+Use the [Game Console](docs/debugging/logs.md) for game output and mapped
+errors, and the [debugging tools](docs/debugging.md) for breakpoints,
+stepping and performance captures.
 
 ## Examples
 
-- `examples/features` is a buildable tour of Luau, game helpers, and editor features.
-- `examples/starter` starts with ordinary LÖVE callbacks and one optional fixed-step helper.
-- `examples/beacon-run` is a complete two-station game with scenes, scoped loading, dialogue, audio, saves and packaging.
-- `examples/framework-lua` demonstrates the framework helpers through explicit imports from plain Lua.
-- `examples/linter` shows common lint diagnostics and is expected to fail
-  `tua lint` because one example imports a missing module.
-- `examples/logging` demonstrates game output, failure navigation, rotating JSON Lines logs, and the screen overlay.
-- `examples/screens` demonstrates one file per screen, typed scene transitions, pause overlays and visit cleanup.
-- `examples/resources` demonstrates typed assets, shared ownership and incremental loading.
-- `examples/fixed-step` demonstrates fixed-rate simulation, buffered input, interpolation and slow motion.
-- `examples/timers` demonstrates timed waves, cooldowns, independent pause animation and scene-owned timers.
-- `examples/love-minimal` is a small LÖVE smoke-test project.
-- `examples/love-full` is a larger LÖVE conversion example with Lua interop.
-- `examples/love-tua` blends Luau and plain Lua in a bullet-hell showcase combining ECS,
-  object pools, stores, state machines, typed input, and vendored Feel feedback.
-- [Your first dialogue](docs/tutorials/first-dialogue.md) starts with the two-source-file
-  `examples/dialogue/first-conversation` LÖVE example and introduces optional features gradually.
-- `examples/dialogue/showcase` demonstrates conversation panels, NPC bubbles and radio
-  with custom rendering, localized rich text, voice, queues and checkpoint restore.
-- `examples/audio-system` demonstrates typed audio buses, cues, music scenes,
-  cached waveform and tempo analysis, and the VS Code Audio Workbench data.
-- `examples/project-model` demonstrates config-aware source/output roots,
-  module resolution, and mixed `.tua`/`.lua` builds.
+[Browse the example catalog](examples/README.md) or follow the
+[guided tutorials](docs/tutorials/index.md).
+
+| Example | Try it to learn |
+| --- | --- |
+| [Starter](examples/framework/starter) | A minimal game with one optional helper |
+| [Beacon Run](examples/games/beacon-run) | A complete game with scenes, loading, dialogue, audio and saves |
+| [Starfall](examples/games/starfall) | Camera, input and persistence in a playable game |
+| [First conversation](examples/dialogue/first-conversation) | Branching dialogue from two source files |
+| [Feature tour](examples/features) | Focused Luau and game helper samples |
+| [3D examples](examples/3d) | Experimental 3D rendering, movement, models and playable projects |
+
+[![Beacon Run gameplay](docs/assets/examples/beacon-run.png)](examples/games/beacon-run)
+
+Open an example's project folder in VS Code, or run `tua check` and `tua build`
+from the folder containing `tua.toml`. The example catalog links to project instructions, controls and requirements.
+
+## Reference and tooling
+
+- [Language](docs/language.md) and [Lua interoperability](docs/lua-interop.md)
+- [CLI](docs/cli.md), [language server](docs/lsp.md), [testing](docs/testing.md)
+  and [packaging](docs/packaging.md)
+- [External API and MCP](docs/external-api-bridge.md) for local, read-only analysis
+  integrations
+- [Releases and compatibility](docs/releases.md) and [changelog](CHANGELOG.md)
+
+## Development
+
+See [Contributing](CONTRIBUTING.md) for source builds and verification,
+[Roadmap](ROADMAP.md) for current priorities, [Support](SUPPORT.md)
+and [Security](SECURITY.md).

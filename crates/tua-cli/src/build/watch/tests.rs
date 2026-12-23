@@ -204,7 +204,7 @@ fn model_watch_reconciles_assets_when_the_last_import_changes() {
         .unwrap()
         .as_nanos();
     let root = std::env::temp_dir().join(format!("tua-model-watch-{}-{nonce}", std::process::id()));
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scene3d-model");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/3d/scene3d-model");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all(root.join("models")).unwrap();
     fs::copy(example.join("tua.toml"), root.join("tua.toml")).unwrap();

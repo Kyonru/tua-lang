@@ -66,14 +66,14 @@ Return to the panel anytime using **Game Logs** in the status bar or
 
 ## Try a runtime failure {#try-a-runtime-failure}
 
-The runnable `examples/logging` project includes a small LÖVE playground
+The runnable `examples/tooling/logging` project includes a small LÖVE playground
 with deliberately triggered errors, a screen overlay and rotating files.
 
 ![The logging playground displaying recent messages inside the game](../assets/editor/game-log-overlay.png)
 
 === "VS Code or VSCodium"
 
-    1. Open `examples/logging` as your workspace.
+    1. Open `examples/tooling/logging` as your workspace.
     2. Run **Tua: Run LOVE Project**.
     3. Press **F** in the game to trigger the deliberate failure.
     4. Select the failure in Tua Console and choose **Open source**.
@@ -83,7 +83,7 @@ with deliberately triggered errors, a screen overlay and rotating files.
     From the repository root, run:
 
     ```sh
-    cd examples/logging
+    cd examples/tooling/logging
     tua check
     tua build
     love build

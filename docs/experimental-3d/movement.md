@@ -20,7 +20,7 @@ Start with the shape of the moving object. A cursor pick needs a ray, a characte
 
 ## Find support while falling
 
-The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. See `examples/scene3d/src/falling.tua` in the Tua checkout.
+The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. See `examples/3d/scene3d/src/falling.tua` in the Tua checkout.
 
 For a doorway, choose the query by the question the game is asking. Use a ray
 for a shot down its centerline. Use a capsule sweep for a player trying to walk
@@ -213,7 +213,7 @@ The nearest hit includes both endpoints. Starting inside or on a cylinder return
 
 ## Route a courier, move a lift and detect entry
 
-The freight yard in `examples/scene3d-yard` uses these calls. Press **R** to route the courier, **G** to change the gate and **L** to carry the purple passenger.
+The freight yard in `examples/3d/scene3d-yard` uses these calls. Press **R** to route the courier, **G** to change the gate and **L** to carry the purple passenger.
 
 ```tua
 local points = { startFeet, gateFeet, sideFeet, goalFeet }

@@ -19,6 +19,7 @@ const { DevSourceMaps } = require("../workspace/dev-source-maps");
 const { parseStructuredLog } = require("../workspace/structured-log");
 const { runtimeLogEnvironment } = require("../workspace/runtime-log-settings");
 const { formatError } = require("../shared/errors");
+const { activeFileUri } = require("../shared/locations");
 const { ProfileCapture } = require("../profiler/capture");
 const { exportCpuProfile, showProfile } = require("../profiler/view");
 const { createReplayLauncher } = require("../profiler/launcher");
@@ -344,9 +345,9 @@ function createLoveProjectTask({ onCreateTerminal, appendOutputLine, layout, lov
 }
 
 async function activeProjectLayout(getClient) {
-  const document = vscode.window.activeTextEditor?.document;
-  if (document?.uri?.scheme === "file") {
-    const layout = await projectLayoutForUri(document.uri, getClient);
+  const uri = activeFileUri();
+  if (uri) {
+    const layout = await projectLayoutForUri(vscode.Uri.parse(uri), getClient);
     if (layout) {
       return layout;
     }

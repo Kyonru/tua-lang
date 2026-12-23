@@ -6,7 +6,7 @@ import struct
 
 from gltf import load_container
 
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "3d"
 
 
 def build():

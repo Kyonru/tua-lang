@@ -42,6 +42,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
   let renderedSections = [];
   let renderedDocumentIdRange;
   let pendingEntry;
+  let appliedSection;
   let projectEntriesAvailable = false;
   let watcher;
   let sourceDeleted = false;
@@ -438,6 +439,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       if (!await vscode.workspace.applyEdit(replacement)) throw new Error("Could not apply the source edit.");
       if (proposal.document !== document) return;
       const applied = proposal.edit.kind.startsWith("paste") ? { kind: proposal.edit.kind } : proposal.edit;
+      if (["addControlSection", "addSection"].includes(applied.kind)) appliedSection = applied.label;
       await panel?.webview.postMessage({ type: "dialogueGraphApplied", edit: applied });
       if (proposal.edit.kind === "pasteSections" && checked.pastedSections?.length) {
         const added = checked.pastedSections.map((section, index) => ({ key: section.layoutKey, ...proposal.decorations?.[index] }));
@@ -499,7 +501,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
     proposalSerial += 1;
     if (panel && document) panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), null, message, { draft: mockDraft }, undefined, "flow", [], version, { issues });
   };
-  const render = async () => {
+  const render = async (retries = 3) => {
     const client = getClient();
     if (!panel || !document) return;
     const current = ++sequence;
@@ -567,7 +569,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         ? "This compiler does not support mock evaluation. Update Tua, then reload."
         : unsupportedText ? "This compiler supports condition probes only. Update Tua for text previews." : undefined);
       const model = JSON.stringify([document.uri.toString(), response.preview, response.initialView, mockDraft, appliedMock, mockError]);
-      if (renderedModel !== model || pendingEntry) {
+      if (renderedModel !== model || pendingEntry || appliedSection) {
         renderedModel = model;
         portraitSerial++;
         portraitCache.clear();
@@ -575,13 +577,23 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
         graphProposal = undefined;
         proposalSerial += 1;
         panel.webview.html = dialoguePreviewHtml(panel.webview, document.uri.toString(), response.preview, undefined,
-          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion, { initialSection: pendingEntry });
+          { draft: mockDraft, applied: appliedMock, error: mockError }, previewGraphAssets(panel.webview, extensionUri), response.initialView, graphLayout, renderedVersion, { initialSection: pendingEntry, appliedSection });
         pendingEntry = undefined;
+        appliedSection = undefined;
       } else {
         await panel.webview.postMessage({ type: "dialoguePreviewFreshness", uri: document.uri.toString(), version: renderedVersion });
       }
     } catch (error) {
       if (current !== sequence || client !== getClient()) return;
+      // Project indexing and overlay synchronization can invalidate an
+      // otherwise current request. Retry after the normal refresh interval
+      // while preserving the sequence guard for edits and document switches.
+      if (retries > 0 && (error?.code === -32801 || error?.code === -32800)) {
+        await new Promise(resolve => setTimeout(resolve, 180));
+        if (current !== sequence || client !== getClient()) return;
+        if (panel?.visible === false) return refresh.schedule();
+        return render(retries - 1);
+      }
       showMessage(`Could not read dialogue. Reload to retry. ${error instanceof Error ? error.message : String(error)}`);
     }
   };
@@ -604,6 +616,7 @@ function registerDialoguePreview({ configurationTarget, getClient, extensionUri,
       graphLayout = normalizeLayout(workspaceState?.get("tua.dialogue.layout:" + active.uri.toString(), []));
       graphProposal = undefined;
       projectEntriesAvailable = false;
+      appliedSection = undefined;
     }
     document = active;
     pendingEntry = typeof options?.section === "string" ? options.section : undefined;

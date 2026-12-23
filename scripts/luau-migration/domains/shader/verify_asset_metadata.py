@@ -50,7 +50,7 @@ def main():
     assets.mkdir(parents=True)
     shutil.copyfile(ROOT / "examples/features/src/assets/player.png", assets / "player.png")
     shutil.copyfile(ROOT / "examples/features/src/assets/player.png", assets / "spare.png")
-    shutil.copyfile(ROOT / "examples/love-full/game/assets/sounds/sfx_bump.ogg", assets / "theme.ogg")
+    shutil.copyfile(ROOT / "examples/love/love-full/game/assets/sounds/sfx_bump.ogg", assets / "theme.ogg")
     (project / "tua.toml").write_text('language = "luau"\nsource = "src"\nout = "build"\ntarget = "love11-luajit"\n[shaders]\nvalidate = "off"\n')
     main_path = project / "src/main.tua"
     main_path.write_text(SOURCE)

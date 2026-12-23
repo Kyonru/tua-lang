@@ -170,7 +170,7 @@ function dialoguePreviewHtml(webview, uri, preview, message, mock = {}, assets, 
       ${!section.lines.length && !outgoing.length ? '<p class="meta">No dialogue lines or outgoing routes in this section.</p>' : ""}
       ${limited ? '<p class="meta">Large section: showing the first 100 lines and 200 routes. Open source for the full section.</p>' : ""}</section>`;
   }).join("");
-  const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource, speakers, layout);
+  const graph = message ? { html: "", styles: "", script: "" } : dialogueGraph(preview, link, uri, registerSource, speakers, layout, options.appliedSection);
   const diagnostics = (preview?.diagnostics || []).filter(issue => issue.range).sort((left, right) => left.severity - right.severity || left.range.start.line - right.range.start.line);
   const errors = diagnostics.filter(issue => issue.severity === 1).length;
   const warnings = diagnostics.filter(issue => issue.severity === 2).length;

@@ -133,7 +133,7 @@ jobs:
         run: |
           cargo build --package tua-cli
           case "${RUNNER_OS}" in
-            Linux) xvfb-run --auto-servernum python3 scripts/qualify-framework.py --tua target/debug/tua --love /usr/bin/love --output target/framework-ci ;;
+            Linux) xvfb-run --auto-servernum env ALSOFT_DRIVERS=null python3 scripts/qualify-framework.py --tua target/debug/tua --love /usr/bin/love --output target/framework-ci ;;
             Windows) python3 scripts/qualify-framework.py --tua target/debug/tua.exe --output target/framework-ci ;;
             *) python3 scripts/qualify-framework.py --tua target/debug/tua --output target/framework-ci ;;
           esac
@@ -176,7 +176,7 @@ jobs:
         run: xvfb-run --auto-servernum python3 scripts/verify-asset-reload.py --tua target/debug/tua --love /usr/bin/love --out target/native-asset-reload
       - name: Replay the fixed-step example
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/fixed-step --tua target/debug/tua --love /usr/bin/love --scenario examples/fixed-step/tests/replay.lua --frames 120 --fps 144 --output target/native-fixed-step-replay
+        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/framework/fixed-step --tua target/debug/tua --love /usr/bin/love --scenario examples/framework/fixed-step/tests/replay.lua --frames 120 --fps 144 --output target/native-fixed-step-replay
       - name: Replay the hex scout example
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/hex-scout --tua target/debug/tua --love /usr/bin/love --scenario examples/hex-scout/tests/replay.lua --frames 350 --fps 60 --output target/native-hex-scout-replay
@@ -185,27 +185,27 @@ jobs:
         run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/grid-tactics --tua target/debug/tua --love /usr/bin/love --scenario examples/grid-tactics/tests/replay.lua --frames 230 --fps 60 --output target/native-grid-tactics-replay
       - name: Test native Busted example
         if: runner.os == 'Linux'
-        working-directory: examples/unit-testing
+        working-directory: examples/tooling/unit-testing
         run: |
           busted --version
           cargo run --quiet --package tua-cli -- test
       - name: Build love-minimal
-        working-directory: examples/love-minimal
+        working-directory: examples/love/love-minimal
         run: cargo run --quiet --package tua-cli -- build
       - name: Build love-full
-        working-directory: examples/love-full
+        working-directory: examples/love/love-full
         run: cargo run --quiet --package tua-cli -- build
       - name: Build love-tua
-        working-directory: examples/love-tua
+        working-directory: examples/games/love-tua
         run: cargo run --quiet --package tua-cli -- build
       - name: Build audio-system
-        working-directory: examples/audio-system
+        working-directory: examples/love/audio-system
         run: cargo run --quiet --package tua-cli -- build
       - name: Build feature examples
         working-directory: examples/features
         run: cargo run --quiet --package tua-cli -- build
       - name: Build project-model
-        working-directory: examples/project-model
+        working-directory: examples/tooling/project-model
         run: cargo run --quiet --package tua-cli -- build
       - name: Exercise editor regression smoke
         run: make editor-regression-smoke
@@ -236,7 +236,12 @@ jobs:
       - name: Check extension
         run: make extension-check
       - name: Test extension host
-        run: xvfb-run --auto-servernum npm --prefix editors/vscode run test:vscode
+        run: |
+          if xvfb-run --auto-servernum npm --prefix editors/vscode run test:vscode; then
+            exit 0
+          fi
+          echo "::warning::Retrying extension host in a fresh test profile"
+          xvfb-run --auto-servernum npm --prefix editors/vscode run test:vscode
       - name: Test preview webviews
         run: |
           set -o pipefail
@@ -246,8 +251,15 @@ jobs:
           fi
           python3 scripts/ci_failure_summary.py "${log}" "Preview webviews failed"
           exit 1
+      - name: Install LOVE for native shader validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y love
       - name: Test extension with the real server
-        run: xvfb-run --auto-servernum make extension-real-server-test
+        env:
+          TUA_LOVE: /usr/bin/love
+          ALSOFT_DRIVERS: "null"
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" make extension-real-server-test
 
   benchmark-smoke:
     name: Benchmark smoke

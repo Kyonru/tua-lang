@@ -36,7 +36,7 @@ Both submissions use one GPU mesh. Each pose can supply positive local-axis scal
 
 ## Play an imported actor
 
-From the framework checkout run `cd examples/scene3d-actors`, then `tua dev`.
+From the framework checkout run `cd examples/3d/scene3d-actors`, then `tua dev`.
 The project's `tua.toml` imports `models/zombie.glb` with the
 `scene3d-model` pipeline and `animation = true`. Its output directory,
 `src/generated/zombie`, determines the module name below.
@@ -68,7 +68,7 @@ when the actor needs to block a doorway or receive hits.
 
 ## Transition between imported model clips
 
-In `examples/scene3d-actors`, press **W** to walk and **Space** to attack. Call `player:transitionTo("walk", 0.2)` to blend from the visible local joint pose into the advancing walk clip over 0.2 seconds. Translation and scale interpolate linearly. Rotation follows the shortest quaternion arc. Interrupting a transition starts from the current visible pose. Pausing freezes both clocks. Seeking cancels the blend and samples the destination clip. A zero duration switches immediately. Each instance owns its pose and shares its model resources.
+In `examples/3d/scene3d-actors`, press **W** to walk and **Space** to attack. Call `player:transitionTo("walk", 0.2)` to blend from the visible local joint pose into the advancing walk clip over 0.2 seconds. Translation and scale interpolate linearly. Rotation follows the shortest quaternion arc. Interrupting a transition starts from the current visible pose. Pausing freezes both clocks. Seeking cancels the blend and samples the destination clip. A zero duration switches immediately. Each instance owns its pose and shares its model resources.
 
 ## Trigger gameplay at a clip marker
 

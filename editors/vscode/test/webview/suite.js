@@ -31,7 +31,7 @@ async function run() {
   const extensionUri = vscode.Uri.file(path.resolve(__dirname, "../.."));
   const panel = vscode.window.createWebviewPanel("tuaPreviewTest", "Tua Preview Test", vscode.ViewColumn.One, {
     enableScripts: true,
-    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love-full/game/assets")), previewGraphRoot(extensionUri)],
+    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love/love-full/game/assets")), previewGraphRoot(extensionUri)],
   });
   const dialoguePreviewHtml = (webview, uri, preview, message, mock) =>
     renderDialoguePreviewHtml(webview, uri, preview, message, mock, previewGraphAssets(webview, extensionUri));
@@ -69,23 +69,34 @@ async function run() {
   };
   let context;
   let reloadSerial = 0;
-  const evaluate = (expression) => browser.evaluate(expression, context);
+  let currentTitle = "Tua Sprite Preview";
+  let currentReady = "true";
+  const evaluate = async (expression) => {
+    try {
+      return await browser.evaluate(expression, context);
+    } catch (error) {
+      // Chromium rejected the request before execution because VS Code
+      // replaced its context. Reacquire the same loaded document once.
+      if (error.message !== "Cannot find context with specified id") throw error;
+      context = await browser.documentContext(currentTitle, currentReady);
+      return browser.evaluate(expression, context);
+    }
+  };
   const load = async (html, title) => {
-    const previous = context;
     // Match a user-initiated reload: let the host receive queued setState calls
     // before replacing the document from outside the webview.
     const serial = ++reloadSerial;
     await evaluate(`vscode.postMessage({ command: "test:flush", serial: ${serial} })`);
     await waitFor(() => messages.some(message => message.command === "test:flush" && message.serial === serial), "persisted preview state");
-    panel.webview.html = html;
-    context = await waitFor(async () => {
-      const next = await browser.documentContext(title);
-      return next !== previous ? next : undefined;
-    }, "replacement preview document");
-    await waitFor(() => evaluate("typeof vscode !== 'undefined'"), "preview script loaded");
+    const marked = html.replace(/<body(?=[\s>])/i, `<body data-tua-test-load="${serial}"`);
+    assert.notEqual(marked, html, "preview HTML has a body to identify the loaded document");
+    currentTitle = title;
+    currentReady = `document.body?.dataset.tuaTestLoad === ${JSON.stringify(String(serial))} && typeof vscode !== 'undefined'`;
+    panel.webview.html = marked;
+    context = await browser.documentContext(currentTitle, currentReady);
   };
   try {
-    context = await browser.documentContext("Tua Sprite Preview");
+    context = await browser.documentContext(currentTitle, currentReady);
     await waitFor(() => evaluate("document.querySelectorAll('.frame-chip').length === 4 && !document.querySelector('.play').disabled"), "decoded sprite image");
     // A controlled browser clock avoids desktop occlusion throttling rAF on CI.
     await evaluate(`(() => {
@@ -451,13 +462,16 @@ async function run() {
     assert.equal(await evaluate("document.activeElement.classList.contains('source')"), true);
     await evaluate("document.activeElement.click()");
     await waitFor(() => messages.some(message => message.command === "openLocation" && message.uri === "file:///arrival.tdialogue"), "dialogue source navigation");
-    await evaluate(`document.getElementById("mock-context").value = '{"context":{"ready":true},"args":{"name":"Ada"}}'; document.getElementById("mock-context").dispatchEvent(new Event("input")); document.getElementById("apply-mock").click()`);
-    await waitFor(() => messages.some(message => message.command === "applyMock" && message.text === '{"context":{"ready":true},"args":{"name":"Ada"}}'), "explicit mock application");
+    const mockContext = { context: { ready: true }, args: { name: "Ada" } };
+    const formattedMock = JSON.stringify(mockContext, null, 2);
+    await evaluate(`document.getElementById("mock-context").value = ${JSON.stringify(JSON.stringify(mockContext))}; document.getElementById("mock-context").dispatchEvent(new Event("input")); document.getElementById("apply-mock").click()`);
+    await waitFor(() => messages.some(message => message.command === "applyMock" && message.text === formattedMock), "explicit formatted mock application");
+    assert.equal(await evaluate("document.getElementById('mock-context').value"), formattedMock);
     const mockDialogue = { ...dialogue, mock: {
       conditions: [{ section: 0, line: 0, choice: 0, kind: "visibility", value: true, range: dialogueRange }],
       text: { texts: [{ section: 0, line: 0, choice: null, kind: "line", value: "Welcome, Ada.", range: dialogueRange }] },
     } };
-    await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", mockDialogue, undefined, { draft: '{"context":{"ready":true},"args":{"name":"Ada"}}', applied: '{"context":{"ready":true},"args":{"name":"Ada"}}' }), "Dialogue Preview");
+    await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", mockDialogue, undefined, { draft: formattedMock, applied: formattedMock }), "Dialogue Preview");
     assert.equal(await evaluate("document.body.textContent.includes('Mock visibility: true')"), true);
     assert.equal(await evaluate("document.querySelector('.mock-value').textContent"), "Welcome, Ada.");
     await evaluate("document.querySelector('.utterance-copy .text-details summary').focus(); document.activeElement.click()");
@@ -473,12 +487,12 @@ async function run() {
     await workbench.send("Emulation.clearDeviceMetricsOverride");
 
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", null, "Reading dialogue…"), "Dialogue Preview");
-    assert.equal(await evaluate("document.querySelector('[role=status]').textContent"), "Reading dialogue…");
+    assert.equal(await evaluate("document.querySelector('#conversation-reader [role=status]').textContent"), "Reading dialogue…");
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", { sections: [], routes: [] }), "Dialogue Preview");
     assert.equal(await evaluate("document.querySelector('main').textContent.includes('No dialogue sections')"), true);
     const brokenText = { ...dialogue, mock: { conditions: [], text: { texts: [], bindingError: { message: "missing dialogue binding", range: dialogueRange } } } };
     await load(dialoguePreviewHtml(panel.webview, "file:///arrival.tdialogue", brokenText), "Dialogue Preview");
-    assert.equal(await evaluate("document.querySelector('.error').textContent.includes('missing dialogue binding')"), true);
+    assert.equal(await evaluate("Array.from(document.querySelectorAll('.error')).some(error => error.textContent.includes('missing dialogue binding'))"), true);
     assert.equal(await evaluate("document.querySelector('.speech').textContent.includes('%{name}')"), true);
     await screenshot("dialogue-preview-binding-error");
     const limitedText = { ...dialogue, mock: { conditions: [], text: { texts: [], truncated: true } } };
@@ -925,7 +939,7 @@ async function run() {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true, "audio explorer should fit a narrow editor");
     await screenshot("audio-explorer-narrow");
     await workbench.send("Emulation.clearDeviceMetricsOverride");
-    const fontUri = vscode.Uri.file(path.join(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"));
+    const fontUri = vscode.Uri.file(path.join(__dirname, "../../../../examples/love/love-full/game/assets/sniglet.otf"));
     await load(fontPreviewHtml(panel.webview, fontUri), "sniglet.otf font preview");
     await waitFor(() => evaluate("document.getElementById('status').textContent === 'Font loaded'"), "font asset loaded in preview host");
     await evaluate("(() => { const input = document.getElementById('sample-text'); input.value = 'Quack & <Quack>'; input.dispatchEvent(new Event('input')); })()");
