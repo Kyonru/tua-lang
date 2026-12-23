@@ -1,0 +1,196 @@
+local level = require("generated.entities.level")
+local placed = level.placed
+local cell = level.unitsPerCell
+local spawn = placed.player[1]
+
+type Layer = "wall" | "player" | "enemy" | "treasure" | "portal"
+type Body = CollisionCollider<Layer, string>
+type Patrol = {
+  body: Body,
+  route: { { x: number, z: number } },
+  target: number,
+  direction: number,
+}
+
+local settings: CollisionOptions<Layer, string> = {
+  layers = { "wall", "player", "enemy", "treasure", "portal" },
+  cellSize = cell * 2,
+}
+local interactions: CollisionFilter<Layer, string> = {
+  layers = { "enemy", "treasure", "portal" },
+}
+
+local portals: { [string]: level.Placement } = {}
+for _, portal in ipairs(placed.portal) do
+  portals[portal.id] = portal
+end
+
+local function destination(portal: level.Placement): level.Placement
+  return assert(portals[assert(portal.refs).destination])
+end
+
+local function new()
+  local world = Collision.new(settings)
+  local walls: { Body } = {}
+  for _, wall in ipairs(placed.wall) do
+    -- Cover scatters one point inside each solid IntGrid cell.
+    local body = world:add({
+      layer = "wall",
+      owner = wall.id,
+      x = math.floor(wall.x / cell) * cell,
+      y = math.floor(wall.z / cell) * cell,
+      width = cell,
+      height = cell,
+    })
+    table.insert(walls, body)
+  end
+  -- The upper portal room opens onto the left edge of the sample.
+  world:add({
+    layer = "wall",
+    owner = "edge",
+    x = -cell,
+    y = 0,
+    width = cell,
+    height = level.height * cell,
+  })
+
+  local player = world:add({
+    layer = "player",
+    owner = spawn.id,
+    x = spawn.x - 5,
+    y = spawn.z - 12,
+    width = 10,
+    height = 12,
+    collidesWith = { "wall" },
+  })
+  local character = world:character(player, {
+    speed = 192,
+    gravity = 960,
+    jumpSpeed = 480,
+    maxFallSpeed = 460,
+    coyoteTime = 0.08,
+    jumpBuffer = 0.10,
+  })
+
+  local function sensor(layer: Layer, entity: level.Placement, size: number): Body
+    return world:add({
+      layer = layer,
+      owner = entity.id,
+      sensor = true,
+      x = entity.x - size / 2,
+      y = entity.z - 8 - size / 2,
+      width = size,
+      height = size,
+    })
+  end
+  for _, chest in ipairs(placed.chest) do
+    sensor("treasure", chest, 14)
+  end
+  for _, item in ipairs(placed.item) do
+    sensor("treasure", item, 14)
+  end
+  for _, portal in ipairs(placed.portal) do
+    sensor("portal", portal, 16)
+  end
+
+  local patrols: { Patrol } = {}
+  for _, enemy in ipairs(placed.enemy) do
+    -- Waypoints are cell centers. Convert the bottom pivot to a center too.
+    local route = { { x = enemy.x, z = enemy.z - 8 } }
+    for _, point in ipairs(assert(enemy.points)) do
+      table.insert(route, point)
+    end
+    table.insert(patrols, {
+      body = sensor("enemy", enemy, 12),
+      route = route,
+      target = 2,
+      direction = 1,
+    })
+  end
+
+  local nearby: { Body } = {}
+  local collected: { [string]: boolean } = {}
+  return {
+    world = world,
+    walls = walls,
+    player = player,
+    character = character,
+    patrols = patrols,
+    nearby = nearby,
+    collected = collected,
+    treasures = 0,
+    total = #placed.item + #placed.chest,
+    life = assert(spawn.numbers).life,
+    invulnerable = 0,
+    atPortal = false,
+    won = false,
+    time = 0,
+    facing = 1,
+    moving = false,
+  }
+end
+
+export type Run = typeof(new())
+
+local function patrol(run: Run, enemy: Patrol, dt: number)
+  local target = enemy.route[enemy.target]
+  if not target then
+    return
+  end
+  local body = enemy.body
+  local dx = target.x - (body.x + body.width / 2)
+  local dy = target.z - (body.y + body.height / 2)
+  local distance = math.sqrt(dx * dx + dy * dy)
+  local travel = 42 * dt
+  local fraction = if distance <= travel then 1 else travel / distance
+  run.world:update(body, body.x + dx * fraction, body.y + dy * fraction)
+  if distance <= travel then
+    if enemy.target == #enemy.route then
+      enemy.direction = -1
+    elseif enemy.target == 1 then
+      enemy.direction = 1
+    end
+    enemy.target += enemy.direction
+  end
+end
+
+local function step(run: Run, dt: number, axis: number, jump: boolean, use: boolean)
+  if run.life <= 0 or run.won then
+    return
+  end
+  run.time += dt
+  run.invulnerable = math.max(0, run.invulnerable - dt)
+  for _, enemy in ipairs(run.patrols) do
+    patrol(run, enemy, dt)
+  end
+
+  local player = run.player
+  local previousX = player.x
+  run.character:step(dt, axis, jump)
+  run.moving = player.x ~= previousX
+  if axis ~= 0 then
+    run.facing = axis
+  end
+
+  run.atPortal = false
+  run.world:queryRect(player.x, player.y, player.width, player.height, interactions, run.nearby)
+  for _, body in ipairs(run.nearby) do
+    if body.layer == "treasure" then
+      run.collected[body.owner] = true
+      run.treasures += 1
+      run.world:remove(body)
+    elseif body.layer == "enemy" and run.invulnerable == 0 then
+      run.life -= 1
+      run.invulnerable = 1.25
+    elseif body.layer == "portal" then
+      run.atPortal = true
+      if use then
+        local target = destination(portals[body.owner])
+        run.world:update(player, target.x - player.width / 2, target.z - player.height)
+        run.won = run.treasures == run.total
+      end
+    end
+  end
+end
+
+return { new = new, step = step, destination = destination }

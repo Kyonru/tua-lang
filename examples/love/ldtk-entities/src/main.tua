@@ -1,5 +1,6 @@
 local level = require("generated.entities.level")
 local layers = require("generated.tiles.layers")
+local Game = require("game")
 local placed = level.placed
 local cell = level.unitsPerCell
 local width = level.width * cell
@@ -26,24 +27,53 @@ local function makeBatch(atlas: Image, layer: layers.Layer): SpriteBatch
   return batch
 end
 
--- LDtk links use stable instance IDs, independent of array order.
-local portals: { [string]: level.Placement } = {}
-for _, portal in ipairs(placed.portal) do
-  portals[portal.id] = portal
-end
+local controls = input({
+  controls = {
+    left = { "key:left", "key:a" },
+    right = { "key:right", "key:d" },
+    jump = { "key:space", "key:w", "key:up" },
+    use = { "key:e" },
+    restart = { "key:r" },
+    inspect = { "key:tab" },
+  },
+})
+local clock = FixedStep.new(120)
+local run = Game.new()
+local inspecting = false
 
-local function destination(portal: level.Placement): level.Placement
-  return assert(portals[assert(portal.refs).destination])
+local function tick(dt: number, _, axis: number)
+  Game.step(run, dt, axis, clock:pressed("jump"), clock:pressed("use"))
 end
 
 function love.load()
-  love.window.setTitle("LDtk to Tua  /  Entities_demo")
+  controls:attach()
+  love.window.setTitle("Inca Escape  /  LDtk to Tua")
   love.window.setMode(width, header + height + 80)
   g.setBackgroundColor(0.06, 0.08, 0.14)
   g.setFont(g.newFont(15))
   g.setLineWidth(2)
   background = makeBatch(image "generated/tiles/background.png", layers.background)
   walls = makeBatch(image "generated/tiles/walls.png", layers.walls)
+end
+
+function love.update(dt: number)
+  controls:update()
+  inspecting = controls:down("inspect")
+  if controls:pressed("restart") then
+    run.world:close()
+    run = Game.new()
+    clock:reset()
+  end
+  if inspecting then
+    return
+  end
+  if controls:pressed("jump") then
+    clock:queuePress("jump")
+  end
+  if controls:pressed("use") then
+    clock:queuePress("use")
+  end
+  clock:update(dt, tick, controls:get("right") - controls:get("left"))
 end
 
 local function drawCollisions()
@@ -57,17 +87,15 @@ local function drawCollisions()
     g.rectangle("fill", 0, y - 1, width, 1)
   end
 
-  -- Cover places a point inside each painted cell. Recover the cell's corner.
+  -- Show the same bounds the player collides with.
   g.setColor(0.08, 0.11, 0.18)
-  for _, wall in ipairs(placed.wall) do
-    local x = math.floor(wall.x / cell) * cell
-    local y = math.floor(wall.z / cell) * cell
-    g.rectangle("fill", x, y, cell, cell)
+  for _, wall in ipairs(run.walls) do
+    g.rectangle("fill", wall.x, wall.y, wall.width, wall.height)
   end
 end
 
 local function drawMap()
-  if love.keyboard.isDown("tab") then
+  if inspecting then
     drawCollisions()
   else
     local color = layers.color
@@ -76,11 +104,12 @@ local function drawMap()
     g.setColor(1, 1, 1)
     g.draw(background)
     g.draw(walls)
+    return
   end
 
   g.setColor(0.67, 0.55, 1)
   for _, portal in ipairs(placed.portal) do
-    local target = destination(portal)
+    local target = Game.destination(portal)
     g.line(portal.x, portal.z - 8, target.x, target.z - 8)
   end
 
@@ -131,16 +160,13 @@ local function describe(entity: level.Placement): string
     text ..= "    #points = " .. #entity.points
   end
   if entity.refs then
-    local target = destination(entity)
+    local target = Game.destination(entity)
     text ..= string.format("    refs.destination links to (%d, %d)", target.x, target.z)
   end
   return text
 end
 
-function love.draw()
-  g.push()
-  g.translate(0, header)
-  drawMap()
+local function drawInspector()
   local mx, my = love.mouse.getPosition()
   my -= header
   local label = "Hover over a marker to inspect its Tua placement"
@@ -171,6 +197,108 @@ function love.draw()
   g.print(label, 24, height + 15)
   g.setColor(0.7, 0.79, 0.92)
   g.print(details, 24, height + 43)
-  g.print("Hold Tab for collisions", width - 190, height + 15)
+  g.print("Release Tab to play", width - 180, height + 15)
+end
+
+local function drawPlayer()
+  local player = run.player
+  local stride = if not run.character.grounded
+    then 2
+    elseif run.moving then math.floor(run.time * 12) % 2
+    else 0
+  g.push()
+  g.translate(math.floor(player.x + player.width / 2), math.floor(player.y + player.height))
+  g.scale(run.facing, 1)
+  g.setColor(0.15, 0.64, 0.59)
+  g.rectangle("fill", -4 - stride, -3, 3, 3)
+  g.rectangle("fill", 1 + stride, -3 - stride, 3, 3)
+  g.rectangle("fill", -4, -8, 8, 6)
+  if run.invulnerable > 0 and math.floor(run.time * 12) % 2 == 0 then
+    g.setColor(1, 0.46, 0.34)
+  else
+    g.setColor(0.4, 1, 0.84)
+  end
+  g.rectangle("fill", -4, -13, 8, 8)
+  g.rectangle("fill", -5, -11, 11, 5)
+  g.setColor(0.04, 0.09, 0.15)
+  g.rectangle("fill", -1, -10, 6, 3)
+  g.setColor(1, 0.85, 0.36)
+  g.rectangle("fill", -5, -6, 10, 2)
+  g.rectangle("fill", -8 - stride, -5, 4 + stride, 2)
   g.pop()
 end
+
+local function drawPlay()
+  for _, portal in ipairs(placed.portal) do
+    drawMarker("portal", portal.x, portal.z - 8)
+    g.circle("line", portal.x, portal.z - 8, 11 + math.sin(run.time * 4))
+  end
+  for _, chest in ipairs(placed.chest) do
+    if not run.collected[chest.id] then
+      drawMarker("chest", chest.x, chest.z - 8)
+    end
+  end
+  for _, item in ipairs(placed.item) do
+    if not run.collected[item.id] then
+      drawMarker("item", item.x, item.z - 9 + math.sin(run.time * 4))
+    end
+  end
+  for _, patrol in ipairs(run.patrols) do
+    local enemy = patrol.body
+    drawMarker("enemy", math.floor(enemy.x + 6), math.floor(enemy.y + 6))
+  end
+  drawPlayer()
+
+  g.setColor(0.4, 1, 0.84)
+  g.print("INCA ESCAPE", 24, -35)
+  g.setColor(0.96, 0.98, 1)
+  g.print("Life   " .. run.life, 540, -35)
+  drawMarker("item", 646, -26)
+  g.print("Treasure   " .. run.treasures .. " / " .. run.total, 668, -35)
+  local gem = placed.item[1]
+  local goal = "Collect the gem and both chests. Avoid the red guards."
+  if run.won then
+    goal = "You escaped with all the treasure! Press R to play again."
+    g.setColor(0.4, 1, 0.84)
+  elseif run.life <= 0 then
+    goal = "Out of life. Press R to try again."
+    g.setColor(1, 0.49, 0.4)
+  elseif run.atPortal then
+    goal = if run.treasures == run.total
+      then "Press E to escape!"
+      else "Press E to teleport. Find all the treasure to escape."
+  elseif run.treasures == run.total then
+    goal = "Take the purple portal on the left to escape."
+  elseif run.treasures == 1 and gem and not run.collected[gem.id] then
+    goal = "Jump up the shaft left of the gem, then steer right."
+  end
+  g.print(goal, 24, height + 15)
+  g.setColor(0.7, 0.79, 0.92)
+  g.print(
+    "A/D or arrows   Move      Space   Jump      E   Portal      R   Restart      Hold Tab   Inspect LDtk",
+    24,
+    height + 43
+  )
+end
+
+function love.draw()
+  g.push()
+  g.translate(0, header)
+  drawMap()
+  if inspecting then
+    drawInspector()
+  else
+    drawPlay()
+  end
+  g.pop()
+end
+
+function love.quit()
+  run.world:close()
+end
+
+return {
+  current = function()
+    return run
+  end,
+}
