@@ -60,7 +60,7 @@ It stops at the tolerance or the iteration budget. Check the returned
 distance when the last few units matter, especially near full extension.
 
 A chain follows its target without inertia. For a dangling end, use
-[Verlet](verlet.md). For smoothing, pass a [spring's](springs.md) output
+[a rope](verlet.md). For smoothing, pass a [spring's](springs.md) output
 to `solve`.
 
 [IK options and edge cases](reference.md#ik)

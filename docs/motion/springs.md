@@ -11,7 +11,7 @@ Create it once and pass elapsed **seconds** to `update`.
 ## Kick a value and let it settle
 
 ```tua
-local recoil = Spring.new(0, { frequency = 5, damping = 0.65 })
+local recoil = Motion.spring(0, { frequency = 5, damping = 0.65 })
 
 local function fire()
   recoil:impulse(120)
@@ -29,7 +29,7 @@ snaps both position and target to zero and clears the velocity.
 ## Follow a moving point
 
 ```tua
-local follow = Spring.vec2(0, 0, { frequency = 3, damping = 1 })
+local follow = Motion.spring2(0, 0, { frequency = 3, damping = 1 })
 
 local function followPlayer(x: number, y: number, dt: number)
   follow:setTarget(x, y)

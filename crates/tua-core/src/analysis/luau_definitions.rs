@@ -1497,18 +1497,13 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         true,
     ));
     modules.push(game_runtime_interface(
-        crate::builtin_module::SPRING.runtime,
-        &[crate::builtin_module::SPRING.name],
+        crate::builtin_module::MOTION.runtime,
+        &[crate::builtin_module::MOTION.name],
         true,
     ));
     modules.push(game_runtime_interface(
         crate::builtin_module::IK.runtime,
         &[crate::builtin_module::IK.name],
-        true,
-    ));
-    modules.push(game_runtime_interface(
-        crate::builtin_module::VERLET.runtime,
-        &[crate::builtin_module::VERLET.name],
         true,
     ));
     modules.push(game_runtime_interface(
@@ -1581,9 +1576,8 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Hex" => Some(crate::builtin_module::HEX.runtime),
         "Grid" => Some(crate::builtin_module::GRID.runtime),
         "PriorityQueue" => Some(crate::builtin_module::PRIORITY_QUEUE.runtime),
-        "Spring" => Some(crate::builtin_module::SPRING.runtime),
+        "Motion" => Some(crate::builtin_module::MOTION.runtime),
         "IK" => Some(crate::builtin_module::IK.runtime),
-        "Verlet" => Some(crate::builtin_module::VERLET.runtime),
         "Collision" => Some(crate::builtin_module::COLLISION.runtime),
         "Physics"
             if crate::ProjectTarget::parse(&config.target)
@@ -1634,15 +1628,11 @@ fn append_qualified_game_definitions(
     source.push_str(PRIORITY_QUEUE_DEFINITION);
     source.push('\n');
     source.push_str(include_str!(
-        "../../../../vendor/runtime/tuaspring.contract.d.luau"
+        "../../../../vendor/runtime/tuamotion.contract.d.luau"
     ));
     source.push('\n');
     source.push_str(include_str!(
         "../../../../vendor/runtime/tuaik.contract.d.luau"
-    ));
-    source.push('\n');
-    source.push_str(include_str!(
-        "../../../../vendor/runtime/tuaverlet.contract.d.luau"
     ));
     source.push('\n');
     source.push_str(COLLISION_DEFINITION);

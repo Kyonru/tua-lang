@@ -41,37 +41,108 @@ fn motion_helpers_are_typed_independent_and_replaceable() {
             assert!(result.status.success(), "{result:?}");
         }
     }
+    let annotated = r#"
+local wave: WaveOptions = { amplitude = 4 }
+local float: MotionEffect = Motion.bob(wave)
+local level = Motion.group()
+local impact: ShakeOptions<MotionGroup> = { group = level, strength = 8 }
+local shake: ManagedMotionEffect2 = Motion.shake(impact)
+float:update(0.25)
+level:update(0.25)
+shake:stop()
+"#;
+    let result = run("check", annotated);
+    assert!(result.status.success(), "{result:?}");
     for invalid in [
-        "Spring.vec3(0, 0, 0):impulse(1, 2)",
-        "Spring.new(1).target = false",
+        "Motion.spring3(0, 0, 0):impulse(1, 2)",
+        "Motion.spring(1).target = false",
         "IK.chain({ lengths = { 1, 2 } }):joint()",
         "IK.twoBone({ upper = 3, lower = 2 }):solve(0, 0, 1, false)",
-        "Verlet.new():pin(false, 0, 0)",
+        "Motion.constraints():pin(false, 0, 0)",
+        "Motion.rope({ segments = false })",
+        "Motion.hair():pin(0)",
+        "Motion.cloth():position(1)",
+        "Motion.bob({ amplitude = false })",
+        "Motion.shake({ x = 0, y = 0 }, { duration = false })",
+        "Motion.squash({ scaleX = 0, scaleY = false })",
+        "Motion.squash({ scaleY = 1 })",
+        "Motion.shake({ y = 12 })",
+        "Motion.orbit({ y = 12 })",
+        "Motion.shake({ x = 12 })",
+        "Motion.bob({ y = 12 }):update(0.1)",
+        "Motion.orbit({ x = 0, y = 0 }):update(0.1)",
+        "Motion.shake({ group = Motion.group() }):update(0.1)",
+        "Motion.bob({ group = Motion.group() }):update(0.1)",
+        "Motion.damp(0).target = false",
+        "Motion.group():update(false)",
+        "Spring.new(0)",
+        "Verlet.new()",
     ] {
         assert!(!run("check", invalid).status.success(), "{invalid}");
     }
-    for (module, source) in [
-        ("tuaspring", "return Spring.new(1):update(0)"),
-        ("tuaik", "return IK.chain({ lengths = { 10 } })"),
-        ("tuaverlet", "return Verlet.new()"),
-        ("", "local Spring = { value = 5 }\nreturn Spring.value"),
+    for (source, expected) in [
+        (
+            "return Motion.spring(1):update(0)",
+            &["tuamotion", "tuaspring"][..],
+        ),
+        ("return IK.chain({ lengths = { 10 } })", &["tuaik"][..]),
+        (
+            "return Motion.constraints()",
+            &["tuamotion", "tuaverlet"][..],
+        ),
+        (
+            "return Motion.bob({ amplitude = 4 })",
+            &["tuamotion", "tuamotion_effects"][..],
+        ),
+        (
+            "local fx = Motion\nreturn fx.shake({ x = 0, y = 0 })",
+            &["tuamotion", "tuamotion_effects"][..],
+        ),
+        (
+            "local fx = Motion\nlocal require = fx\nreturn require.bob():update(0.25)",
+            &["tuamotion", "tuamotion_effects"][..],
+        ),
+        (
+            "local fx = Motion\nlocal obj = { fx = 3 }\nreturn fx.orbit({ amplitude = obj.fx }):update(0.25)",
+            &["tuamotion", "tuamotion_effects"][..],
+        ),
+        (
+            "return Motion.tail()",
+            &["tuamotion", "tuamotion_shapes", "tuaverlet", "tuafixedstep"][..],
+        ),
+        ("local Motion = { value = 5 }\nreturn Motion.value", &[][..]),
     ] {
         let result = run("build", source);
         assert!(result.status.success(), "{result:?}");
         for name in [
+            "tuamotion",
+            "tuamotion_shapes",
+            "tuamotion_effects",
             "tuaspring",
             "tuaik",
             "tuaverlet",
             "tuaphysics",
             "tuafixedstep",
+            "tuatween",
         ] {
             assert_eq!(
                 build.join(format!("{name}.lua")).exists(),
-                module == name,
+                expected.contains(&name),
                 "{source} {name}"
             );
         }
+        if let Some(lua) = support::lua_executable() {
+            let result = Command::new(lua)
+                .arg("main.lua")
+                .current_dir(&build)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+        }
     }
-    let result = run("check", &format!("local Spring = require(\"tuaspring\")\nlocal IK = require(\"tuaik\")\nlocal Verlet = require(\"tuaverlet\")\n{tour}"));
+    let result = run(
+        "check",
+        &format!("local Motion = require(\"tuamotion\")\nlocal IK = require(\"tuaik\")\n{tour}"),
+    );
     assert!(result.status.success(), "{result:?}");
 }

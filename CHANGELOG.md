@@ -7,9 +7,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
-- Add opt-in `Spring`, `IK` and `Verlet` helpers for damped motion, planar
-  limbs, flexible chains and visual ropes or cloth. Try them together in
-  the Soundings workshop.
+- Add `Motion` for named effects, independent animation groups, analytical
+  springs, ropes, tails, hair, cloth and custom point constraints. Use
+  `IK` for planar limbs and chains. Try both in the Soundings workshop.
 - Show native joint anchors in `physics:drawDebug()` and switch between
   rigid and elastic pendulum behavior in the physics workshop.
 - Add the optional `Hex` module for hexagonal grids. It measures distance,

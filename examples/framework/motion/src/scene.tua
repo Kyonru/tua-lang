@@ -110,7 +110,7 @@ local function draw(
   t: number,
   arm: TwoBoneIK,
   hose: IKChain,
-  cable: VerletGraph,
+  cable: MotionStrand,
   count: number,
   tx: number,
   ty: number

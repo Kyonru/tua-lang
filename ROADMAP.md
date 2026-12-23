@@ -273,6 +273,14 @@ results rather than maintaining a second parser.
 
 ## Later
 
+### Write LÖVE Shaders In Luau
+
+- Prototype the [Tua GPU plan](docs/plans/tua-gpu.md) so games can author
+  fragment shaders in typed Luau and check uniform values at the call site.
+  Start with GLSL generation in `tua-core` and build output in `tua-cli`.
+  Compare the generated wave effect with the handwritten shader in stock LÖVE
+  before expanding the language subset or adding more targets.
+
 ### Expand The Framework Beyond 1.0.0
 
 - Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md),

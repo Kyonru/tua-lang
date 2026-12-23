@@ -20,6 +20,7 @@ These pages are available in the local documentation preview. Consult the
 - [Dialogue](tdialogue.md)
 - [Game Console and logging](runtime-logging.md)
 - [Shader Graph](shader-graph.md)
+- [Tua GPU](tua-gpu.md) — compile typed Luau shaders to LÖVE GLSL.
 - [Scene3D](3d-support.md)
 - [Terrain from height textures](scene3d-terrain.md)
 - [Prefabs and programmable objects](programmable-objects.md)

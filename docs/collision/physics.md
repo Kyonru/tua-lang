@@ -94,7 +94,7 @@ then press **F1** to see both joint anchors and fixture outlines.
 ![Spring and pendulum anchors highlighted in orange during a native replay](../assets/examples/physics-workshop.png)
 
 For recoil, camera movement and other effects that only change a value,
-use a standalone [Spring](../motion/springs.md).
+use a standalone [motion spring](../motion/springs.md).
 
 ### Limit a hinge
 

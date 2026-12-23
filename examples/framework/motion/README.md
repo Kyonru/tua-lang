@@ -13,7 +13,7 @@ love build
 
 [main.tua](src/main.tua) runs four operations at 120 Hz. A vector spring
 smooths the target, a two-bone arm reaches for it, a FABRIK chain follows
-the wrist from a second socket, and a pinned Verlet cord carries the lamp.
+the wrist from a second socket, and a pinned `Motion.rope` carries the lamp.
 [scene.tua](src/scene.tua) draws those positions. No external assets are needed.
 
 Read the [motion guide](../../../docs/motion/index.md) or change `damping`

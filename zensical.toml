@@ -123,6 +123,7 @@ nav = [
     { "Localization" = "localization.md" },
     { "Motion and IK" = [
       { "Overview" = "motion/index.md" },
+      { "Named Effects" = "motion/effects.md" },
       { "Springs" = "motion/springs.md" },
       { "Inverse Kinematics" = "motion/ik.md" },
       { "Ropes and Cloth" = "motion/verlet.md" },
