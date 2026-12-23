@@ -335,10 +335,11 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   fractional coordinates, and `Hex.key(q, r)`/`Hex.unkey(key)` for integer
   table keys (never string keys). `Hex.edgeKey(q, r, direction)` gives both
   cells beside an edge the same integer key, for walls and rivers;
-  `Hex.unkeyEdge(key)` returns q, r and a direction from 1 to 3. `Hex.line(q1, r1, q2, r2, visit, ...args)`,
+  `Hex.unkeyEdge(key)` returns the owning q, r and a direction from 2 to 4. `Hex.line(q1, r1, q2, r2, visit, ...args)`,
   `Hex.ring(q, r, radius, visit, ...args)` and
   `Hex.range(q, r, radius, visit, ...args)` call `visit(q, r, ...args)` per
-  cell, nearest ring first for range; `visit` returning false stops the walk,
+  cell (rings start radius steps in direction 5 and run counterclockwise;
+  range visits the center, then each ring); `visit` returning false stops the walk,
   which then returns false. `Hex.visible(q, r, radius, blocks, visit,
   ...args)` visits each cell in sight, nearest first; `blocks(q, r, ...args)`
   returns true for cells that hide what lies behind them (they are seen
@@ -375,7 +376,8 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   east; odd orthogonal, even diagonal), `Grid.direction(x1, y1, x2, y2)` (1 to
   8 for adjacent cells, else nil), `Grid.key(x, y)`/`Grid.unkey(key)`, and
   `Grid.edgeKey(x, y, direction)`/`Grid.unkeyEdge(key)` for walls between
-  orthogonal neighbors (directions 1, 3, 5, 7).
+  orthogonal neighbors (directions 1, 3, 5, 7; a key names its owning cell
+  and direction 3 or 5).
   `Grid.search({ diagonals?, diagonalCost? = math.sqrt(2) (1 to 2),
   cutCorners? = false, minStepCost? = 1 })` returns a reusable `GridSearch`
   with the same methods as `HexSearch`: `range(x, y, budget, cost, ...args)`,

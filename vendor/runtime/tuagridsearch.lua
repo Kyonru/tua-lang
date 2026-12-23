@@ -67,7 +67,7 @@ function Cells.unkey(key, label, source)
 end
 
 -- An edge between two cells belongs to one of them, which owns up to three
--- of its directions, numbered 1 to 3 here. Each owned direction maps cell keys,
+-- of its sides, numbered 1 to 3 here. Each side maps cell keys,
 -- from 0 to 2^52 - 1, into its own range of exact integers between -2^53 and
 -- 2^53, so edge keys never equal cell keys.
 local EDGE_SPAN = KEY_STRIDE * KEY_STRIDE
@@ -289,6 +289,11 @@ local function explore(self, startKey, goalKey, goalX, goalY, weight, budget, co
   local guardCorners = self.guardCorners
   local open = self.open
   local mode = self.estimate
+  -- Calls that forward ... stop LuaJIT from compiling this loop well, so up to
+  -- three extra arguments are passed as plain values. A cost function then
+  -- sees missing ones as nil.
+  local extraCount = select("#", ...)
+  local extra1, extra2, extra3 = ...
   costs[startKey] = 0
   parents[startKey] = false
   touched[1] = startKey
@@ -329,17 +334,21 @@ local function explore(self, startKey, goalKey, goalX, goalY, weight, budget, co
           and nextY >= -KEY_LIMIT
           and nextY <= KEY_LIMIT
         then
+          local ask = false
           if guardCorners and not diagonal then
             -- Ask even for settled cells: the diagonals beside them need to
             -- know whether they can be entered.
-            step = costOf(nextX, nextY, x, y, ...)
+            ask = true
           elseif not closed[nextKey] then
             local beside = direction - 4
-            if
-              not guardCorners
+            ask = not guardCorners
               or not diagonal
               or (open[BESIDE_A[beside]] and open[BESIDE_B[beside]])
-            then
+          end
+          if ask then
+            if extraCount <= 3 then
+              step = costOf(nextX, nextY, x, y, extra1, extra2, extra3)
+            else
               step = costOf(nextX, nextY, x, y, ...)
             end
           end

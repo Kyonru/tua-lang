@@ -60,7 +60,7 @@ end, function()
   seen += 1
 end)
 local backQ, backR = search:previous(2, -1)
-assert(Hex.edgeKey(1, 0, 4) == riverKey and ownerQ == 0 and ownerR == 0 and side == 1)
+assert(Hex.edgeKey(1, 0, 4) == riverKey and ownerQ == 1 and ownerR == 0 and side == 4)
 assert(diagonalQ == 2 and diagonalR == -1 and mirroredQ == -1 and mirroredR == 0)
 assert(firstColumn <= 0 and firstRow <= 0 and lastColumn >= 6 and lastRow >= 4)
 assert(x1 ~= x2 or y1 ~= y2)

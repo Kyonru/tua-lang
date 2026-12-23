@@ -163,14 +163,15 @@ do
   assert(#forwarded == 6 and forwarded[6] == 5)
 end
 
--- Rings start east and walk counterclockwise; ranges visit nearer rings first.
+-- Rings start radius steps in direction 5 and walk counterclockwise; ranges
+-- visit nearer rings first.
 do
   local cells = collect(Hex.ring, 4, -1, 0)
   assert(#cells == 1 and cells[1][1] == 4 and cells[1][2] == -1)
   for radius = 1, 6 do
     local ring, completed = collect(Hex.ring, 1, 2, radius)
     assert(completed and #ring == 6 * radius)
-    assert(ring[1][1] == 1 + radius and ring[1][2] == 2)
+    assert(ring[1][1] == 1 - radius and ring[1][2] == 2 + radius)
     local unique = {}
     for index, cell in ipairs(ring) do
       assert(Hex.distance(1, 2, cell[1], cell[2]) == radius)
@@ -182,7 +183,8 @@ do
     end
   end
   local ring = collect(Hex.ring, 0, 0, 1)
-  assert(ring[2][1] == 1 and ring[2][2] == -1, "the second ring cell is northeast")
+  assert(ring[1][1] == -1 and ring[1][2] == 1, "the first ring cell is southwest")
+  assert(ring[2][1] == 0 and ring[2][2] == 1, "the second ring cell is southeast")
 
   for radius = 0, 6 do
     local cells, completed = collect(Hex.range, -2, 3, radius)
@@ -250,6 +252,223 @@ for _, options in ipairs(layouts) do
   end
 end
 
+-- Red Blob Games' reference code for its hexagon guide
+-- (https://www.redblobgames.com/grids/hexagons/, codegen/output/lib.py),
+-- ported directly, as an independent check of each convention Hex follows.
+-- The guide counts directions, diagonals and corners from 0; Hex counts from 1.
+do
+  local GUIDE_DIRECTIONS = {
+    { 1, 0, -1 },
+    { 1, -1, 0 },
+    { 0, -1, 1 },
+    { -1, 0, 1 },
+    { -1, 1, 0 },
+    { 0, 1, -1 },
+  }
+  local GUIDE_DIAGONALS = {
+    { 2, -1, -1 },
+    { 1, -2, 1 },
+    { -1, -1, 2 },
+    { -2, 1, 1 },
+    { -1, 2, -1 },
+    { 1, 1, -2 },
+  }
+  -- The guide's hex_round. Its nudged lines never land exactly on a half, so
+  -- rounding halves up matches the guide's round().
+  local function hexRound(q, r, s)
+    local qi = math.floor(q + 0.5)
+    local ri = math.floor(r + 0.5)
+    local si = math.floor(s + 0.5)
+    local qDiff = math.abs(qi - q)
+    local rDiff = math.abs(ri - r)
+    local sDiff = math.abs(si - s)
+    if qDiff > rDiff and qDiff > sDiff then
+      qi = -ri - si
+    elseif rDiff > sDiff then
+      ri = -qi - si
+    end
+    return qi, ri
+  end
+  local function hexLinedraw(aq, ar, bq, br)
+    local n = Hex.distance(aq, ar, bq, br)
+    local aNudgeQ, aNudgeR, aNudgeS = aq + 1e-06, ar + 1e-06, -aq - ar - 2e-06
+    local bNudgeQ, bNudgeR, bNudgeS = bq + 1e-06, br + 1e-06, -bq - br - 2e-06
+    local step = 1.0 / math.max(n, 1)
+    local results = {}
+    for i = 0, n do
+      local t = step * i
+      local q, r = hexRound(
+        aNudgeQ * (1.0 - t) + bNudgeQ * t,
+        aNudgeR * (1.0 - t) + bNudgeR * t,
+        aNudgeS * (1.0 - t) + bNudgeS * t
+      )
+      results[#results + 1] = { q, r }
+    end
+    return results
+  end
+  -- The guide's cube_ring and cube_spiral.
+  local function cubeRing(centerQ, centerR, radius)
+    local results = {}
+    local q = centerQ + GUIDE_DIRECTIONS[5][1] * radius
+    local r = centerR + GUIDE_DIRECTIONS[5][2] * radius
+    for i = 1, 6 do
+      for _ = 1, radius do
+        results[#results + 1] = { q, r }
+        q = q + GUIDE_DIRECTIONS[i][1]
+        r = r + GUIDE_DIRECTIONS[i][2]
+      end
+    end
+    return results
+  end
+  local function cubeSpiral(centerQ, centerR, radius)
+    local results = { { centerQ, centerR } }
+    for k = 1, radius do
+      for _, cell in ipairs(cubeRing(centerQ, centerR, k)) do
+        results[#results + 1] = cell
+      end
+    end
+    return results
+  end
+  local function sameCells(actual, expected)
+    assert(#actual == #expected)
+    for index, cell in ipairs(expected) do
+      assert(actual[index][1] == cell[1] and actual[index][2] == cell[2])
+    end
+  end
+
+  for direction = 1, 6 do
+    local q, r = Hex.neighbor(0, 0, direction)
+    assert(q == GUIDE_DIRECTIONS[direction][1] and r == GUIDE_DIRECTIONS[direction][2])
+    q, r = Hex.diagonal(0, 0, direction)
+    assert(q == GUIDE_DIAGONALS[direction][1] and r == GUIDE_DIAGONALS[direction][2])
+  end
+
+  local seed = 17
+  local function random(low, high)
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return low + seed % (high - low + 1)
+  end
+  for _ = 1, 3000 do
+    local aq, ar = random(-30, 30), random(-30, 30)
+    local bq, br = random(-30, 30), random(-30, 30)
+    sameCells(collect(Hex.line, aq, ar, bq, br), hexLinedraw(aq, ar, bq, br))
+  end
+  for radius = 1, 7 do
+    sameCells(collect(Hex.ring, 2, -3, radius), cubeRing(2, -3, radius))
+    sameCells(collect(Hex.range, 2, -3, radius), cubeSpiral(2, -3, radius))
+  end
+
+  -- hex_rotate_left turns counterclockwise on screen, and hex_rotate_right
+  -- clockwise; reflectQ, reflectR and reflectS keep one cube coordinate.
+  for _ = 1, 200 do
+    local q, r = random(-9, 9), random(-9, 9)
+    local s = -q - r
+    local lq, lr = Hex.rotate(q, r, 1)
+    assert(lq == -s and lr == -q)
+    local rq, rr = Hex.rotate(q, r, -1)
+    assert(rq == -r and rr == -s)
+    local mq, mr = Hex.reflect(q, r, "q")
+    assert(mq == q and mr == s)
+    mq, mr = Hex.reflect(q, r, "r")
+    assert(mq == s and mr == r)
+    mq, mr = Hex.reflect(q, r, "s")
+    assert(mq == r and mr == q)
+  end
+
+  -- layout_pointy, layout_flat, hex_to_pixel, pixel_to_hex_rounded and
+  -- polygon_corners, with size as separate x and y.
+  local SQRT3 = math.sqrt(3)
+  local function guideLayout(options)
+    local pointy = options.orientation ~= "flat"
+    local sizeX, sizeY = options.size, options.size
+    if options.width then
+      sizeX = pointy and options.width / SQRT3 or options.width / 2
+      sizeY = pointy and options.height / 2 or options.height / SQRT3
+    end
+    local m
+    if pointy then
+      m = { SQRT3, SQRT3 / 2, 0, 3 / 2, SQRT3 / 3, -1 / 3, 0, 2 / 3, 0.5 }
+    else
+      m = { 3 / 2, 0, SQRT3 / 2, SQRT3, 2 / 3, 0, -1 / 3, SQRT3 / 3, 0 }
+    end
+    return {
+      m = m,
+      sizeX = sizeX,
+      sizeY = sizeY,
+      originX = options.originX or 0,
+      originY = options.originY or 0,
+    }
+  end
+  local function hexToPixel(layout, q, r)
+    local m = layout.m
+    return (m[1] * q + m[2] * r) * layout.sizeX + layout.originX,
+      (m[3] * q + m[4] * r) * layout.sizeY + layout.originY
+  end
+  local function pixelToHex(layout, x, y)
+    local m = layout.m
+    local px = (x - layout.originX) / layout.sizeX
+    local py = (y - layout.originY) / layout.sizeY
+    local q = m[5] * px + m[6] * py
+    local r = m[7] * px + m[8] * py
+    return hexRound(q, r, -q - r)
+  end
+  local function polygonCorners(layout, q, r)
+    local x, y = hexToPixel(layout, q, r)
+    local corners = {}
+    for i = 0, 5 do
+      local angle = 2.0 * math.pi * (layout.m[9] - i) / 6.0
+      corners[#corners + 1] = x + layout.sizeX * math.cos(angle)
+      corners[#corners + 1] = y + layout.sizeY * math.sin(angle)
+    end
+    return corners
+  end
+  for _, options in ipairs(layouts) do
+    local layout = Hex.layout(options)
+    local guide = guideLayout(options)
+    for _ = 1, 100 do
+      local q, r = random(-20, 20), random(-20, 20)
+      local x, y = layout:toPixel(q, r)
+      local gx, gy = hexToPixel(guide, q, r)
+      assert(near(x, gx) and near(y, gy))
+      local corners = { layout:corners(q, r) }
+      for index, value in ipairs(polygonCorners(guide, q, r)) do
+        assert(near(corners[index], value), "corners follow the guide's order")
+      end
+      local px, py = x + random(-60, 60) / 7, y + random(-60, 60) / 7
+      local hq, hr = layout:fromPixel(px, py)
+      local gq, gr = pixelToHex(guide, px, py)
+      assert(hq == gq and hr == gr)
+    end
+  end
+
+  -- roffset_from_cube and qoffset_from_cube, with EVEN = 1 and ODD = -1, for
+  -- the odd-r, even-r, odd-q and even-q layouts.
+  local function guideOffset(pointy, offset, q, r)
+    if pointy then
+      return q + math.floor((r + offset * (r % 2)) / 2), r
+    end
+    return q, r + math.floor((q + offset * (q % 2)) / 2)
+  end
+  for _, case in ipairs({
+    { "pointy", "odd", -1 },
+    { "pointy", "even", 1 },
+    { "flat", "odd", -1 },
+    { "flat", "even", 1 },
+  }) do
+    local layout = Hex.layout({
+      size = 10,
+      orientation = case[1],
+      stagger = case[2],
+    })
+    for _ = 1, 200 do
+      local q, r = random(-15, 15), random(-15, 15)
+      local column, row = layout:toOffset(q, r)
+      local gc, gr = guideOffset(case[1] == "pointy", case[3], q, r)
+      assert(column == gc and row == gr)
+    end
+  end
+end
+
 -- On a regular layout, the cell under a point has the nearest center.
 do
   local seed = 7
@@ -297,9 +516,9 @@ do
     assert(near(maxX - minX, 32) and near(maxY - minY, 28))
   end
   local corners = { Hex.layout({ width = 32, height = 28, orientation = "flat" }):corners(0, 0) }
-  assert(corners[1] == 16 and corners[2] == 0 and corners[3] == 8 and corners[4] == 14)
+  assert(corners[1] == 16 and corners[2] == 0 and corners[3] == 8 and corners[4] == -14)
   corners = { Hex.layout({ size = 10 }):corners(0, 0) }
-  assert(corners[3] == 0 and corners[4] == 10)
+  assert(corners[5] == 0 and corners[6] == -10, "the third pointy corner is the top")
 end
 
 -- Offset coordinates stagger rows (pointy) or columns (flat), counted from 0.
@@ -730,7 +949,7 @@ do
         assert(Hex.edgeKey(nq, nr, (direction + 2) % 6 + 1) == key)
         assert(key % 1 == 0 and (key < 0 or key >= 2 ^ 52), "edge keys never equal cell keys")
         local oq, orr, side = Hex.unkeyEdge(key)
-        assert(side >= 1 and side <= 3 and Hex.edgeKey(oq, orr, side) == key)
+        assert(side >= 2 and side <= 4 and Hex.edgeKey(oq, orr, side) == key)
         assert((oq == q and orr == r) or (oq == nq and orr == nr))
         local low = math.min(Hex.key(q, r), Hex.key(nq, nr))
         local high = math.max(Hex.key(q, r), Hex.key(nq, nr))
@@ -745,15 +964,21 @@ do
   end
   local limit = 33554431
   for _, case in ipairs({
-    { limit, limit, 1 },
-    { -limit, -limit, 2 },
-    { limit, -limit, 3 },
+    { limit, limit, 2 },
+    { -limit, -limit, 3 },
+    { limit, -limit, 4 },
   }) do
     local q, r, side = Hex.unkeyEdge(Hex.edgeKey(case[1], case[2], case[3]))
     assert(q == case[1] and r == case[2] and side == case[3])
   end
+  -- As on Red Blob Games' grid parts page, a cell owns its northeast,
+  -- northwest and west edges, directions 2 to 4.
+  for direction = 2, 4 do
+    local q, r, side = Hex.unkeyEdge(Hex.edgeKey(5, -2, direction))
+    assert(q == 5 and r == -2 and side == direction)
+  end
   fails("hex edgeKey needs integer coordinates", function()
-    Hex.edgeKey(-limit, 0, 4)
+    Hex.edgeKey(limit, 0, 1)
   end)
   fails("hex edgeKey needs integer coordinates", function()
     Hex.edgeKey(0.5, 0, 1)
@@ -871,26 +1096,20 @@ do
   local function blocking(q, r, walls)
     return walls[Hex.key(q, r)] == true
   end
-  local function lineClear(fromQ, fromR, toQ, toR, turned, walls)
+  -- A straight line moved by (1e-6, 2e-6), or by its negation when sign is -1.
+  local function lineClear(fromQ, fromR, toQ, toR, sign, walls)
     local steps = Hex.distance(fromQ, fromR, toQ, toR)
-    local targetQ, targetR = toQ, toR
-    if turned then
-      targetQ, targetR = Hex.rotate(toQ, toR, 3, fromQ, fromR)
-    end
-    local clear = true
-    local index = 0
-    Hex.line(fromQ, fromR, targetQ, targetR, function(q, r)
-      if index > 0 and index < steps then
-        if turned then
-          q, r = Hex.rotate(q, r, 3, fromQ, fromR)
-        end
-        if walls[Hex.key(q, r)] then
-          clear = false
-        end
+    for index = 1, steps - 1 do
+      local t = index / steps
+      local q, r = Hex.round(
+        fromQ + sign * 0.000001 + (toQ - fromQ) * t,
+        fromR + sign * 0.000002 + (toR - fromR) * t
+      )
+      if walls[Hex.key(q, r)] then
+        return false
       end
-      index = index + 1
-    end)
-    return clear
+    end
+    return true
   end
   for _ = 1, 8 do
     local walls = {}
@@ -911,8 +1130,8 @@ do
     end, walls) == true)
     Hex.range(0, 0, 5, function(q, r)
       local expected = (q == 0 and r == 0)
-        or lineClear(0, 0, q, r, false, walls)
-        or lineClear(0, 0, q, r, true, walls)
+        or lineClear(0, 0, q, r, 1, walls)
+        or lineClear(0, 0, q, r, -1, walls)
       assert((seen[Hex.key(q, r)] == true) == expected)
     end)
     -- Sight is symmetric between open cells.
@@ -977,6 +1196,22 @@ do
     followed = followed + 1
   end)
   assert(followed == search:count() and followed > 50)
+end
+
+-- Cost functions get every extra argument, including more than three.
+do
+  local search = Hex.search()
+  local calls = 0
+  search:range(0, 0, 2, function(_q, _r, _fromQ, _fromR, a, b, c, d, e)
+    assert(a == 1 and b == 2 and c == 3 and d == 4 and e == 5)
+    calls = calls + 1
+    return 1
+  end, 1, 2, 3, 4, 5)
+  assert(calls > 0)
+  search:find(0, 0, 2, 0, math.huge, function(_q, _r, _fromQ, _fromR, a, b, c)
+    assert(a == "x" and b == nil and c == nil)
+    return 1
+  end, "x")
 end
 
 -- Per-frame calls allocate nothing once the callbacks exist.

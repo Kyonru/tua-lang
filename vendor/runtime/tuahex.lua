@@ -1,4 +1,7 @@
 ---Hexagonal grid coordinates and layouts. Cells are axial `q, r` numbers.
+---Conventions follow Red Blob Games' hexagon guide,
+---https://www.redblobgames.com/grids/hexagons/, with directions, corners and
+---diagonals numbered from 1 instead of 0.
 local Hex = {}
 local Layout = {}
 Layout.__index = Layout
@@ -13,25 +16,35 @@ local finite = Cells.finite
 local visitorOf = Cells.visitorOf
 local cellKey = Cells.cellKey
 
--- Axial offsets, counterclockwise from east on a pointy layout:
--- east, northeast, northwest, west, southwest, southeast.
+-- Axial offsets, counterclockwise from east on a pointy layout: east,
+-- northeast, northwest, west, southwest, southeast. The guide's hex_directions.
 local DIRECTION_Q = { 1, 1, 0, -1, -1, 0 }
 local DIRECTION_R = { 0, -1, -1, 0, 1, 1 }
 
 -- Diagonal offsets: the cell two steps away between direction i and i + 1.
+-- The guide's hex_diagonals.
 local DIAGONAL_Q = { 2, 1, -1, -2, -1, 1 }
 local DIAGONAL_R = { -1, -2, -1, 1, 2, 1 }
 
--- Sight lines are nudged to either side of cell edges and corners.
-local NUDGE_Q = 0.000001
-local NUDGE_R = 0.000002
+-- Hex.line moves both ends by the guide's nudge, so a line that runs exactly
+-- along cell edges does not alternate between the cells it touches. The cube
+-- s coordinate moves by -2e-6.
+local LINE_NUDGE = 0.000001
+-- Hex.visible tests sight on both sides of such a tie. Its nudge moves q, r
+-- and s by different amounts (1e-6, 2e-6, -3e-6), so the nudge and its
+-- negation resolve every kind of tie in opposite ways.
+local SIGHT_NUDGE_Q = 0.000001
+local SIGHT_NUDGE_R = 0.000002
 
--- Unit corner offsets: pointy cells start at 30 degrees, flat cells at 0.
+-- Unit corner offsets, counterclockwise on screen like the directions, from
+-- the guide's hex_corner_offset: pointy cells start at 30 degrees below east,
+-- flat cells at east. On a pointy layout the edge toward direction d joins
+-- corners d and d + 1.
 local HALF_SQRT3 = SQRT3 / 2
-local POINTY_CORNER_X = { HALF_SQRT3, 0, -HALF_SQRT3, -HALF_SQRT3, 0, HALF_SQRT3 }
-local POINTY_CORNER_Y = { 0.5, 1, 0.5, -0.5, -1, -0.5 }
+local POINTY_CORNER_X = { HALF_SQRT3, HALF_SQRT3, 0, -HALF_SQRT3, -HALF_SQRT3, 0 }
+local POINTY_CORNER_Y = { 0.5, -0.5, -1, -0.5, 0.5, 1 }
 local FLAT_CORNER_X = { 1, 0.5, -0.5, -1, -0.5, 0.5 }
-local FLAT_CORNER_Y = { 0, HALF_SQRT3, HALF_SQRT3, 0, -HALF_SQRT3, -HALF_SQRT3 }
+local FLAT_CORNER_Y = { 0, -HALF_SQRT3, -HALF_SQRT3, 0, HALF_SQRT3, HALF_SQRT3 }
 
 local function radiusOf(radius, name)
   if not finite(radius) or radius < 0 or radius % 1 ~= 0 then
@@ -145,18 +158,20 @@ function Hex.edgeKey(q, r, direction)
     error("hex direction must be an integer from 1 to 6, got " .. describe(direction), 2)
   end
   local key = cellKey(q, r, "hex edgeKey", 3)
-  -- Directions 4 to 6 name the same edges as directions 1 to 3 of the neighbor.
-  if direction > 3 then
+  -- Like the guide's grid parts page, a cell owns its edges in directions 2
+  -- to 4 (northeast, northwest and west on a pointy layout). The other three
+  -- belong to the neighbor, in the opposite direction.
+  if direction == 1 or direction > 4 then
     key = cellKey(q + dq, r + DIRECTION_R[direction], "hex edgeKey", 3)
-    direction = direction - 3
+    direction = (direction + 2) % 6 + 1
   end
-  key = Cells.edgeKey(key, direction)
+  key = Cells.edgeKey(key, direction - 1)
   return key
 end
 
 function Hex.unkeyEdge(key)
-  local q, r, direction = Cells.unkeyEdge(key, "hex unkeyEdge", "Hex.edgeKey")
-  return q, r, direction
+  local q, r, side = Cells.unkeyEdge(key, "hex unkeyEdge", "Hex.edgeKey")
+  return q, r, side + 1
 end
 
 Hex.round = round
@@ -167,15 +182,16 @@ function Hex.line(fromQ, fromR, toQ, toR, visit, ...)
   if steps == 0 then
     return visit(fromQ, fromR, ...) ~= false
   end
-  -- Nudge both ends off cell edges, so a line along an edge does not alternate
-  -- between the two cells it touches.
-  local startQ = fromQ + NUDGE_Q
-  local startR = fromR + NUDGE_R
-  local deltaQ = toQ - fromQ
-  local deltaR = toR - fromR
+  -- As the guide's hex_linedraw: nudge both ends, then round evenly spaced
+  -- points between them.
+  local startQ = fromQ + LINE_NUDGE
+  local startR = fromR + LINE_NUDGE
+  local endQ = toQ + LINE_NUDGE
+  local endR = toR + LINE_NUDGE
+  local size = 1 / steps
   for step = 0, steps do
-    local t = step / steps
-    local q, r = round(startQ + deltaQ * t, startR + deltaR * t)
+    local t = size * step
+    local q, r = round(startQ * (1 - t) + endQ * t, startR * (1 - t) + endR * t)
     if visit(q, r, ...) == false then
       return false
     end
@@ -187,12 +203,12 @@ local function walkRing(centerQ, centerR, radius, visit, ...)
   if radius == 0 then
     return visit(centerQ, centerR, ...) ~= false
   end
-  -- Start east of the center and walk counterclockwise. Walking direction 3
-  -- from the east corner follows the ring's first side.
-  local q = centerQ + radius
-  local r = centerR
-  for side = 0, 5 do
-    local direction = (side + 2) % 6 + 1
+  -- As the guide's cube_ring: start radius steps in direction 5 (southwest on
+  -- a pointy layout) and walk each direction from 1 to 6 in turn, which goes
+  -- counterclockwise.
+  local q = centerQ - radius
+  local r = centerR + radius
+  for direction = 1, 6 do
     local dq = DIRECTION_Q[direction]
     local dr = DIRECTION_R[direction]
     for _ = 1, radius do
@@ -224,15 +240,16 @@ function Hex.range(q, r, radius, visit, ...)
 end
 
 -- Whether nothing blocks the cells strictly between two cells, along a line
--- nudged by nudgeQ, nudgeR.
+-- whose ends are both moved by nudgeQ, nudgeR.
 local function clearLine(fromQ, fromR, toQ, toR, steps, nudgeQ, nudgeR, blocks, ...)
   local startQ = fromQ + nudgeQ
   local startR = fromR + nudgeR
-  local deltaQ = toQ - fromQ
-  local deltaR = toR - fromR
+  local endQ = toQ + nudgeQ
+  local endR = toR + nudgeR
+  local size = 1 / steps
   for step = 1, steps - 1 do
-    local t = step / steps
-    local q, r = round(startQ + deltaQ * t, startR + deltaR * t)
+    local t = size * step
+    local q, r = round(startQ * (1 - t) + endQ * t, startR * (1 - t) + endR * t)
     if blocks(q, r, ...) then
       return false
     end
@@ -253,17 +270,16 @@ function Hex.visible(q, r, radius, blocks, visit, ...)
     return false
   end
   for ring = 1, radius do
-    -- Walk the ring as walkRing does: east first, then counterclockwise.
-    local cellQ = q + ring
-    local cellR = r
-    for side = 0, 5 do
-      local direction = (side + 2) % 6 + 1
+    -- Walk each ring in the same order as walkRing.
+    local cellQ = q - ring
+    local cellR = r + ring
+    for direction = 1, 6 do
       local dq = DIRECTION_Q[direction]
       local dr = DIRECTION_R[direction]
       for _ = 1, ring do
         if
-          clearLine(q, r, cellQ, cellR, ring, NUDGE_Q, NUDGE_R, blocks, ...)
-          or clearLine(q, r, cellQ, cellR, ring, -NUDGE_Q, -NUDGE_R, blocks, ...)
+          clearLine(q, r, cellQ, cellR, ring, SIGHT_NUDGE_Q, SIGHT_NUDGE_R, blocks, ...)
+          or clearLine(q, r, cellQ, cellR, ring, -SIGHT_NUDGE_Q, -SIGHT_NUDGE_R, blocks, ...)
         then
           if visit(cellQ, cellR, ...) == false then
             return false
@@ -403,15 +419,14 @@ function Hex.layout(options)
     layout["cornerX" .. corner] = sizeX * unitX[corner]
     layout["cornerY" .. corner] = sizeY * unitY[corner]
   end
-  -- The edge toward a neighbor joins two corners next to each other. On a
-  -- pointy layout the pair for direction d starts at corner 7 - d; on a flat
-  -- layout it starts one corner later.
+  -- The edge toward a neighbor joins two corners next to each other: corners d
+  -- and d + 1 for direction d on a pointy layout, and d - 1 and d on a flat one.
   local edgeX1 = {}
   local edgeY1 = {}
   local edgeX2 = {}
   local edgeY2 = {}
   for direction = 1, 6 do
-    local first = pointy and 7 - direction or (7 - direction) % 6 + 1
+    local first = pointy and direction or (direction + 4) % 6 + 1
     local second = first % 6 + 1
     edgeX1[direction] = sizeX * unitX[first]
     edgeY1[direction] = sizeY * unitY[first]

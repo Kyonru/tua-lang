@@ -51,22 +51,23 @@ function Grid.direction(fromX, fromY, toX, toY)
   return nil
 end
 
--- Edges exist between orthogonal neighbors. West and south edges belong to
--- the neighbor, as its east and north edges.
+-- Edges exist between orthogonal neighbors. Like Red Blob Games' grid parts
+-- page, a cell owns its north and west edges; east and south edges belong to
+-- the neighbor, as its west and north edges.
 function Grid.edgeKey(x, y, direction)
   local side
   local ownerX = 0
   local ownerY = 0
-  if direction == 1 then
+  if direction == 3 then
     side = 1
-  elseif direction == 3 then
-    side = 2
   elseif direction == 5 then
-    side = 1
-    ownerX = -1
-  elseif direction == 7 then
     side = 2
+  elseif direction == 7 then
+    side = 1
     ownerY = 1
+  elseif direction == 1 then
+    side = 2
+    ownerX = 1
   else
     error(
       "grid edgeKey needs direction 1, 3, 5 or 7 (east, north, west or south), got "
@@ -84,7 +85,7 @@ end
 
 function Grid.unkeyEdge(key)
   local x, y, side = Cells.unkeyEdge(key, "grid unkeyEdge", "Grid.edgeKey")
-  return x, y, side == 1 and 1 or 3
+  return x, y, side == 1 and 3 or 5
 end
 
 local SEARCH_OPTIONS = {

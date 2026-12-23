@@ -41,7 +41,7 @@ assert(x == -2 and y == 5)
 local wall: number = Grid.edgeKey(0, 0, 1)
 local wallX, wallY, wallSide = Grid.unkeyEdge(wall)
 local backX, backY = search:previous(3, 0)
-assert(Grid.edgeKey(1, 0, 5) == wall and wallX == 0 and wallY == 0 and wallSide == 1)
+assert(Grid.edgeKey(1, 0, 5) == wall and wallX == 1 and wallY == 0 and wallSide == 5)
 assert(backX ~= nil and backY ~= nil)
 
 local fourWay = Grid.search()

@@ -12,6 +12,12 @@ allocate nothing and suit per-frame picking and searches. `Grid` works in
 ordinary Lua and LÖVE games, and Tua bundles its runtime only when referenced.
 [Hex grids](hex-grids.md) offer the same searches on hexagonal maps.
 
+Red Blob Games' [grid parts](https://www.redblobgames.com/grids/parts/#squares)
+page describes the cells, edges and corners of square grids, and its
+[introduction to A\*](https://www.redblobgames.com/pathfinding/a-star/introduction.html)
+explains the searches. The figures on this page are drawn with `Grid` itself
+by `scripts/render-grid-figures.py`.
+
 ## Cells and directions
 
 A cell is a column `x` and a row `y`, with `y` growing downward as on the
@@ -33,6 +39,8 @@ neighbors:
 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | East | Northeast | North | Northwest | West | Southwest | South | Southeast |
+
+![Left: the eight neighbors of a cell numbered 1 to 8 counterclockwise from east, with their x, y offsets. Right: a cell owns its north and west edges, and its east and south neighbors own the other two](assets/features/grids/grid-directions.png)
 
 `Grid.direction(fromX, fromY, toX, toY)` returns the direction from one cell
 to an adjacent cell, or `nil` when the cells are not neighbors.
@@ -56,13 +64,17 @@ end
 Keys need whole-number coordinates between -33554431 and 33554431, and raise
 an error otherwise. A map stored in a flat array, such as a Tiled layer, can
 keep its own `(y - 1) * width + x` index; the search only needs the cost
-function described next.
+function described below.
+
+## Walls between cells
 
 `Grid.edgeKey(x, y, direction)` returns an integer for the edge between a cell
 and its east, north, west or south neighbor, directions 1, 3, 5 and 7. Both
 cells give the same key, so a wall or a door stored once applies to moves in
-both directions. `Grid.unkeyEdge(key)` returns a cell and direction 1 or 3
-that name the edge. Edge keys never equal cell keys:
+both directions. Every edge belongs to one of its two cells: as on the grid
+parts page, a cell owns its north and west edges, and `Grid.unkeyEdge(key)`
+returns the owning cell and direction 3 or 5. Edge keys never equal cell
+keys, so one table can hold both:
 
 ```luau
 local walls: { [number]: boolean } = {}
@@ -85,6 +97,24 @@ end
 
 A diagonal step has no edge of its own; decide in the cost function which
 edges it must pass, or allow only four-way movement.
+
+![Rooms separated by walls drawn on cell edges, with doors left open. A route from start to goal passes through the doors](assets/features/grids/grid-walls.png)
+
+To draw the walls, turn each key back into its cell and side. Direction 3 is
+the top of the cell and direction 5 its left side:
+
+```luau
+local CELL = 32
+
+for key in pairs(walls) do
+  local x, y, direction = Grid.unkeyEdge(key)
+  if direction == 3 then
+    love.graphics.line(x * CELL, y * CELL, (x + 1) * CELL, y * CELL)
+  else
+    love.graphics.line(x * CELL, y * CELL, x * CELL, (y + 1) * CELL)
+  end
+end
+```
 
 ## Movement ranges and routes
 
@@ -169,6 +199,12 @@ with `Grid.search({ minStepCost = 0.5 })`; a cheaper step raises an error,
 because the estimate could then miss the cheapest route. `minStepCost = 0`
 turns the estimate off. Ranges ignore `minStepCost`.
 
+`range` is Dijkstra's algorithm and `find` is A\*, with the Manhattan
+distance as the estimate for four-way movement and the octile distance,
+which counts diagonal steps at `diagonalCost`, for eight-way movement. The
+[introduction to A\*](https://www.redblobgames.com/pathfinding/a-star/introduction.html#astar)
+shows how the estimate steers the search.
+
 A search keeps its results until its next `range` or `find` and then reuses
 its tables, so repeating a search allocates nothing once its tables have grown
 to fit. Use one search for each result you keep, such as one for the selected
@@ -179,14 +215,18 @@ Zones of control, occupied cells and other unit rules stay in game code.
 Express them in the cost function, which can read the extra arguments.
 
 To send many units to one cell, search once outward from the target and let
-each unit follow `search:previous` from its own cell. The
-[hex grids guide](hex-grids.md#many-units-one-target) shows the cost function
-for a search that runs backward; it is the same on square cells.
+each unit follow `search:previous` from its own cell, a
+[flow field](https://www.redblobgames.com/pathfinding/a-star/introduction.html#breadth-first-search).
+The [hex grids guide](hex-grids.md#many-units-one-target) shows the cost
+function for a search that runs backward and an animation of units following
+it; it is the same on square cells.
 
 ## Diagonal movement
 
 `Grid.search()` moves in four directions. `Grid.search({ diagonals = true })`
 adds the four diagonal steps:
+
+![The same map searched three ways. Four-way movement takes 13 steps around the walls; with diagonals, 9 steps that still go around a wall's corner; with cutCorners, 6 steps that squeeze between two walls that touch at a corner](assets/features/grids/grid-movement.png)
 
 | Option | Default | Effect |
 | --- | --- | --- |
@@ -241,16 +281,17 @@ LÖVE on an Apple Silicon Mac, where LÖVE runs LuaJIT with its compiler off:
 
 | Search | Time | Allocated per search |
 | --- | --- | --- |
-| `Rot.Path.astar` | 417 ms | 33 MiB |
-| `Rot.Path.dijkstra` | 596 ms | 40 MiB |
+| `Rot.Path.astar` | 400 ms | 33 MiB |
+| `Rot.Path.dijkstra` | 570 ms | 40 MiB |
 | `Grid.search():find` | 25 ms | under 1 KiB |
-| `Grid.search({ minStepCost = 0 }):find`, with no estimate | 496 ms | under 1 KiB |
+| `Grid.search({ minStepCost = 0 }):find`, with no estimate | 440 ms | under 1 KiB |
 
-With the compiler on, the same searches took 109 ms, 193 ms, 4 ms and 123 ms.
+With the compiler on, the same searches took about 95 ms, 155 ms, 3 ms and
+65 ms.
 
 On the same map with terrain costs from 1 to 3 and eight-way movement, a
 12-point movement range took about 0.5 ms, and a route between opposite
-corners about 490 ms, or about 140 ms with the compiler on. Run the grid
+corners about 450 ms, or about 95 ms with the compiler on. Run the grid
 tactics example with `TUA_GRID_SMOKE=1` to measure on your own machine.
 
 ## API reference
@@ -266,7 +307,7 @@ optional runtime.
 | `Grid.neighbor(x, y, direction)` | Adjacent cell in direction 1 to 8 |
 | `Grid.direction(fromX, fromY, toX, toY)` | Direction 1 to 8 to an adjacent cell, or `nil` |
 | `Grid.key(x, y)`, `Grid.unkey(key)` | Integer key for a cell, and the cell for a key |
-| `Grid.edgeKey(x, y, direction)`, `Grid.unkeyEdge(key)` | Integer key for the edge toward an orthogonal neighbor, and a cell and direction 1 or 3 for a key |
+| `Grid.edgeKey(x, y, direction)`, `Grid.unkeyEdge(key)` | Integer key for the edge toward an orthogonal neighbor, and the owning cell and direction 3 or 5 for a key |
 | `Grid.search(options)` | Reusable search for movement ranges and routes |
 
 Directions, keys, visit functions, search options, budgets and step costs are

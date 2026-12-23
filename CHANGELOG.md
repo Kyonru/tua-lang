@@ -19,7 +19,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   `layout:offsetBounds` gives the columns and rows on screen.
   `search:previous` gives each reached cell's step back toward the start, so
   one search from a target guides many units. `Hex.diagonal` and
-  `Hex.reflect` complete the coordinate helpers.
+  `Hex.reflect` complete the coordinate helpers. Directions, corners, lines,
+  rings, rotation, reflection and offset coordinates follow Red Blob Games'
+  hexagon guide, and the guides show each helper in figures drawn with it.
 - Add the hex scout example: a movement range on terrain with different
   costs, route previews, and routes walked across several turns. The scout
   explores under fog of war, pays extra to cross a river except at its

@@ -470,7 +470,7 @@ do
         assert(Grid.edgeKey(nx, ny, (direction + 3) % 8 + 1) == key)
         assert(key % 1 == 0 and (key < 0 or key >= 2 ^ 52), "edge keys never equal cell keys")
         local ox, oy, side = Grid.unkeyEdge(key)
-        assert((side == 1 or side == 3) and Grid.edgeKey(ox, oy, side) == key)
+        assert((side == 3 or side == 5) and Grid.edgeKey(ox, oy, side) == key)
         assert((ox == x and oy == y) or (ox == nx and oy == ny))
         local low = math.min(Grid.key(x, y), Grid.key(nx, ny))
         local high = math.max(Grid.key(x, y), Grid.key(nx, ny))
@@ -483,6 +483,16 @@ do
       end
     end
   end
+  -- As on Red Blob Games' grid parts page, a cell owns its north and west
+  -- edges.
+  for _, direction in ipairs({ 3, 5 }) do
+    local x, y, side = Grid.unkeyEdge(Grid.edgeKey(4, -1, direction))
+    assert(x == 4 and y == -1 and side == direction)
+  end
+  local eastX, eastY, eastSide = Grid.unkeyEdge(Grid.edgeKey(4, -1, 1))
+  assert(eastX == 5 and eastY == -1 and eastSide == 5)
+  local southX, southY, southSide = Grid.unkeyEdge(Grid.edgeKey(4, -1, 7))
+  assert(southX == 4 and southY == 0 and southSide == 3)
   if math.type then
     local x, y, direction = Grid.unkeyEdge(Grid.edgeKey(2, 3, 7))
     assert(math.type(x) == "integer" and math.type(y) == "integer")
