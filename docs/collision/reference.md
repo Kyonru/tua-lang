@@ -22,14 +22,14 @@ In Luau, use the built-in `Collision`. Plain Lua imports
 | `world:remove(collider)` | True if removed |
 | `world:update(collider, x, y, width?, height?)` | Teleport/resize and reindex |
 | `world:move(collider, goalX, goalY, options?, out?)` | Actual x, actual y, `{ CollisionHit<L, O> }` |
-| `world:movePlatform(platform, goalX, goalY, riders)` | Actual x, actual y, number of standing riders |
+| `world:movePlatform(platform, goalX, goalY, riders, crossings?)` | Actual x, actual y, number of riders carried |
 | `world:character(actor, options)` | `CollisionCharacter<L, O>` controlling an existing solid collider |
 | `world:queryRect(x, y, width, height, filter?, out?)` | `{ CollisionCollider<L, O> }` |
 | `world:queryPoint(x, y, filter?, out?)` | `{ CollisionCollider<L, O> }` |
 | `world:querySegment(x1, y1, x2, y2, filter?, out?)` | `{ CollisionRayHit<L, O> }` |
 | `world:sensorEvents(collider, filter?, out?)` | `{ CollisionSensorEvent<L, O> }` |
 | `world:inspect()` | `{ colliders, cells, large }` counts |
-| `world:drawDebug()` | Draw outlines in stock LÖVE |
+| `world:drawDebug()` | Draw outlines in collider ID order in stock LÖVE |
 | `world:clear()`, `world:close()` | Release indexed objects and sensor history |
 
 `CollisionOptions` contains required `layers` (unique names), optional
@@ -76,6 +76,7 @@ Explicit `cross` responses and spatial queries use the full rectangle.
 | `CollisionHit` | `collider`, `time` (fraction of movement), `normalX`, `normalY`, `response`, `overlap` |
 | `CollisionRayHit` | `collider`, `time` (fraction of segment), `x`, `y`, `normalX`, `normalY` |
 | `CollisionSensorEvent` | `sensor`, `kind` (`enter` or `exit`) |
+| `CollisionPlatformCrossing` | `body` (platform or rider), `sensor`, `time` (fraction of requested travel) |
 
 Rect and point results are ordered by collider ID. Segment hits are
 ordered by time then ID. Swept hits are reported once per collider at its
@@ -87,18 +88,27 @@ A supplied output array and its hit records may be reused.
 
 ### Moving platforms
 
-`world:movePlatform(platform, goalX, goalY, riders)` takes an absolute
+`world:movePlatform(platform, goalX, goalY, riders, crossings?)` takes an absolute
 goal and a dense array of live candidate colliders in the same world.
 The platform and riders must be distinct and cannot be sensors. Repeated
 rider entries count once. Pass an empty array for an unoccupied platform.
 
-Riders must touch the top with positive horizontal overlap at the start
-of the move. The first obstruction limits travel for the entire group.
-A rising one-way platform stops at an eligible rider's feet and can carry
-them on its next move. Other sides of that platform pass through listed
-riders. Unlisted solids are obstacles. This method moves a single group
-along a straight path, with no side pushing or stacking simulation.
-It returns the platform's final x and y and the number of riders carried.
+Riders standing on top move with the platform. A rising platform stops
+at a new rider's feet and carries them on its next move. At an exact
+corner, a lift moving up and under a rider first lifts them vertically.
+The lift slides under the rider until it reaches full horizontal overlap
+or another rider blocks the way. Horizontal carry starts on the next
+move with positive horizontal overlap.
+One-way platforms let listed riders pass through the sides and underside.
+Unlisted solids are obstacles. The first obstruction limits travel for
+the whole group. This method does not simulate side pushes or stacks of
+rigid bodies.
+
+Pass a reusable `{ CollisionPlatformCrossing<L, O> }` array to collect
+sensor contacts along the reachable path, including initial overlaps at
+time zero. Entries are sorted by time, then body ID and sensor ID.
+Read them before reusing the array. These contacts are independent of
+`character:step` hits and `sensorEvents` overlap history.
 
 ### Character controller
 
@@ -118,6 +128,14 @@ Distances use world units and time uses seconds. Positive y points down.
 `character:step(dt, axisX, jump?, drop?)` advances a positive time step
 with horizontal input from −1 to 1. Pass boolean press edges. Dropping from
 a one-way surface takes priority over jumping and clears both jump windows.
+Only that surface is ignored until the actor clears it or lands elsewhere.
+A descending lift cannot catch the actor again during the drop. Passing
+upward through a one-way ledge grants neither support nor a ride.
+
+Coyote time starts at the last supporting edge, even when the actor
+lands and runs off a tiled ledge in one tick. A jump press still buffered
+at landing launches on the following tick, even if the buffer expires
+between those ticks.
 The returned hit array is reused on the next step.
 
 | Read-only field | Meaning |

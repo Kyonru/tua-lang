@@ -28,8 +28,9 @@ local lift = world:add({
   x = 30, y = 30, width = 20, height = 3,
 })
 local character = world:character(player, { speed = 50, gravity = 100, jumpSpeed = 40 })
-local _, _, count = world:movePlatform(lift, 30, 28, { player })
-assert(count == 1)
+local crossings: { CollisionPlatformCrossing<Layer, Owner> } = {}
+local _, _, count = world:movePlatform(lift, 30, 28, { player }, crossings)
+assert(count == 1 and #crossings == 0)
 character:step(0.01, 0)
 local ground = character.ground
 assert(ground and ground.owner.name == "lift")
@@ -88,6 +89,7 @@ fn collision_is_typed_optional_and_runs_on_stock_lua() {
         SOURCE.replace("character:step(0.01, 0)", "character:step(0.01, \"right\")"),
         SOURCE.replace("jumpSpeed = 40", "jumpSpeed = false"),
         SOURCE.replace("30, 28, { player }", "30, 28, { 1 }"),
+        SOURCE.replace("{ player }, crossings", "{ player }, false"),
         "local options: CollisionOptions<number, string> = { layers = { 1 } }\nreturn Collision.new(options)".to_owned(),
         r#"local collision = require("tuacollision")
 return collision.new({ layers = { "wall", 2 } })"#.to_owned(),

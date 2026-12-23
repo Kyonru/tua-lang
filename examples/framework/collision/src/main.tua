@@ -1,9 +1,9 @@
--- Two game-controlled movement profiles sharing the same swept bounds.
+-- Three rooms share the same swept bounds and fixed-step clock.
 type Layer = "player" | "wall" | "sensor" | "target" | "bullet" | "ledge"
 type Owner = string | number
 type Collider = CollisionCollider<Layer, Owner>
 type Shot = { collider: Collider, direction: number }
-type Mode = "topdown" | "platformer"
+type Mode = "topdown" | "platformer" | "lifts"
 
 local settings: CollisionOptions<Layer, Owner> = {
   layers = { "player", "wall", "sensor", "target", "bullet", "ledge" },
@@ -20,7 +20,6 @@ local direction = 1
 local controller: CollisionCharacter<Layer, Owner>? = nil
 local lift: Collider? = nil
 local riders: { Collider } = {}
-local liftTime = 0
 local sensorActive = false
 local targetsHit = 0
 local debugBounds = false
@@ -64,7 +63,7 @@ local function reset(nextMode: Mode)
   geometry = {}
   shots = {}
   sensorActive = false
-  targetsHit, liftTime, direction = 0, 0, 1
+  targetsHit, direction = 0, 1
   lift, controller = nil, nil
   riders = {}
   add("wall", "left", 18, 76, 10, 370)
@@ -79,13 +78,22 @@ local function reset(nextMode: Mode)
     add("target", entities:create(), 676, 334, 26, 26)
     player = add("player", "courier", 60, 232, 26, 26)
   else
-    lift = add("ledge", "lift", 128, 350, 148, 12)
-    add("ledge", "shelf", 388, 276, 154, 12)
-    add("ledge", "shelf", 596, 206, 110, 12)
-    add("wall", "thin wall", 710, 330, 3, 106)
-    add("sensor", "scanner", 414, 225, 54, 50, true)
+    local actor: Collider
+    if mode == "lifts" then
+      lift = add("ledge", "lift", 300, 300, 148, 12)
+      add("ledge", "shelf", 216, 360, 248, 12)
+      add("ledge", "balcony", 580, 252, 130, 12)
+      add("sensor", "scanner", 434, 142, 54, 56, true)
+      actor = add("player", "courier", 350, 245, 26, 26)
+    else
+      lift = add("ledge", "lift", 128, 350, 148, 12)
+      add("ledge", "shelf", 388, 276, 154, 12)
+      add("ledge", "shelf", 596, 206, 110, 12)
+      add("wall", "thin wall", 710, 330, 3, 106)
+      add("sensor", "scanner", 414, 225, 54, 50, true)
+      actor = add("player", "courier", 60, 410, 26, 26)
+    end
     add("target", entities:create(), 632, 410, 26, 26)
-    local actor = add("player", "courier", 60, 410, 26, 26)
     player = actor
     riders = { actor }
     controller = world:character(actor, {
@@ -113,15 +121,22 @@ local function fire(active: Collider)
   table.insert(shots, { collider = shot, direction = direction })
 end
 
-local function tick(dt: number, _index: number, dx: number, dy: number)
+local function tick(dt: number, tickIndex: number, dx: number, dy: number)
   local active = assert(player)
   if dx ~= 0 then
     direction = dx
   end
-  if mode == "platformer" then
-    liftTime += dt
+  if mode ~= "topdown" then
+    local liftTime = tickIndex * dt
     local platform = assert(lift)
-    world:movePlatform(platform, 184 - 56 * math.cos(liftTime * 1.5), 350, riders)
+    if mode == "lifts" then
+      -- Rise vertically, turn diagonally, then retrace the path.
+      local phase = liftTime % 2
+      local rise = 120 * math.min(phase, 2 - phase)
+      world:movePlatform(platform, 300 + 2 * math.max(0, rise - 72), 300 - rise, riders)
+    else
+      world:movePlatform(platform, 184 - 56 * math.cos(liftTime * 1.5), 350, riders)
+    end
     local character = assert(controller)
     character:step(dt, dx, clock:pressed("jump"), clock:pressed("drop"))
   else
@@ -194,13 +209,15 @@ function love.keypressed(key: string, _scancode: string, repeated: boolean)
     reset("topdown")
   elseif key == "2" then
     reset("platformer")
+  elseif key == "3" then
+    reset("lifts")
   elseif key == "r" then
     reset(mode)
   elseif key == "f1" then
     debugBounds = not debugBounds
   elseif key == "space" then
-    clock:queuePress(mode == "platformer" and "jump" or "fire")
-  elseif mode == "platformer" and (key == "s" or key == "down") then
+    clock:queuePress(mode == "topdown" and "fire" or "jump")
+  elseif mode ~= "topdown" and (key == "s" or key == "down") then
     clock:queuePress("drop")
   elseif key == "f" then
     clock:queuePress("fire")
@@ -229,7 +246,11 @@ local function drawCollider(collider: Collider)
     end
     if collider == lift then
       love.graphics.setColor(0.38, 0.72, 1, 0.45)
-      love.graphics.line(128, collider.y + 15, 388, collider.y + 15)
+      if mode == "lifts" then
+        love.graphics.line(374, 300, 374, 228, 470, 180)
+      else
+        love.graphics.line(128, collider.y + 15, 388, collider.y + 15)
+      end
     end
   elseif collider.layer == "sensor" then
     love.graphics.setColor(0.98, 0.75, 0.29, sensorActive and 0.8 or 0.22)
@@ -274,14 +295,18 @@ function love.draw()
   end
   love.graphics.setFont(assert(titleFont))
   love.graphics.setColor(0.94, 0.96, 0.89)
-  love.graphics.print(mode == "topdown" and "TOP-DOWN" or "PLATFORMER", 22, 14)
+  local title = if mode == "topdown"
+    then "TOP-DOWN"
+    elseif mode == "lifts" then "LIFTS"
+    else "PLATFORMER"
+  love.graphics.print(title, 22, 14)
   love.graphics.setFont(assert(labelFont))
   love.graphics.print(sensorActive and "SENSOR ON" or "SENSOR OFF", 250, 27)
   love.graphics.print(`HITS {targetsHit}`, 460, 27)
   love.graphics.print(`BOUNDS {world:inspect().colliders}`, 650, 27)
-  local controls = if mode == "platformer"
-    then "1/2  Mode    A/D  Move    Space  Jump    S  Drop    F  Fire    R  Reset    F1  Bounds"
-    else "1/2  Mode    WASD / arrows  Move    Space / F  Fire    R  Reset    F1  Bounds"
+  local controls = if mode ~= "topdown"
+    then "1/2/3  Mode    A/D  Move    Space  Jump    S  Drop    F  Fire    R  Reset    F1  Bounds"
+    else "1/2/3  Mode    WASD / arrows  Move    Space / F  Fire    R  Reset    F1  Bounds"
   love.graphics.print(controls, 22, 454)
 end
 
@@ -299,6 +324,7 @@ return {
       sensorActive = sensorActive,
       targetsHit = targetsHit,
       grounded = controller and controller.grounded,
+      ground = controller and controller.ground,
       riding = controller and controller.ground == lift,
       lift = lift,
     }

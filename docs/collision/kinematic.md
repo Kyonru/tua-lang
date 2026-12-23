@@ -113,6 +113,13 @@ and **S** to drop. The line under the first ledge shows its travel range.
 
 ![The courier riding a moving ledge with collision bounds visible](../assets/examples/collision-platformer.png)
 
+Press **3** to try the lift. It picks up the courier, rises vertically,
+then travels diagonally through the scanner. Wait for the straight part
+of the descent. Press **S** once to land on the lower shelf and again to
+reach the floor.
+
+![The lift carrying the courier into the scanner above the lower shelf](../assets/examples/collision-lifts.png)
+
 Set `oneWay = true` on a ledge to let a player jump through its underside
 and land on top. For a solid elevator, omit that field. The following
 example starts with the player standing on a lift.
@@ -141,6 +148,7 @@ local actor = world:add({
   height = 16,
 })
 local riders = { actor }
+local crossings: { CollisionPlatformCrossing<Layer, string> } = {}
 local character = world:character(actor, {
   speed = 205,
   jumpSpeed = 430,
@@ -151,7 +159,7 @@ local character = world:character(actor, {
 })
 
 local function tick(dt: number, axisX: number, jump: boolean, drop: boolean)
-  world:movePlatform(lift, lift.x + 40 * dt, lift.y, riders)
+  world:movePlatform(lift, lift.x + 40 * dt, lift.y, riders, crossings)
   character:step(dt, axisX, jump, drop)
 end
 
@@ -167,11 +175,18 @@ rider list across ticks and remove destroyed actors from it. The platform
 checks which candidates are standing on it. If a rider would hit a ceiling
 or wall, the platform and all riders stop together.
 
+The optional `crossings` array records sensors touched during the ride.
+Check `crossing.body` to distinguish the lift from a rider. This catches
+fast passes that end outside the sensor, even when the character's own
+step starts after the crossing.
+
 Pass jump and drop presses once per input edge. Coyote time lets a jump
 succeed briefly after walking off a ledge. Jump buffering remembers a
-press made just before landing. Set either window to zero to disable it.
-For your own controller, pass `{ dropThrough = true }` to `world:move`
-for the downward move that takes the player's feet below the ledge.
+press made just before landing and launches the jump on the next tick.
+Set either window to zero to disable it. A drop skips only the supporting
+ledge, even when two ledges are within one step. For a custom controller,
+use `{ ignore = ledge }` to skip one collider or `{ dropThrough = true }`
+to bypass all one-way surfaces during a call to `world:move`.
 
 [Controller options and state](reference.md#character-controller) ·
 [Moving platform limits](reference.md#moving-platforms)

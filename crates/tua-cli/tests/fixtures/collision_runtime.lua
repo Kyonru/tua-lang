@@ -4,7 +4,7 @@ local function world()
   return Collision.new({ layers = { "player", "wall", "sensor", "enemy" }, cellSize = 16 })
 end
 
-local function add(w, layer, x, y, width, height, sensor)
+local function add(w, layer, x, y, width, height, sensor, oneWay)
   return w:add({
     layer = layer,
     owner = { name = layer },
@@ -13,6 +13,7 @@ local function add(w, layer, x, y, width, height, sensor)
     width = width,
     height = height,
     sensor = sensor,
+    oneWay = oneWay,
   })
 end
 
@@ -368,4 +369,215 @@ assert(character.ground == floor)
 character:step(0.1, 0, false, true)
 assert(character.ground == floor)
 w:close()
+
+-- A long sweep must preserve the exact face for pickup on the next tick.
+for _, oneWay in ipairs({ true, false }) do
+  w = world()
+  player = add(w, "player", 0, 0.1, 1, 1)
+  lift = add(w, "wall", 0, 100, 10, 1, false, oneWay)
+  x, y, carried = w:movePlatform(lift, 0, -10, { player })
+  assert(y == player.y + player.height and carried == 0)
+  x, y, carried = w:movePlatform(lift, 0, -10, { player })
+  assert(y == -10 and player.y == -11 and carried == 1)
+  w:close()
+
+  -- Grazing a fractional side is not a pickup, whichever body moves.
+  w = world()
+  player = add(w, "player", 0.01 - 1, 0, 1, 1)
+  lift = add(w, "wall", 0.01, 1, 1, 1, false, oneWay)
+  x, y, carried = w:movePlatform(lift, lift.x, -2, { player })
+  assert(y == -2 and carried == 0)
+  w:update(lift, lift.x, 1)
+  x, y = w:move(player, player.x, 2)
+  assert(y == 2)
+  w:close()
+
+  -- An inward corner contact lifts vertically until there is overlap.
+  for _, side in ipairs({ -1, 1 }) do
+    w = world()
+    local offset = 0.13
+    local goal = side * offset
+    player = add(w, "player", goal, offset, 1, 1)
+    lift = add(w, "wall", side * 100, 100, 1, 1, false, oneWay)
+    x, y, carried = w:movePlatform(lift, goal, offset, { player })
+    assert(x == side * (offset + 1) and y == offset + 1 and carried == 0)
+    x, y, carried = w:movePlatform(lift, goal, offset, { player })
+    assert(x == goal and y == offset and carried == 1 and player.x == goal)
+    assert(player.y == offset - 1)
+    w:movePlatform(lift, 3, -2, { player })
+    closeTo(player.x, 3)
+    assert(player.y == -3)
+    w:close()
+  end
+end
+
+-- At a corner the standing rider travels sideways, but the new rider
+-- initially moves only up. Neither may pass through the other.
+for _, side in ipairs({ -1, 1 }) do
+  w = world()
+  lift = add(w, "wall", 0, 10, 20, 2, false, true)
+  player = add(w, "player", 5 + side * 3, 0, 10, 10)
+  buddy = add(w, "player", 5 + side * 15, 0, 10, 10)
+  x, y, carried = w:movePlatform(lift, side * 8, 2, { player, buddy })
+  assert(x == side * 2 and y == 8 and carried == 2)
+  assert(math.abs(buddy.x - player.x) == 10 and buddy.y == player.y)
+  -- Once both riders stand on the deck, they can move together.
+  x, y, carried = w:movePlatform(lift, side * 8, 2, { buddy, player })
+  assert(x == side * 8 and y == 2 and math.abs(buddy.x - player.x) == 10)
+  w:close()
+end
+
+-- A long diagonal step cannot sweep the entire deck past a corner rider.
+w = world()
+lift = add(w, "wall", 0, 10, 6, 2, false, true)
+player = add(w, "player", 6, 0, 4, 10)
+x, y = w:movePlatform(lift, 24, -2, { player })
+assert(x == 4 and y == 8 and player.x == 6 and player.y == -2)
+x, y = w:movePlatform(lift, 24, -2, { player })
+assert(x == 24 and y == -2 and player.x == 26 and player.y == -12)
+w:close()
+
+-- Keep the rider's own blocking faces when recovering its coordinates
+-- from the platform position would round into a wall or ceiling.
+w = world()
+player = add(w, "player", 100, 100, 1, 1)
+lift = add(w, "wall", 100, 101, 1, 1, false, true)
+wall = add(w, "wall", -0.87, 100, 1, 1)
+ceiling = add(w, "wall", 0, -0.87, 2, 1)
+w:movePlatform(lift, -10, 101, { player })
+assert(player.x == wall.x + wall.width)
+w:movePlatform(lift, player.x, -10, { player })
+assert(player.y == ceiling.y + ceiling.height)
+w:movePlatform(lift, 4, lift.y, { player })
+assert(player.x == 4 and player.y == ceiling.y + ceiling.height)
+w:close()
+
+-- Only reachable crossings survive a wall stop, even if a different
+-- member of the group encountered the wall. Reuse the same output.
+w = world()
+player = add(w, "player", 0, 0, 10, 10)
+lift = add(w, "wall", 0, 10, 20, 2, false, true)
+local upper = add(w, "sensor", 11, 0, 1, 8, true)
+local lower = add(w, "sensor", 21, 10, 1, 2, true)
+add(w, "sensor", 45, 10, 1, 2, true)
+add(w, "wall", 32, 0, 1, 8)
+local crossings = {}
+x, y, carried = w:movePlatform(lift, 50, 10, { player }, crossings)
+assert(x == 22 and carried == 1 and #crossings == 2)
+assert(crossings[1].body == player and crossings[1].sensor == upper)
+assert(crossings[2].body == lift and crossings[2].sensor == lower)
+closeTo(crossings[1].time, 0.02)
+w:movePlatform(lift, 50, 10, { player }, crossings)
+assert(#crossings == 0)
+w:close()
+
+-- Feet aligned from below must not grant a jump or a free ride.
+w = world()
+player = add(w, "player", 0, 0, 10, 10)
+add(w, "wall", 0, 10, 40, 8)
+lift = add(w, "wall", 0, 6, 40, 1, false, true)
+character = w:character(player, { speed = 100, jumpSpeed = 50, gravity = 100 })
+character:step(0.1, 0, true)
+assert(player.y == -4 and not character.grounded and not character.ground)
+x, y, carried = w:movePlatform(lift, 1, 6, { player })
+assert(carried == 0 and player.x == 0)
+character:step(0.1, 0, true)
+assert(character.velocityY == -30)
+w:close()
+
+-- A descending lift can overtake a falling actor before gravity catches up.
+w = world()
+player = add(w, "player", 0, 0, 10, 10)
+lift = add(w, "wall", 0, 10, 40, 1, false, true)
+local tuning = { speed = 600, jumpSpeed = 430, gravity = 900 }
+character = w:character(player, tuning)
+for tick = 1, 60 do
+  x, y, carried = w:movePlatform(lift, 0, 10 + tick, { player })
+  assert(carried == (tick == 1 and 1 or 0))
+  character:step(1 / 120, 0, false, tick == 1)
+  assert(not character.grounded)
+end
+assert(player.y > lift.y + lift.height)
+w:close()
+
+-- Two one-way tops within a single step. The second still catches a drop.
+w = world()
+player = add(w, "player", 0, 0, 10, 10)
+lift = add(w, "wall", 0, 10, 40, 1, false, true)
+local shelf = add(w, "wall", 0, 15, 40, 1, false, true)
+character = w:character(player, tuning)
+character:step(0.1, 0, false, true)
+assert(character.ground == shelf and player.y == 5)
+character:step(0.1, 0, false, true)
+assert(not character.grounded and player.y == 14)
+w:close()
+
+local dt = 1 / 60
+-- The last tile determines when support ends, even when landing and
+-- running off the far side happen within the same simulation step.
+for _, top in ipairs({ 10, 10.2 }) do
+  for _, side in ipairs({ -1, 1 }) do
+    w = world()
+    player = add(w, "player", 0, 0, 10, 10)
+    for tile = 0, 2 do
+      local left = side == 1 and 3 * tile or 7 - 3 * tile
+      add(w, "wall", left, top, 3, 1)
+    end
+    character = w:character(player, {
+      speed = 100,
+      jumpSpeed = 50,
+      gravity = 100,
+      coyoteTime = 0.05,
+    })
+    character:step(0.1, side)
+    assert(not character.grounded)
+    character:step(0.1, 0, true)
+    assert(character.velocityY == -40)
+    w:close()
+  end
+end
+
+-- Walk off halfway through a tick. At the next sample 8.33 ms have passed.
+for _, window in ipairs({ 0.008, 0.009 }) do
+  w = world()
+  player = add(w, "player", 5, 0, 10, 10)
+  add(w, "wall", 0, 10, 10, 1)
+  tuning.coyoteTime = window
+  character = w:character(player, tuning)
+  character:step(dt, 1)
+  character:step(dt, 0, true)
+  assert((character.velocityY < 0) == (window > dt / 2))
+  w:close()
+end
+
+for _, window in ipairs({ 0, 0.06, 0.08 }) do
+  tuning.coyoteTime = window
+  tuning.jumpBuffer = window
+  -- The player reaches the edge at the very end of the first step.
+  w = world()
+  player = add(w, "player", 0, 0, 10, 10)
+  add(w, "wall", 0, 10, 10, 1)
+  character = w:character(player, tuning)
+  character:step(dt, 1)
+  assert(player.x == 10 and not character.grounded)
+  for _ = 1, 4 do
+    character:step(dt, 0)
+  end
+  character:step(dt, 0, true)
+  assert((character.velocityY < 0) == (window > 4 * dt))
+  w:close()
+
+  -- Impact at 70 ms, next input sample at 83 ms.
+  w = world()
+  player = add(w, "player", 0, 0, 10, 10)
+  add(w, "wall", 0, 12.75, 40, 1)
+  character = w:character(player, tuning)
+  for tick = 1, 5 do
+    character:step(dt, 0, tick == 1)
+  end
+  assert(character.grounded)
+  character:step(dt, 0)
+  assert((character.velocityY < 0) == (window >= 0.07))
+  w:close()
+end
 print("COLLISION_RUNTIME_OK")

@@ -273,17 +273,17 @@ local function slab(x, y, dx, dy, left, top, right, bottom, inclusive)
   return enter, 0, ny
 end
 
+-- Adding a size and subtracting it back need not round identically.
+-- Honour contact expressed by either box, whichever one is moving.
+local function expandedSpan(origin, size, other, otherSize)
+  local low = origin + size == other and origin or other - size
+  local high = origin - otherSize == other and origin or other + otherSize
+  return low, high
+end
+
 local function sweep(x, y, width, height, dx, dy, other)
-  local left, top = other.x - width, other.y - height
-  local right, bottom = other.x + other.width, other.y + other.height
-  -- Adding the size and subtracting it back need not round identically.
-  -- Honour exact contact expressed with either edge of the moving box.
-  if x + width == other.x then
-    left = x
-  end
-  if y + height == other.y then
-    top = y
-  end
+  local left, right = expandedSpan(x, width, other.x, other.width)
+  local top, bottom = expandedSpan(y, height, other.y, other.height)
   if x > left and x < right and y > top and y < bottom then
     -- Resolve initial penetration by the shortest translation. Horizontal
     -- wins exact ties, which keeps this choice stable across runs.
@@ -315,12 +315,9 @@ local function sweepTop(x, y, width, height, dx, dy, platform)
     return nil
   end
   local time = distance / dy
-  local at = x + dx * time
-  local right = platform.x + platform.width
-  if
-    (at < right or (at == right and dx < 0))
-    and (at + width > platform.x or (at + width == platform.x and dx > 0))
-  then
+  local left, right = expandedSpan(x, width, platform.x, platform.width)
+  local enter, exit = axis(x, dx, left, right, false)
+  if enter and enter <= time and time < exit then
     return time, 0, -1, false
   end
 end
@@ -439,6 +436,7 @@ function World:update(collider, x, y, width, height)
   width, height = width or collider.width, height or collider.height
   rect(x, y, width, height)
   relocate(self, collider, x, y, width, height)
+  collider._dropId, collider._rising = nil, nil
 end
 
 function World:queryRect(x, y, width, height, filter, out)
@@ -530,6 +528,9 @@ local function responseFor(collider, other, options)
   return response
 end
 
+-- A new corner pickup rises with the lift while it slides under the rider.
+local edgeRide = {}
+
 local function findSweeps(world, collider, x, y, dx, dy, options, carried)
   local width, height = collider.width, collider.height
   local found = candidates(
@@ -544,7 +545,7 @@ local function findSweeps(world, collider, x, y, dx, dy, options, carried)
   for _, other in ipairs(found) do
     if
       other ~= collider
-      and not (carried and (carried[other] == true or carried[other] == collider))
+      and not (carried and (carried[other] == true or carried[other] == edgeRide or carried[other] == collider))
       and compatible(collider, other)
       and matches(other, options)
     then
@@ -698,45 +699,135 @@ function World:move(collider, goalX, goalY, options, out)
   return x, y, out
 end
 
-local function standingOn(actor, surface)
+local function feetAligned(actor, surface)
+  return actor.y == surface.y - actor.height or actor.y + actor.height == surface.y
+end
+
+local function enteringCorner(rider, platform, dx, dy)
+  if dy >= 0 or not feetAligned(rider, platform) then
+    return false
+  end
+  local left, right = expandedSpan(platform.x, platform.width, rider.x, rider.width)
+  return (dx > 0 and platform.x == left) or (dx < 0 and platform.x == right)
+end
+
+local function canSupport(actor, surface)
   return actor ~= surface
     and not surface.sensor
+    and not (surface.oneWay and (actor._rising or actor._dropId == surface.id))
     and compatible(actor, surface)
-    and (actor.y == surface.y - actor.height or actor.y + actor.height == surface.y)
-    and actor.x < surface.x + surface.width
-    and actor.x + actor.width > surface.x
+    and feetAligned(actor, surface)
+end
+
+local function topCoverage(actor, surface)
+  local left, right = expandedSpan(actor.x, actor.width, surface.x, surface.width)
+  return actor.x > left and actor.x < right, left, right
 end
 
 local platformFilter = { includeSensors = false }
 
--- Keep the exact blocking face on constrained axes, just as move does.
--- Multiplying the time back into a large displacement can overshoot it.
-local function travelLimit(world, body, dx, dy, members, limit, shiftX, shiftY)
-  local hits = findSweeps(world, body, body.x, body.y, dx, dy, platformFilter, members)
+-- Sweep the lift's top against the rider's feet in world coordinates.
+-- At an exact corner preserve both faces for the next pickup step.
+local function pickupLimit(platform, rider, dx, dy, travel)
+  if dy >= 0 then
+    return
+  end
+  local feet = rider.y + rider.height
+  local time = (feet - platform.y) / dy
+  if time < 0 or time > travel.time then
+    return
+  end
+  local left, right = expandedSpan(platform.x, platform.width, rider.x, rider.width)
+  local enter, exit = axis(platform.x, dx, left, right, false)
+  if enter and enter <= time and time < exit then
+    if time < travel.time then
+      travel.x = nil
+    end
+    if enter == time then
+      travel.x = dx > 0 and left or right
+    end
+    travel.time, travel.y = time, feet
+  end
+end
+
+-- A corner rider moves vertically while the deck slides underneath.
+-- Stop at full overlap or when another rider runs out of horizontal room.
+local function cornerLimit(platform, rider, dx, members, travel)
+  local difference = rider.width - platform.width
+  local alignedX = rider.x + (dx > 0 and min(0, difference) or max(0, difference))
+  local time = (alignedX - platform.x) / dx
+  if time < travel.time then
+    travel.time, travel.x, travel.y = time, alignedX, nil
+  end
+  for other, carried in pairs(members) do
+    if carried == true and other ~= platform and compatible(other, rider) then
+      local edge = dx > 0 and rider.x - other.width or rider.x + rider.width
+      time = max(0, (edge - other.x) / dx)
+      if time <= travel.time then
+        if time < travel.time then
+          travel.y = nil
+          other._stopY = nil
+        end
+        travel.time = time
+        travel.x = time == 0 and platform.x or edge + (platform.x - other.x)
+        other._stopTime, other._stopX = time, time == 0 and other.x or edge
+      end
+    end
+  end
+end
+
+local function compareCrossings(a, b)
+  if a.time ~= b.time then
+    return a.time < b.time
+  end
+  if a.body ~= b.body then
+    return a.body.id < b.body.id
+  end
+  return a.sensor.id < b.sensor.id
+end
+
+-- Store the final platform coordinates, not offsets from its old position.
+-- Reconstructing the top from a long displacement can lose the contact.
+local function travelLimit(world, platform, body, dx, dy, members, travel, crossings)
+  local filter = not crossings and platformFilter or nil
+  local hits = findSweeps(world, body, body.x, body.y, dx, dy, filter, members)
   for _, hit in ipairs(hits) do
     local other = hit.collider
-    if hit.time <= limit then
-      if hit.time < limit then
-        limit, shiftX, shiftY = hit.time, nil, nil
+    if other.sensor then
+      travel.count = travel.count + 1
+      local event = crossings[travel.count] or {}
+      event.body, event.sensor, event.time = body, other, hit.time
+      crossings[travel.count] = event
+    elseif hit.time <= travel.time then
+      if hit.time < travel.time then
+        travel.time, travel.x, travel.y = hit.time, nil, nil
       end
       if hit.overlap then
-        shiftX, shiftY = 0, 0
-      elseif hit.normalX ~= 0 then
-        local edge = hit.normalX < 0 and other.x - body.width or other.x + other.width
-        shiftX = edge - body.x
+        travel.x, travel.y = platform.x, platform.y
       else
-        local edge = hit.normalY < 0 and other.y - body.height or other.y + other.height
-        shiftY = edge - body.y
+        if body._stopTime ~= hit.time then
+          body._stopTime, body._stopX, body._stopY = hit.time, nil, nil
+        end
+        if hit.normalX ~= 0 then
+          local edge = hit.normalX < 0 and other.x - body.width or other.x + other.width
+          body._stopX = edge
+          travel.x = edge + (platform.x - body.x)
+        end
+        if hit.normalY ~= 0 or hit.cornerY then
+          local normal = hit.cornerY or hit.normalY
+          local edge = normal < 0 and other.y - body.height or other.y + other.height
+          body._stopY = edge
+          travel.y = body == platform and edge or edge + body.height
+        end
       end
     end
     hit.collider = nil
   end
-  return limit, shiftX, shiftY
 end
 
 -- Sweep the entire group before changing any bounds. A ceiling over a
 -- rider shortens the same displacement for everyone, preventing crushing.
-function World:movePlatform(platform, goalX, goalY, riders)
+function World:movePlatform(platform, goalX, goalY, riders, crossings)
   requireCollider(self, platform)
   assert(not platform.sensor, "a sensor cannot carry riders")
   rect(goalX, goalY, platform.width, platform.height)
@@ -749,38 +840,75 @@ function World:movePlatform(platform, goalX, goalY, riders)
   end
   local members = self.platformMembers or {}
   self.platformMembers = members
+  local travel = self.platformTravel or {}
+  self.platformTravel = travel
+  travel.time, travel.x, travel.y, travel.count = 1, nil, nil, 0
   members[platform] = true
-  local count, limit = 0, 1
-  local shiftX, shiftY
+  local count = 0
   for _, rider in ipairs(riders) do
     if not members[rider] and compatible(rider, platform) then
-      if standingOn(rider, platform) then
+      if platform.oneWay and (rider._rising or rider._dropId == platform.id) then
+        members[rider] = platform
+      elseif feetAligned(rider, platform) and topCoverage(rider, platform) then
         members[rider] = true
+        count = count + 1
+      elseif enteringCorner(rider, platform, dx, dy) then
+        members[rider] = edgeRide
         count = count + 1
       elseif platform.oneWay then
         -- Ignore this pair only during the platform sweep. A rising
         -- platform stops at a new rider's feet and carries them next tick.
         members[rider] = platform
-        local time = sweepTop(rider.x, rider.y, rider.width, rider.height, -dx, -dy, platform)
-        if time and time <= limit then
-          limit = time
-          shiftY = rider.y + rider.height - platform.y
-        end
+        pickupLimit(platform, rider, dx, dy, travel)
       end
     end
   end
   for body, carried in pairs(members) do
-    if carried == true then
-      limit, shiftX, shiftY = travelLimit(self, body, dx, dy, members, limit, shiftX, shiftY)
+    if carried == true or carried == edgeRide then
+      if carried == edgeRide then
+        cornerLimit(platform, body, dx, members, travel)
+      end
+      travelLimit(
+        self,
+        platform,
+        body,
+        carried == edgeRide and 0 or dx,
+        dy,
+        members,
+        travel,
+        crossings
+      )
     end
   end
-  shiftX = shiftX or dx * limit
-  shiftY = shiftY or dy * limit
-  local x, y = platform.x + shiftX, platform.y + shiftY
+  if crossings then
+    clearArray(crossings, travel.count + 1)
+    if travel.count > 1 then
+      table.sort(crossings, compareCrossings)
+    end
+    for i = travel.count, 1, -1 do
+      if crossings[i].time <= travel.time then
+        break
+      end
+      crossings[i] = nil
+    end
+  end
+  local x = travel.x or (travel.time == 1 and goalX or platform.x + dx * travel.time)
+  local y = travel.y or (travel.time == 1 and goalY or platform.y + dy * travel.time)
+  local shiftX = x - platform.x
+  local movedY = y ~= platform.y
   relocate(self, platform, x, y, platform.width, platform.height)
   for rider, carried in pairs(members) do
-    if carried == true and rider ~= platform then
-      relocate(self, rider, rider.x + shiftX, y - rider.height, rider.width, rider.height)
+    if rider ~= platform and carried ~= platform then
+      local riderX = carried == edgeRide and rider.x or rider.x + shiftX
+      local riderY = movedY and y - rider.height or rider.y
+      -- An earlier obstruction on a different body invalidates this stop.
+      if rider._stopTime == travel.time then
+        riderX, riderY = rider._stopX or riderX, rider._stopY or riderY
+      end
+      relocate(self, rider, riderX, riderY, rider.width, rider.height)
+    end
+    if rider._stopTime then
+      rider._stopTime, rider._stopX, rider._stopY = nil, nil, nil
     end
     members[rider] = nil
   end
@@ -790,17 +918,28 @@ end
 local Character = {}
 Character.__index = Character
 
-local function support(world, actor)
+local function support(world, actor, fromX)
   local bottom = actor.y + actor.height
-  local found = candidates(world, actor.x, bottom, actor.x + actor.width, bottom)
-  local ground
+  fromX = fromX or actor.x
+  local left, right = min(fromX, actor.x), max(fromX, actor.x) + actor.width
+  local found = candidates(world, left, bottom, right, bottom)
+  local ground, lastEdge
   for _, other in ipairs(found) do
-    if standingOn(actor, other) and (not ground or other.id < ground.id) then
-      ground = other
+    if canSupport(actor, other) then
+      local supported, start, finish = topCoverage(actor, other)
+      if supported then
+        if not ground or other.id < ground.id then
+          ground = other
+        end
+      elseif fromX < finish and finish <= actor.x then
+        lastEdge = max(lastEdge or -huge, finish)
+      elseif fromX > start and start >= actor.x then
+        lastEdge = min(lastEdge or huge, start)
+      end
     end
   end
   clearArray(found)
-  return ground
+  return ground, lastEdge
 end
 
 function World:character(actor, options)
@@ -818,6 +957,7 @@ function World:character(actor, options)
     options.maxFallSpeed == nil or (finite(options.maxFallSpeed) and options.maxFallSpeed > 0),
     "maxFallSpeed must be positive"
   )
+  actor._dropId, actor._rising = nil, nil
   local ground = support(self, actor)
   return setmetatable({
     world = self,
@@ -830,6 +970,7 @@ function World:character(actor, options)
     jumpBuffer = buffer,
     grace = 0,
     queued = 0,
+    jumpOnLanding = false,
     velocityY = 0,
     grounded = ground ~= nil,
     ground = ground,
@@ -840,6 +981,26 @@ function World:character(actor, options)
   }, Character)
 end
 
+-- A drop belongs to the selected ledge, even when it descends faster
+-- than the actor. Other one-way surfaces can still catch the fall.
+local function refreshDrop(character, landed)
+  local actor, ledge = character.collider, character.movement.ignore
+  if
+    ledge
+    and (
+      landed
+      or actor._dropId ~= ledge.id
+      or not character.world:contains(ledge)
+      or actor.y >= ledge.y + ledge.height
+      or actor.x >= ledge.x + ledge.width
+      or actor.x + actor.width <= ledge.x
+    )
+  then
+    character.movement.ignore = nil
+    actor._dropId = nil
+  end
+end
+
 function Character:step(dt, axisX, jump, drop)
   local world, actor = self.world, self.collider
   requireCollider(world, actor)
@@ -847,33 +1008,41 @@ function Character:step(dt, axisX, jump, drop)
   assert(finite(axisX) and abs(axisX) <= 1, "horizontal input must be between -1 and 1")
   assert(jump == nil or type(jump) == "boolean", "jump must be a boolean")
   assert(drop == nil or type(drop) == "boolean", "drop must be a boolean")
+  refreshDrop(self)
   local ground = support(world, actor)
   local dropping = drop == true and ground ~= nil and ground.oneWay
-  if ground then
-    self.grace = self.coyoteTime
-  end
   if jump then
     self.queued = self.jumpBuffer
   end
+  local jumping = self.jumpOnLanding
+    or ((jump or self.queued > 0) and (ground ~= nil or self.grace > 0))
+  self.jumpOnLanding = false
   if dropping then
+    self.movement.ignore = ground
+    actor._dropId = ground.id
     self.grace, self.queued = 0, 0
-  elseif (jump or self.queued > 0) and (ground or self.grace > 0) then
+  elseif jumping then
     self.velocityY = -self.jumpSpeed
     self.grace, self.queued = 0, 0
   end
-  self.movement.dropThrough = dropping
+  local startX = actor.x
+  local dx = axisX * self.speed * dt
   self.velocityY = min(self.maxFallSpeed, self.velocityY + self.gravity * dt)
-  world:move(
-    actor,
-    actor.x + axisX * self.speed * dt,
-    actor.y + self.velocityY * dt,
-    self.movement,
-    self.hits
-  )
+  world:move(actor, actor.x + dx, actor.y + self.velocityY * dt, self.movement, self.hits)
   self.hitCeiling, self.wallNormalX = false, 0
+  local landingTime
   for _, hit in ipairs(self.hits) do
     if hit.response ~= "cross" then
       if hit.normalY ~= 0 then
+        -- Accept a buffered press at the actual impact time, even when
+        -- the window expires before the next fixed tick starts.
+        if hit.normalY < 0 then
+          landingTime = hit.time
+          if self.queued > 0 and hit.time * dt <= self.queued then
+            self.jumpOnLanding = true
+            self.queued = 0
+          end
+        end
         self.velocityY = 0
         self.hitCeiling = self.hitCeiling or hit.normalY > 0
       else
@@ -881,9 +1050,23 @@ function Character:step(dt, axisX, jump, drop)
       end
     end
   end
-  self.ground = support(world, actor)
+  actor._rising = self.velocityY < 0
+  -- A single slide may touch several adjacent tiles or leave a narrow
+  -- landing in the same step. Measure grace from the last supported edge.
+  local fromX = landingTime and self.coyoteTime > 0 and startX + dx * landingTime or nil
+  local edge
+  self.ground, edge = support(world, actor, fromX)
   self.grounded = self.ground ~= nil
-  self.grace = max(0, self.grace - dt)
+  refreshDrop(self, self.grounded)
+  if self.grounded then
+    self.grace = self.coyoteTime
+  elseif edge and dx ~= 0 then
+    -- Only charge time spent past the edge, including partial ticks.
+    local fraction = min(1, max(0, (edge - startX) / dx))
+    self.grace = max(0, self.coyoteTime - dt * (1 - fraction))
+  else
+    self.grace = max(0, self.grace - dt)
+  end
   self.queued = max(0, self.queued - dt)
   return self.hits
 end
@@ -949,8 +1132,15 @@ end
 
 function World:drawDebug()
   requireOpen(self)
-  love.graphics.push("all")
+  -- Keep translucent outlines in the same order across replay runs.
+  local ordered = self.candidates
+  clearArray(ordered)
   for collider in pairs(self.items) do
+    ordered[#ordered + 1] = collider
+  end
+  table.sort(ordered, compareId)
+  love.graphics.push("all")
+  for _, collider in ipairs(ordered) do
     if collider.sensor then
       love.graphics.setColor(1, 0.78, 0.25, 0.85)
     else
@@ -959,6 +1149,7 @@ function World:drawDebug()
     love.graphics.rectangle("line", collider.x, collider.y, collider.width, collider.height)
   end
   love.graphics.pop()
+  clearArray(ordered)
 end
 
 function World:clear()

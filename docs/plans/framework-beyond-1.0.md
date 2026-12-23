@@ -90,6 +90,9 @@ against the reference approaches before committing to optimizations.
 - [x] Collision groups, reciprocal layer masks, one-way ledges, moving
   platforms and a [character controller](../collision/kinematic.md#platforms-and-character-movement)
   with buffered jumps and coyote time.
+- [x] Native replay of horizontal, vertical and diagonal rides, a drop
+  from a descending lift onto a lower one-way shelf and a second drop
+  to the floor.
 - [ ] Extend native host qualification to the remaining release platforms
   through the normal CI and release workflows.
 
