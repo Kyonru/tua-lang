@@ -85,6 +85,35 @@ export type LayoutNode = {
   invalidate: (self: LayoutNode) -> (),
   setVisible: (self: LayoutNode, visible: boolean) -> (),
 }
+export type LayoutAxisInfo = {
+  read mode: "fixed" | "fit" | "fill",
+  read minimum: number,
+  read maximum: number?,
+  read weight: number,
+  read requested: number,
+  read available: number,
+}
+export type LayoutEntry = {
+  read node: LayoutNode,
+  read parentIndex: number?,
+  read kind: string,
+  read bounds: LayoutRect,
+  read inner: LayoutRect,
+  read gap: number,
+  read anchorX: number,
+  read anchorY: number,
+  read width: LayoutAxisInfo,
+  read height: LayoutAxisInfo,
+  read overflowX: number,
+  read overflowY: number,
+  read measured: number,
+  read arranged: boolean,
+}
+export type LayoutInspection = {
+  read fits: boolean,
+  read stats: LayoutStats,
+  read entries: { LayoutEntry },
+}
 export type LayoutBox = LayoutNode & {
   setContentSize: (self: LayoutNode, width: number, height: number) -> (),
 }
@@ -164,6 +193,7 @@ export type LayoutFan = LayoutGroup & {
 }
 
 declare Layout: {
+  inspect: (root: LayoutNode, viewport: LayoutRect) -> LayoutInspection,
   toLocal: (x: number, y: number, transform: Readonly<LayoutTransform>) -> (number?, number?),
   pick: (targets: Readonly<{ LayoutTarget }>, x: number, y: number, eligible: LayoutEligible?) -> number?,
   neighbor: (targets: Readonly<{ LayoutTarget }>, index: number, direction: LayoutDirection, eligible: LayoutEligible?, override: (number | false)?) -> number?,

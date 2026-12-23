@@ -6,7 +6,7 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.8](../layout.md), from rectangles to animated hands, picking and directional navigation.
+The feature branch implements [F8.1–F8.9](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
 Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
@@ -201,15 +201,28 @@ the hand, inventory, clipped replies and Shöve viewport edges.
 
 Start with the [sample inspection readout](headless-layout-design.md#debugging).
 
-- [ ] Provide optional debug drawing for bounds, padding, gaps, anchors,
+- [x] Provide optional debug drawing for bounds, padding, gaps, anchors,
   clips, overflow and current versus target positions. Highlight recalculated
   elements and show measurement counts.
-- [ ] In a layout playground, deliberately overflow a panel. A developer
+- [x] In a layout playground, deliberately overflow a panel. A developer
   should be able to identify the child, its requested size, the available
   space and the limiting constraint without adding print statements.
-- [ ] Evaluate opt-in runtime inspector sampling separately. Label live
+- [x] Evaluate opt-in runtime inspector sampling separately. Label live
   values clearly and verify that disabled debugging performs no traversal
   or snapshot allocation.
+
+The [layout playground](../layout.md#inspect-a-layout) labels live geometry
+and shows a 260 px minimum competing for 196 px of available space. Guides
+use the same inspection pass that places the card. The native replay covers
+the 64 px overflow, a clipped click, selection, animation, invalidation,
+resizing and the switch to ordinary arrangement.
+
+**Sampling decision.** Keep the full report in the game. The VS Code
+[Live Runtime Inspector](../debugging/inspector.md) samples bounded state.
+A full inspection walks every visible retained node, copies geometry and
+keeps live references. The [measured cost](#f89-measurements) makes that a
+poor default for a polling transport. [F8.11](#f8-11) proposes on-demand
+inspection of selected nodes after the game arranges them.
 
 ### F8.10 · Qualify the complete workflow {#f8-10}
 
@@ -228,6 +241,36 @@ to check which helpers each one needs.
 - [ ] Publish a small runnable feature example, a guide starting with one
   panel and a reference covering sizing, invalidation, ownership, transforms
   and limits. Include the measured tradeoffs of direct and retained layouts.
+
+### F8.11 · Inspect live layouts from the editor {#f8-11}
+
+**Proposed.** Extend Tua's [Live Runtime Inspector](../debugging/inspector.md)
+in VS Code and VSCodium so developers can diagnose a running game without
+writing a debug overlay. Keep Layout inspection opt-in.
+
+- [ ] Browse a live hierarchy of layout roots and children. Load branches
+  on expansion and label sampled values with their frame or capture time.
+- [ ] Select a node in the tree to highlight it in the game. In picker mode,
+  click a visible element in the game to select its tree row. Respect clips,
+  draw order and animated positions when the game supplies them. Distinguish
+  a layout target from its presented bounds.
+- [ ] Show a box model with bounds, padding, gaps, anchors and clipping.
+  Compare requested, available and actual sizes with minimums, maximums
+  and measurement counts. For overflow, identify the limiting constraint,
+  the affected axis and how much space is missing.
+- [ ] Jump to the node's declaration when a source mapping is available.
+  Clear stale selections and highlights on removal, reload or disconnect.
+- [ ] Sample only the selected node and requested branches with bounded
+  payloads. Reading a sample must never arrange the tree or change its
+  counters. Verify zero inspection traversal and snapshot allocation when
+  disabled, and keep editor instrumentation out of release builds.
+
+**Acceptance test.** Run the [playground](../layout.md#inspect-a-layout)
+with its own guides off. Pick **Destination** from the game, confirm the
+editor explains the 260 px minimum, 196 px available and 64 px overflow,
+then jump to its declaration. Widen the card to 432 px and verify the next
+sample clears the warning. Repeat with inspection disabled to check that
+the game receives normal input and does no inspection work.
 
 ## Performance checks {#performance}
 
@@ -340,7 +383,31 @@ canvas recreation, native allocations, rendering and lower-power hardware.
 Benchmark and emitted presentation SHA-256 prefixes were `038797aedc0d` and
 `4273f8336df3`.
 
+### F8.9 measurements {#f89-measurements}
+
+Run `luajit benchmarks/layout-inspect.lua` from the repository root. This
+[benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout-inspect.lua)
+uses one wrap and 1,000 retained children. Each arrangement hits the cache
+and visits only the root. Inspection then copies all 1,001 visible entries.
+
+| Pass | Median / p95 CPU | Median Lua heap growth |
+| --- | ---: | ---: |
+| Cached arrangement | 0.022 / 0.022 µs | 0 B |
+| Inspect the cached tree | 173.625 / 187.875 µs | 1,290,104 B |
+| Cached arrangement after inspection | 0.021 / 0.022 µs | 0 B |
+
+Local Apple M3 Max, macOS arm64, LÖVE LuaJIT 2.1.1700008891. The driver
+loop runs interpreted. Each case warms up for 100 passes, then runs 31
+batches of 100,000 ordinary passes or eight inspection passes. Collection
+stops during each batch. Measurements include the loop and assertions and
+exclude rendering, native allocations, transport and collection time.
+Runtime and benchmark SHA-256 prefixes were `bacd251bf21c` and `b8b67128d5b5`.
+
 ## Design references
+
+- [Flutter Inspector](https://docs.flutter.dev/tools/devtools/inspector)
+  for selecting a node and reading its constraints, and [Chrome DevTools](https://developer.chrome.com/docs/devtools/css/flexbox)
+  for toggling spacing guides on the running layout.
 
 - [SUIT layouts](https://suit.readthedocs.io/en/latest/layout.html) and
   [libGDX Table](https://libgdx.com/wiki/graphics/2d/scene2d/table) for

@@ -1058,11 +1058,18 @@ local function wrapLines(node, width)
   return widest, height
 end
 
+-- Keep the trace private even when a caller supplies a defaulting stats table.
+local traceKey = {}
+
 -- Measure from leaves up. A fitted group sums its main axis, takes the
 -- largest cross axis, and only charges gaps between participating children.
 local function measure(node, stats)
   if stats then
     stats.measured = stats.measured + 1
+    local trace = rawget(stats, traceKey)
+    if trace then
+      trace.measured[node] = (trace.measured[node] or 0) + 1
+    end
   end
   local edited = node.onlyChild
   if edited then
@@ -1251,6 +1258,10 @@ local function arrange(node, x, y, w, h, stats)
   end
   if stats then
     stats.arranged = stats.arranged + 1
+    local trace = rawget(stats, traceKey)
+    if trace then
+      trace.arranged[node] = true
+    end
   end
   -- A callback may throw partway through placement. Never let a retry
   -- reuse a partially updated branch as if it still held its previous bounds.
@@ -1407,6 +1418,88 @@ function Node:arrange(viewport, stats)
   self.overflowY = max(self.overflowY, h - viewport.height)
   self.fits = fits and self.overflowX == 0 and self.overflowY == 0
   return self.fits
+end
+
+-- Explain one normal arrangement. Keep debug records off the nodes, including
+-- on callback errors and when a later frame switches back to plain arrange.
+local function axisInfo(low, high, weight, requested, available)
+  local mode = weight > 0 and "fill" or low == high and "fixed" or "fit"
+  return {
+    mode = mode,
+    minimum = low,
+    maximum = high < huge and high or nil,
+    weight = weight,
+    requested = requested,
+    available = available,
+  }
+end
+
+local function describe(node, entries, trace, parentIndex, width, height)
+  if not node.visible then
+    return
+  end
+  local parent = node.parent
+  local point = node.anchor or (parent and parent.align) or anchors.topLeft
+  local bounds = Layout.rect(node.bounds:unpack())
+  local inner = bounds:inset(node)
+  local ax, ay = point[1], point[2]
+  -- Only the cross axis uses a child's anchor along a run.
+  if parent then
+    if parent.kind == "row" or parent.kind == "wrap" then
+      ax = 0
+    elseif parent.kind == "column" then
+      ay = 0
+    end
+  end
+  local index = #entries + 1
+  entries[index] = {
+    node = node,
+    parentIndex = parentIndex,
+    kind = node.kind,
+    bounds = bounds,
+    inner = inner,
+    gap = node.gap,
+    anchorX = bounds.x + ax * bounds.width,
+    anchorY = bounds.y + ay * bounds.height,
+    width = axisInfo(node.minWidth, node.maxWidth, node.weightX, node.w, width),
+    height = axisInfo(node.minHeight, node.maxHeight, node.weightY, node.h, height),
+    overflowX = node.overflowX,
+    overflowY = node.overflowY,
+    measured = trace.measured[node] or 0,
+    arranged = trace.arranged[node] == true,
+  }
+  if not node.children then
+    return
+  end
+  for _, child in ipairs(node.children) do
+    if child.visible then
+      local w, h = inner.width, inner.height
+      -- Reserve the other siblings' preferred sizes and gaps before sharing
+      -- spare space. The actual allocation is recorded separately in bounds.
+      if node.kind == "row" then
+        w = max(0, w - (node.contentWidth - child.w))
+      elseif node.kind == "column" then
+        h = max(0, h - (node.contentHeight - child.h))
+      elseif node.kind == "grid" then
+        w, h = node.cellWidth, node.cellHeight
+      elseif node.itemWidth then
+        w, h = node.itemWidth, node.itemHeight
+      elseif node.kind == "wrap" then
+        w, h = min(w, child.share), child.lineHeight
+      end
+      describe(child, entries, trace, index, w, h)
+    end
+  end
+end
+
+function Layout.inspect(root, viewport)
+  local trace = { measured = {}, arranged = {} }
+  local stats = { [traceKey] = trace }
+  local fits = root:arrange(viewport, stats)
+  stats[traceKey] = nil
+  local entries = {}
+  describe(root, entries, trace, nil, viewport.width, viewport.height)
+  return { fits = fits, stats = stats, entries = entries }
 end
 
 return Layout

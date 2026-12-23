@@ -12,6 +12,8 @@ local coin = Layout.box({ width = Layout.fit })
 coin:setContentSize(20, 8)
 local hud = Layout.stack({ children = { coin } })
 hud:arrange(panel)
+local report = Layout.inspect(hud, panel)
+local available = report.entries[1].width.available
 local slots = Layout.grid({ count = 20, cellWidth = 20, cellHeight = 20 })
 slots:arrange(panel)
 local nextSlot = slots:neighbor(1, "right")
@@ -30,6 +32,7 @@ return panel:contains(10, 10)
     server.send(completion_request(2, &uri, source, "Layout."));
     let module = completion_labels(server.output(), 2);
     for item in [
+        "inspect",
         "pick",
         "toLocal",
         "neighbor",
@@ -106,4 +109,11 @@ return panel:contains(10, 10)
     assert_hover_contains(server.output(), 10, "number");
     server.send(hover_request(11, &uri, source, "neighbor"));
     assert_hover_contains(server.output(), 11, "number");
+    server.send(completion_request(12, &uri, source, "report."));
+    let report = completion_labels(server.output(), 12);
+    for field in ["fits", "stats", "entries"] {
+        assert!(report.contains(&field), "{report:?}");
+    }
+    server.send(hover_request(13, &uri, source, "available"));
+    assert_hover_contains(server.output(), 13, "number");
 }

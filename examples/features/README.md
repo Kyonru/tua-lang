@@ -53,7 +53,8 @@ guides cannot silently omit an example.
   See the [Resources guide](../../docs/resources.md) and playable `examples/framework/resources`.
 
 - `src/layout.tua` centers a [pause panel](../../docs/layout.md), tests its
-  bounds after resizing and fits a toolbar around a changing label.
+  bounds after resizing and inspects an overflowing toolbar. Try the
+  [layout playground](../framework/layout-playground) to see the constraints live.
 - `src/motion.tua` uses [Motion and IK](../../docs/motion/index.md)
   to guide a limb and a loose cord. Try the [Soundings workshop](../framework/motion).
 - `src/timers.tua` shows recurring callbacks, cancelable handles, duration

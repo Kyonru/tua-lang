@@ -456,6 +456,9 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   and optional parent. `Layout.toLocal(x, y, transform)` undoes the chain.
   `Layout.neighbor(targets, i, direction, eligible?, override?)` and
   `grid:neighbor(i, direction, eligible?, override?)` return an index or nil.
+  To debug a layout call `Layout.inspect(root, viewport)` in place of
+  `root:arrange(viewport)`. Its report includes fits, stats and visible entries
+  with copied bounds, requested and available sizes, overflow and work counts.
   The optional `tualayout` module does no drawing.
 
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).

@@ -11,6 +11,7 @@ Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar),
 or [anchor an overlay](#position-groups-and-overlays).
 The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
+[Inspect a layout](#inspect-a-layout) to find out why a panel overflows.
 
 Tua bundles `tualayout.lua` when you use `Layout`. In plain Lua, use
 `local Layout = require("tualayout")`. The helper works without LÖVE.
@@ -653,7 +654,8 @@ Call `root:arrange(viewport)` after edits. The result is
 Inspect `overflowX` and `overflowY` on individual nodes for the local excess
 in each direction. A child can overflow while its parent fits. Layout keeps
 fixed sizes and minimums. The game decides whether to hide an optional item,
-use a compact arrangement, scroll or clip.
+use a compact arrangement, scroll or clip. [Inspect the tree](#inspect-a-layout)
+to see how much space each child requested.
 
 ### Reuse unchanged layouts
 
@@ -700,6 +702,70 @@ root. `measured` counts measurement visits, including a second pass when
 wrapping changes a size. It can differ from callback calls. `arranged` counts
 nodes whose bounds were written by placement. A cache hit visits only the
 root. Omit the table when you don't need counters.
+
+## Inspect a layout
+
+When a panel overflows, call `Layout.inspect(root, viewport)` **in place of**
+`root:arrange(viewport)` for that pass. It arranges the tree and returns
+a report. Calling both in sequence measures the second, usually cached pass.
+
+[![Layout playground showing a 260 px destination in 196 px of available space](assets/examples/layout-playground.png)](assets/examples/layout-playground.png)
+
+Run the [layout playground](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/layout-playground)
+and click **Destination**. Its 260 px minimum exceeds the available 196 px.
+The orange hatching marks the 64 px overflow. Drag the slider to **432 px**
+to make the row fit, or press **Space** to watch it expand. The cyan outline
+marks the selected target and the white line follows the animation.
+
+```tua
+local landscape = Layout.box({ width = 124 })
+local destination = Layout.box({ minWidth = 260 })
+local card = Layout.row({
+  padding = 16,
+  gap = 16,
+  children = { landscape, destination },
+})
+local report = Layout.inspect(card, Layout.rect(0, 0, 368, 156))
+local row = report.entries[1]
+local label = report.entries[3]
+assert(label.node == destination and label.width.minimum == 260)
+assert(label.width.available == 196)
+assert(not report.fits and row.overflowX == 64)
+```
+
+The landscape, gap and two padded edges take 172 px. To keep a narrower
+card, reduce the minimum or change the arrangement. Press **C** to see how
+clipping hides excess content while leaving the same overflow in the report.
+
+### Read the report
+
+`report.fits` is the normal arrangement result. `report.stats` holds the
+[work counters](#reuse-unchanged-layouts). `report.entries` lists visible
+nodes in tree order, parent before children. Hidden branches are omitted.
+A count-based grid, fan or arc has one entry for the container, regardless
+of its item count.
+
+| Entry fields | What to check |
+| --- | --- |
+| `node`, `kind`, `parentIndex` | Original node reference, layout kind and one-based parent index. The root has no parent index |
+| `bounds`, `inner`, `gap` | Copied outer and padded rectangles, plus the configured gap |
+| `anchorX`, `anchorY` | Anchor in viewport coordinates. Along a row or column's running axis this marks the start of the child |
+| `width`, `height` | Effective `mode` (fixed, fit or fill), `minimum`, optional `maximum`, fill `weight`, `requested` and `available` |
+| `overflowX`, `overflowY` | Local excess on each axis. Check the parent when a child's minimum forces the whole row to overflow |
+| `measured`, `arranged` | Number of measurement visits and whether placement wrote this node's bounds during this pass |
+
+**Requested** is the preferred size before sharing spare space. Fill starts
+at the minimum, which can be zero. **Available** starts at the viewport or
+parent's inner size. Rows and columns subtract sibling requests and gaps on
+their running axis. Grid, fan and arc children use slot dimensions. Wrapped
+items use the assigned share capped at the inner width and the line height.
+Read `bounds` for the actual result after allocation.
+
+Press **R** to invalidate the playground tree. Recalculated nodes flash gold.
+A cached result can still overflow. **D** returns to ordinary arrangement.
+Inspection copies visible geometry even on cache hits and retains references
+to the live nodes. Release old reports and sample large trees sparingly.
+The guide overlay runs in the example. It sends no reports to VS Code.
 
 ## Rectangle reference
 

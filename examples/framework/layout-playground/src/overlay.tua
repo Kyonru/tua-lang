@@ -1,0 +1,104 @@
+-- LÖVE draws the guides. The game supplies its clip and animated bounds.
+local g = love.graphics
+local cyan = { 0.27, 0.88, 0.93 }
+local coral = { 1, 0.54, 0.33 }
+local function outline(r: LayoutRect)
+  g.rectangle("line", r.x + 0.5, r.y + 0.5, math.max(0, r.width - 1), math.max(0, r.height - 1))
+end
+
+local function hatch(x: number, y: number, width: number, height: number)
+  if width <= 0 or height <= 0 then
+    return
+  end
+  g.push("all")
+  g.intersectScissor(x, y, width, height)
+  for dx = 0, width + height, 8 do
+    g.line(x + dx, y, x + dx - height, y + height)
+  end
+  g.pop()
+end
+
+local function guides(
+  report: LayoutInspection,
+  selected: number,
+  hover: number?,
+  clip: LayoutRect?,
+  highlights: { number }
+)
+  g.push("all")
+  local panel = report.entries[1]
+  local b, inner = panel.bounds, panel.inner
+  g.setColor(0.27, 0.35, 0.93, 0.52)
+  hatch(b.x, b.y, b.width, inner.y - b.y)
+  hatch(b.x, inner.y + inner.height, b.width, b.y + b.height - inner.y - inner.height)
+  hatch(b.x, inner.y, inner.x - b.x, inner.height)
+  hatch(inner.x + inner.width, inner.y, b.x + b.width - inner.x - inner.width, inner.height)
+  g.setColor(0.57, 0.3, 0.87, 0.7)
+  local previous: LayoutEntry? = nil
+  for _, child in ipairs(report.entries) do
+    if child.parentIndex == 1 then
+      if previous and panel.kind == "row" then
+        hatch(child.bounds.x - panel.gap, inner.y, panel.gap, inner.height)
+      elseif previous and panel.kind == "column" then
+        hatch(inner.x, child.bounds.y - panel.gap, inner.width, panel.gap)
+      end
+      previous = child
+    end
+  end
+  g.setColor(0.25, 0.38, 0.55)
+  outline(inner)
+  if panel.overflowX > 0 then
+    local edge = inner.x + inner.width
+    g.setColor(0.97, 0.29, 0.1, 0.26)
+    g.rectangle("fill", edge, inner.y, panel.overflowX, inner.height)
+    g.setColor(0.91, 0.27, 0.12)
+    hatch(edge, inner.y, panel.overflowX, inner.height)
+  end
+  for index, entry in ipairs(report.entries) do
+    if highlights[index] > 0 then
+      g.setColor(1, 0.82, 0.34, 0.22 * highlights[index])
+      g.rectangle("fill", entry.bounds:unpack())
+    end
+    if hover == index and selected ~= index then
+      g.setColor(1, 1, 1)
+      g.setLineWidth(2)
+      outline(entry.bounds)
+    end
+  end
+  if panel.overflowY > 0 then
+    g.setColor(0.91, 0.27, 0.12)
+    hatch(inner.x, inner.y + inner.height, inner.width, panel.overflowY)
+  end
+  if clip then
+    g.setColor(coral)
+    g.setLineWidth(2)
+    for dy = 0, clip.height - 5, 9 do
+      for side = 0, 1 do
+        local x = clip.x + side * clip.width
+        g.line(x, clip.y + dy, x, clip.y + dy + 5)
+      end
+    end
+    for dx = 0, clip.width - 5, 9 do
+      for side = 0, 1 do
+        local y = clip.y + side * clip.height
+        g.line(clip.x + dx, y, clip.x + dx + 5, y)
+      end
+    end
+  end
+  local focus = report.entries[selected]
+  g.setColor(cyan)
+  g.setLineWidth(2)
+  outline(focus.bounds)
+  g.circle("fill", focus.anchorX, focus.anchorY, 5)
+  g.setColor(0.05, 0.21, 0.24)
+  g.circle("fill", focus.anchorX, focus.anchorY, 2)
+  g.pop()
+end
+
+local function presented(bounds: LayoutRect, current: LayoutRect)
+  if math.abs(bounds.width - current.width) > 0.5 then
+    g.setColor(1, 1, 1)
+    outline(current)
+  end
+end
+return { guides = guides, presented = presented }

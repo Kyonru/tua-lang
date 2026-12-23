@@ -39,6 +39,16 @@ assert(name.bounds.width == 556)
 name:invalidate()
 assert(toolbar:arrange(viewport))
 
+-- Inspect instead of arranging when explaining a tight row. The icon,
+-- currency, padding and two gaps leave just 56 units for the name.
+local report = Layout.inspect(toolbar, Layout.rect(0, 0, 300, 96))
+local label = report.entries[3]
+assert(not report.fits and label.node == name)
+local observed: LayoutRect = label.bounds
+assert(observed:contains(observed.x, observed.y))
+assert(label.width.minimum == 80 and label.width.available == 56)
+assert(report.entries[1].overflowX == 24)
+
 -- Measure content at the width left after siblings and padding.
 local words = 9
 local reply = Layout.box({

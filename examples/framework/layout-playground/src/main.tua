@@ -1,0 +1,169 @@
+local Route = require("route")
+local Panel = require("panel")
+local Overlay = require("overlay")
+local controls = input({
+  pointer = true,
+  controls = {
+    guides = { "key:d" },
+    clip = { "key:c" },
+    reset = { "key:r" },
+    swap = { "key:space" },
+    select = { "key:tab" },
+    narrower = { "key:left" },
+    wider = { "key:right" },
+    press = { "mouse:1" },
+    quit = { "key:escape" },
+  },
+})
+
+local image = Layout.box({ width = 124 })
+local destination = Layout.box({ minWidth = 260, anchor = "left" })
+local card = Layout.row({ padding = 16, gap = 16, children = { image, destination } })
+local viewport = Layout.rect(0, 0, 0, 0)
+local bar = Layout.rect(0, 0, 0, 0)
+local clip = Layout.rect(0, 0, 0, 0)
+local presented = Layout.rect(0, 0, 0, 0)
+local width, current = 368, 260
+local guides, clipping, dragging = true, false, false
+local selected = 3
+local hover: number? = nil
+local report: LayoutInspection? = nil
+local stage = 0
+local highlights: { number } = {}
+
+function love.load()
+  controls:attach()
+end
+
+local function resize(x: number, y: number, pressed: boolean)
+  if controls:pressed("swap") then
+    width = width < 432 and 520 or 368
+  elseif controls:pressed("narrower") then
+    width -= 8
+  elseif controls:pressed("wider") then
+    width += 8
+  end
+  if
+    pressed
+    and x >= bar.x - 8
+    and x <= bar.x + bar.width + 8
+    and y >= bar.y
+    and y < bar.y + bar.height
+  then
+    dragging = true
+  end
+  if dragging then
+    width = math.floor(320 + (x - bar.x) / bar.width * 240 + 0.5)
+    dragging = controls:down("press")
+  end
+  width = math.clamp(width, 320, 560)
+end
+
+local function inspect(frame: LayoutInspection, x: number, y: number, pressed: boolean)
+  if controls:pressed("select") then
+    selected = selected % #frame.entries + 1
+  end
+  hover = nil
+  if x >= stage + 18 and x < stage + 306 and y >= 90 and y < 198 then
+    hover = 1 + math.floor((y - 90) / 36)
+  elseif card.bounds:contains(x, y) or not clipping then
+    if presented:contains(x, y) and (not clipping or clip:contains(x, y)) then
+      hover = 3
+    elseif image.bounds:contains(x, y) then
+      hover = 2
+    elseif card.bounds:contains(x, y) then
+      hover = 1
+    end
+  end
+  if pressed and hover then
+    selected = hover
+  end
+end
+
+function love.update(dt: number)
+  controls:update()
+  local x, y = controls:pointer()
+  local pressed = controls:pressed("press")
+  local w, h = love.graphics.getDimensions()
+  local header = pressed and y >= 19 and y < 55
+  if controls:pressed("guides") or (header and x >= stage - 244 and x < stage - 130) then
+    guides = not guides
+  end
+  if controls:pressed("clip") or (header and x >= stage - 122 and x < stage - 26) then
+    clipping = not clipping
+  end
+  if controls:pressed("quit") then
+    love.event.quit()
+  end
+  stage = guides and w - 324 or w
+  Layout.rect(math.floor(stage / 2) - 220, h - 149, 440, 26, bar)
+  resize(x, y, pressed)
+  local left = math.floor((stage - math.max(width, 432)) / 2)
+  Layout.rect(left, math.floor((h - 252) / 2), width, 156, viewport)
+  if guides then
+    if controls:pressed("reset") then
+      card:invalidate()
+    end
+    report = Layout.inspect(card, viewport)
+    -- Keep the flash visible briefly. Counters always describe this pass.
+    for i, entry in ipairs(report.entries) do
+      highlights[i] = (entry.measured > 0 or entry.arranged) and 1
+        or math.max(0, (highlights[i] or 0) - dt * 4)
+    end
+  else
+    if report then
+      highlights = {}
+    end
+    report = nil
+    card:arrange(viewport)
+  end
+  card.bounds:inset(16, clip)
+  local target = destination.bounds
+  current = math.damp(current, target.width, 9, dt)
+  if math.abs(current - target.width) < 0.5 then
+    current = target.width
+  end
+  Layout.rect(target.x, target.y, current, target.height, presented)
+  if report then
+    inspect(report, x, y, pressed)
+  end
+end
+
+function love.draw()
+  local g = love.graphics
+  local h = love.graphics.getHeight()
+  g.clear(0.065, 0.082, 0.11)
+  Panel.chrome(stage, h, guides, clipping)
+  Route.draw(card.bounds, image.bounds, presented, clipping and clip or nil)
+  if report then
+    Overlay.guides(report, selected, hover, clipping and clip or nil, highlights)
+    Overlay.presented(destination.bounds, presented)
+    local row = report.entries[1]
+    local focus = report.entries[selected].bounds
+    Panel.dimension(focus.x, viewport.y - 30, focus.width, Panel.px(focus.width), false)
+    if row.overflowX > 0 then
+      Panel.dimension(
+        clip.x + clip.width,
+        viewport.y + 177,
+        row.overflowX,
+        "+" .. Panel.px(row.overflowX),
+        true
+      )
+    end
+    Panel.inspector(stage, h, report, selected, hover)
+  end
+  Panel.slider(bar, width, (width - 320) / 240)
+end
+
+function love.quit()
+  controls:detach()
+  Panel.dispose()
+  Route.dispose()
+end
+
+return {
+  snapshot = function()
+    return report, selected, presented.width, clipping
+  end,
+  bar = bar,
+}
