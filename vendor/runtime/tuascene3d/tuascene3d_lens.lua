@@ -364,8 +364,19 @@ local function render(world, camera, renderSolid, items, paint, background, foli
     })
     depth:setFilter("nearest", "nearest")
   end
-  plan.scale =
-    renderSolid(world, camera, scene, items, paint, false, background, depth, foliage, ramp)
+  plan.scale = renderSolid(
+    world,
+    camera,
+    scene,
+    items,
+    paint,
+    false,
+    background,
+    depth,
+    foliage,
+    ramp,
+    plan.waters
+  )
   if not plan.blur then
     return
   end
@@ -404,7 +415,7 @@ local function render(world, camera, renderSolid, items, paint, background, foli
   pass(color, blurred, coverage, bokeh, 1, 1)
 end
 
-function Lens.draw(world, camera, renderSolid, items, paint, background, foliage, ramp)
+function Lens.draw(world, camera, renderSolid, items, paint, background, foliage, ramp, waters)
   local g = love.graphics
   local pixelHeight = camera.lensHeight
   local width, height
@@ -445,6 +456,7 @@ function Lens.draw(world, camera, renderSolid, items, paint, background, foliage
     dof = dof,
     largest = largest,
     divisor = divisor,
+    waters = waters,
   }
   g.push("all")
   local ok, message =

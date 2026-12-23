@@ -2,8 +2,9 @@
 
 A small low-poly island seen through a miniature lens. Walk a hiker across
 the beach, along the trail and out onto the dock, past pines, round trees,
-rocks and a cabin under a snowy peak. Everything is built in code from
-flat-colored triangles. The scene shows the Scene3D
+rocks and a cabin under a snowy peak. The sea washes up and down the beach
+and draws foam where it meets the sand, the dock posts and the rocks.
+Everything is built in code from flat-colored triangles. The scene shows the Scene3D
 [pixel view, tilt-shift and depth of field](../../../docs/experimental-3d/lens.md),
 and it plays with a keyboard and mouse or a gamepad, including on a handheld.
 
@@ -82,7 +83,7 @@ A hidden heightfield with the same heights carries the hiker and answers
 clicks, so a click focuses on the facet under the pointer. Hidden boxes block
 the cabin, the trees and the rocks, and invisible rails along the dock keep
 the hiker on its planks. A step counts only if it ends on support above the
-water, so the hiker walks the beach but not into the sea.
+water's resting level, so the hiker walks the beach but not into the sea.
 
 ## Test
 
@@ -90,5 +91,6 @@ From the repository root, `make scene3d-island-replay` replays the keyboard
 and mouse controls in LÖVE. It opens a window. The replay also walks a hiker
 to the shore, toward the cabin and to the end of the dock, and checks where
 each walk stops. It walks the hiker under each lighting profile and counts
-the shadow passes: one per frame for Dynamic, none for the others. `python3 scripts/render-lens-figures.py` renders the figures
-in the lens guide from `tests/figures.lua`.
+the shadow passes: one per frame for Dynamic, none for the others. `python3 scripts/render-island-figures.py` renders the figures
+in the lens guide from `tests/figures.lua` and the shore figure in the surfaces guide from
+`tests/shore-figure.lua`.

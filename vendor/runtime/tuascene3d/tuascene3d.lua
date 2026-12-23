@@ -290,10 +290,17 @@
 ---@field x number world velocity along X
 ---@field z number world velocity along Z
 
+---@class SceneWaterShore
+---@field rise number Total height the water climbs up the shore and falls back, in world units, from 0 to 1.
+---@field period? number Seconds per wash. Defaults to 5.
+---@field foam? number Water thickness along the view that draws as foam, in world units. Defaults to 0.12.
+---@field clarity? number Water thickness along the view at which the water becomes opaque, in world units. Defaults to 0.6.
+
 ---@class SceneWaterSpec
 ---@field center ScenePoint center of the water plane
 ---@field size SceneWaterSize
 ---@field terrain? SceneHeightfield
+---@field shore? SceneWaterShore Wash the water up and down the shore around its resting level.
 ---@field shape? "ellipse"
 ---@field reflection? Image|Canvas alpha silhouette panorama
 
@@ -305,6 +312,7 @@
 
 ---@class SceneWaterSurface
 ---@field depthAt fun(self: SceneWaterSurface, x: number, z: number): number
+---@field level fun(self: SceneWaterSurface): number Current height of the surface.
 ---@field disturb fun(self: SceneWaterSurface, x: number, z: number, options: SceneWaterImpulse): boolean
 ---@field wakeEmitter fun(self: SceneWaterSurface): SceneWakeEmitter
 ---@field update fun(self: SceneWaterSurface, dt: number, wind?: SceneWaterWind)
@@ -1208,7 +1216,7 @@ function World:release()
     self.billboardBuffer.mesh:release()
   end
   self.billboardBuffer, self.paintRows = nil, nil
-  for _, key in ipairs({ "mesh", "shader", "fogShader", "foliageShader", "fogFoliageShader", "shaderRamp", "fogShaderRamp", "foliageShaderRamp", "fogFoliageShaderRamp", "target", "fieldShader", "fieldFogShader", "paintMesh", "paintInstances" }) do
+  for _, key in ipairs({ "mesh", "shader", "fogShader", "foliageShader", "fogFoliageShader", "shaderRamp", "fogShaderRamp", "foliageShaderRamp", "fogFoliageShaderRamp", "target", "fieldShader", "fieldFogShader", "paintMesh", "paintInstances", "waterShader", "fogWaterShader", "shoreDepth" }) do
     if self[key] then
       self[key]:release()
       self[key] = nil
@@ -1938,12 +1946,18 @@ extern highp vec3 forwardAxis;
 extern vec3 rightAxis, upAxis;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
+#ifdef SCENE_WATER
+varying highp float waterDistance;
+#endif
 vec4 projectWorld(mat4 transformProjection, vec3 position3d) {
   vec3 delta = position3d - eye;
   float z = dot(delta, forwardAxis);
 #ifdef SCENE_FOG
   fogDepth = z;
   fogOffset = delta;
+#endif
+#ifdef SCENE_WATER
+  waterDistance = z;
 #endif
   float w = mix(1.0, z, perspective);
   vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
@@ -2225,12 +2239,57 @@ extern vec4 outlineUV; // local offset per axis, then atlas UV span per local un
 extern highp vec3 eye;
 #endif
 ]] .. fogSource .. [[
+#ifdef SCENE_WATER
+varying highp float waterDistance;
+extern LOVE_HIGHP_OR_MEDIUMP Image sceneDepth;
+extern LOVE_HIGHP_OR_MEDIUMP vec2 depthScale, sceneSize;
+extern vec4 shoreFoam; // band, clear depth, clock, daylight
+extern vec2 waterExtent;
+// LOVE's GLSL 1 Texel has default-precision parameters, which cannot hold a
+// far depth on OpenGL ES. Call the built-in sampler, then restore the alias
+// that lets effect() name its sampler texture.
+#ifdef texture
+#undef texture
+#define SCENE_WATER_ALIAS
+#endif
+LOVE_HIGHP_OR_MEDIUMP float sceneDepthAt(LOVE_HIGHP_OR_MEDIUMP vec2 at) {
+#if __VERSION__ >= 130
+  return texture(sceneDepth, at).r;
+#else
+  return texture2D(sceneDepth, at).r;
+#endif
+}
+#ifdef SCENE_WATER_ALIAS
+#define texture love_texture
+#endif
+vec4 shadeWater(vec4 water, vec2 uv, vec2 screen) {
+  LOVE_HIGHP_OR_MEDIUMP float d = sceneDepthAt(screen / sceneSize);
+  LOVE_HIGHP_OR_MEDIUMP float behind =
+    depthScale.y > 0.5 ? depthScale.x / max(1.0 - d, 1e-7) : depthScale.x * d;
+  // Distance along the view from the surface to whatever lies under it.
+  float thickness = behind - waterDistance;
+  if (thickness <= 0.0) discard;
+  vec2 p = (uv - 0.5) * waterExtent;
+  float clock = shoreFoam.z;
+  float wobble = 0.5 * sin(p.x * 1.7 + p.y * 0.9 + clock)
+               + 0.5 * sin(p.y * 2.3 - p.x * 1.1 - clock * 0.8);
+  float band = shoreFoam.x * (1.0 + 0.3 * wobble);
+  float foam = 1.0 - smoothstep(band * 0.85, band, thickness);
+  float alpha = mix(0.45, 1.0, smoothstep(0.0, max(shoreFoam.y, 1e-4), thickness));
+  vec3 froth = vec3(0.97, 0.97, 0.9) * (0.6 + 0.4 * clamp(shoreFoam.w, 0.0, 1.0));
+  vec3 rgb = mix(water.rgb, froth, foam);
+  return vec4(shadeFog(rgb, screen), max(alpha, foam));
+}
+#endif
 float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
   vec2 p = spriteLocalUV + delta;
   if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) return 0.0;
   return Texel(texture, uv + delta * outlineUV.zw).a;
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
+#ifdef SCENE_WATER
+  return shadeWater(Texel(texture, uv) * color, uv, screen);
+#else
 #ifdef SCENE_FOLIAGE
   if (foliageEnabled) {
     vec3 leaf = shadeLeaf(uv);
@@ -2278,6 +2337,7 @@ vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
     }
   }
   return vec4(shadeFog(rgb, screen), 1.0);
+#endif
 }
 ]]
 
@@ -2700,6 +2760,14 @@ end
 
 function Frame:water(surface, daylight)
   surface:_draw(self, daylight)
+end
+
+-- Water with a moving shore draws after the opaque layers so that it can
+-- read their depth.
+function Frame:_shore(surface)
+  local item = table.remove(self.items)
+  item.shore = surface
+  self.waters[#self.waters + 1] = item
 end
 
 -- World directions are normalized. A zero uniform selects the per-pixel view direction.
@@ -3165,10 +3233,96 @@ local function bindFog(shader, fog)
   shader:sendColor("fogFar", fog.far)
 end
 
-local function renderSolid(world, camera, target, items, paint, preserveColor, background, depthTarget, foliage, ramp)
-  local g = love.graphics
+local shoreDepthFormat
+
+-- A readable depth attachment for water that reads the scene under it, or
+-- nil when the target or the system cannot provide one.
+local function shoreDepth(world, target, depthTarget)
   if depthTarget then
-    g.setCanvas({ target, depthstencil = depthTarget })
+    return depthTarget:isReadable() and depthTarget or nil
+  end
+  if target:getMSAA() > 1 then
+    return nil
+  end
+  if shoreDepthFormat == nil then
+    shoreDepthFormat = false
+    local formats = love.graphics.getCanvasFormats(true)
+    for _, format in ipairs({ "depth24", "depth32f", "depth16" }) do
+      if formats[format] then
+        shoreDepthFormat = format
+        break
+      end
+    end
+  end
+  if not shoreDepthFormat then
+    return nil
+  end
+  local w, h = target:getDimensions()
+  local depth = world.shoreDepth
+  if not depth or depth:getWidth() ~= w or depth:getHeight() ~= h then
+    if depth then
+      depth:release()
+    end
+    depth =
+      love.graphics.newCanvas(w, h, { format = shoreDepthFormat, readable = true, dpiscale = 1 })
+    depth:setFilter("nearest", "nearest")
+    world.shoreDepth = depth
+  end
+  return depth
+end
+
+-- Blend each shore surface over the finished opaque layers. The pass reads
+-- their depth, then writes the surface depth back for later layers and the
+-- lens.
+local function drawShore(world, camera, target, waters, depth, far, fog, shader)
+  local g = love.graphics
+  local key = fog and "fogWaterShader" or "waterShader"
+  local water = world[key]
+  if not water then
+    local define = "#define SCENE_WATER\n" .. (fog and "#define SCENE_FOG\n" or "")
+    water = g.newShader(define .. cutoutShader, define .. vertexShader)
+    world[key] = water
+  end
+  g.setCanvas(target)
+  g.setDepthMode()
+  g.setBlendMode("alpha", "alphamultiply")
+  g.setShader(water)
+  bindView(water, camera, target)
+  water:send("orthoFar", far)
+  if fog then
+    bindFog(water, fog)
+  end
+  water:send("sceneDepth", depth)
+  water:send("depthScale", {
+    camera.perspective and camera.near or far,
+    camera.perspective and 1 or 0,
+  })
+  water:send("sceneSize", { target:getWidth(), target:getHeight() })
+  water:send("meshEnabled", true)
+  for _, item in ipairs(waters) do
+    assert(item.mesh.buffer, "submitted mesh was released before drawing")
+    local color = item.color or white
+    g.setColor(color[1], color[2], color[3], 1)
+    item.shore:_bindShore(water)
+    water:send("meshRowX", item[1])
+    water:send("meshRowY", item[2])
+    water:send("meshRowZ", item[3])
+    g.draw(item.mesh.buffer)
+  end
+  g.setCanvas({ target, depthstencil = depth })
+  g.setShader(shader)
+  g.setColorMask(false, false, false, false)
+  g.setDepthMode("less", true)
+  g.setBlendMode("replace")
+  drawSprites(world, waters, shader)
+  g.setColorMask(true, true, true, true)
+end
+
+local function renderSolid(world, camera, target, items, paint, preserveColor, background, depthTarget, foliage, ramp, waters)
+  local g = love.graphics
+  local shoreTarget = waters and #waters > 0 and shoreDepth(world, target, depthTarget) or nil
+  if depthTarget or shoreTarget then
+    g.setCanvas({ target, depthstencil = depthTarget or shoreTarget })
   else
     g.setCanvas({ target, depth = true })
   end
@@ -3251,6 +3405,9 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
         end
       end
     end
+    for _, item in ipairs(waters or {}) do
+      far = math.max(far, item.far)
+    end
   end
   for _, item in ipairs(paint or {}) do
     far = math.max(far, item.depth + item.radius + 1)
@@ -3284,6 +3441,17 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
   if world.fieldCount and world.fieldCount > 0 then
     require("tuascene3d_field").draw(world, camera, target, far, projectionSource, fogSource, bindView, bindFog)
     g.setShader(shader)
+  end
+  if waters and #waters > 0 then
+    if shoreTarget then
+      drawShore(world, camera, target, waters, shoreTarget, far, fog, shader)
+    else
+      -- Without a readable depth the surface draws as opaque.
+      g.setShader(shader)
+      g.setDepthMode("less", true)
+      g.setBlendMode("replace")
+      drawSprites(world, waters, shader, foliage)
+    end
   end
   if paint and #paint > 0 then
     table.sort(paint, function(a, b)
@@ -3329,30 +3497,31 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
 end
 
 local function drawSolid(world, camera, submit, destination, depthTarget)
-  local items, paint, background, foliage, ramp
+  local items, paint, background, foliage, ramp, waters
   if submit or world.sun then
-    items, paint = {}, {}
-    local frame = setmetatable({ camera = camera, items = items, paint = paint }, Frame)
+    items, paint, waters = {}, {}, {}
+    local frame =
+      setmetatable({ camera = camera, items = items, paint = paint, waters = waters }, Frame)
     if world.sun then world.sun:foliage(frame, love.timer.getTime()) end
     local ok, message = true, nil
     if world.liveParticles then require("tuascene3d_particles").draw(world, frame) end
     if submit then ok, message = pcall(submit, frame) end
     background, foliage, ramp = frame.sky, frame.foliageExtension, frame.usesRamp
-    frame.items, frame.camera, frame.paint, frame.sky = nil, nil, nil, nil
+    frame.items, frame.camera, frame.paint, frame.sky, frame.waters = nil, nil, nil, nil, nil
     if not ok then
       error(message, 0)
     end
   end
-  if (world.fieldCount or 0) == 0 and not depthTarget and not background and not (world.sun and #world.sun.models > 0) and #world.visible == 0 and (not items or #items + #paint == 0) then
+  if (world.fieldCount or 0) == 0 and not depthTarget and not background and not (world.sun and #world.sun.models > 0) and #world.visible == 0 and (not items or #items + #paint + #waters == 0) then
     return
   end
   local g = love.graphics
   local w, h = math.ceil(camera.width), math.ceil(camera.height)
   if destination then
-    return renderSolid(world, camera, destination, items, paint, true, background, depthTarget, foliage, ramp)
+    return renderSolid(world, camera, destination, items, paint, true, background, depthTarget, foliage, ramp, waters)
   end
   if camera.lensHeight or camera.tiltShift or camera.depthOfField then
-    return require("tuascene3d_lens").draw(world, camera, renderSolid, items, paint, background, foliage, ramp)
+    return require("tuascene3d_lens").draw(world, camera, renderSolid, items, paint, background, foliage, ramp, waters)
   end
   local target = world.target
   if not target or target:getWidth() ~= w or target:getHeight() ~= h then
@@ -3364,7 +3533,7 @@ local function drawSolid(world, camera, submit, destination, depthTarget)
     target = replacement
   end
   g.push("all")
-  local ok, message = pcall(renderSolid, world, camera, target, items, paint, false, background, nil, foliage, ramp)
+  local ok, message = pcall(renderSolid, world, camera, target, items, paint, false, background, nil, foliage, ramp, waters)
   g.pop()
   if not ok then
     error(message, 0)

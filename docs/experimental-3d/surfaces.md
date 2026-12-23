@@ -230,6 +230,48 @@ A literal `Scene3D.waterSurface` member reference includes the water helper and 
 shader. If selecting the factory using a computed key, explicitly require `tuascene3d_water`
 alongside Scene3D to declare the package dependency.
 
+### Wash water up a shore
+
+Add `shore` settings to move the water up and down around its resting level and draw foam
+where it meets the ground. Each wash rushes up the shore for the first 30 percent of its
+period, then slowly draws back. A new surface starts at its lowest point.
+
+```tua
+local sea = Scene3D.waterSurface({
+  center = { x = 0, y = 0, z = 0 },
+  size = { x = 90, z = 90 },
+  terrain = field,
+  shore = {
+    rise = 0.16,
+    period = 5,
+  },
+})
+```
+
+![Water washes up the beach and draws foam where it meets the sand, the dock posts and a stone](../assets/experimental-3d/water/water-shore.gif)
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `rise` | Required | Height from the lowest to the highest water in world units, from 0 to 1. Half of it lies above the resting level and half below. |
+| `period` | 5 | Seconds per wash. |
+| `foam` | 0.12 | Draw foam where the water is thinner than this along the view, in world units. |
+| `clarity` | 0.6 | Thickness along the view at which the water stops showing the ground under it. |
+
+A shore surface draws after the opaque layers of each view and reads their depth. For each
+pixel it measures the water between the surface and whatever lies under it along the view.
+Where that thickness is below `foam`, the pixel draws as solid foam. The foam therefore
+follows the waterline up the beach and also rings dock posts, rocks and wading characters.
+Thin water shows the ground through it. After the water, the pass writes the surface depth,
+so billboards and depth of field treat the water as a surface.
+
+Call `update` once per simulation update to move the water. `pond:level()` returns the
+current water height. `depthAt` and wakes measure from that height.
+
+Reading the scene depth needs a readable depth canvas without multisampling. In a world with
+`msaa`, in a direct draw into a multisampled canvas or a depth target that cannot be read,
+and on a system without readable depth formats, the surface draws as opaque water. It still
+rises and falls, but draws no foam at the waterline.
+
 ## Draw foliage with a cutout material
 
 Create the material once and share it across plants. A horizontal ramp selects the

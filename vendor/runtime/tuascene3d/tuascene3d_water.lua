@@ -4,10 +4,17 @@ extern float hasReflection;
 extern vec3 eye;
 extern vec2 windDirection, extent;
 extern float phase, windStrength, daylight;
+#ifdef SHORE
+// Current height of the surface above its resting level.
+extern float rise;
+#endif
 
 vec4 effect(vec4 tint, Image state, vec2 uv, vec2 screen) {
   vec3 sampleData = Texel(state, uv).rgb;
   float depth = sampleData.r;
+#ifdef SHORE
+  depth += rise;
+#endif
   float ripple = sampleData.g - 0.502;
   vec2 p = (uv - 0.5) * extent;
   float along = dot(p, windDirection);
@@ -41,12 +48,27 @@ vec4 effect(vec4 tint, Image state, vec2 uv, vec2 screen) {
               * smoothstep(0.30, 0.65, curl) * windStrength;
   float glint = max(fleck, smoothstep(0.035, 0.12, ripple));
   water = mix(water, vec3(0.81, 0.95, 0.82), glint * (0.39 + 0.35 * clamp(daylight, 0.0, 1.0)));
+#ifndef SHORE
+  // Painted bank foam. A moving shore instead draws foam in the scene's
+  // water pass, where the surface meets the ground.
   float bank = depth - 0.068 - bend * 0.031 - wave * 0.021;
   float foam = (1.0 - smoothstep(0.008, 0.037, abs(bank))) * smoothstep(-0.38, 0.32, curl + bend * 0.6);
   water = mix(water, vec3(0.94, 0.94, 0.71), foam * 0.9);
+#endif
   return vec4(water, 1.0);
 }
 ]]
+
+-- Water level through one wash, from -0.5 to 0.5 of the rise: a quick rush
+-- up the shore for the first 30 percent, then a slower pull back.
+local function washLevel(s)
+  if s < 0.3 then
+    local k = s / 0.3
+    return 0.5 - (1 - k) * (1 - k)
+  end
+  local k = (s - 0.3) / 0.7
+  return 0.5 - k * k * (3 - 2 * k)
+end
 
 local function finite(n)
   return type(n) == "number" and n == n and math.abs(n) < math.huge
@@ -57,7 +79,25 @@ local function create(spec, indexedMesh)
   assert(c and finite(c.x) and finite(c.y) and finite(c.z), "waterSurface needs a finite center")
   assert(size and finite(size.x) and size.x > 0 and finite(size.z) and size.z > 0, "expected positive water extents")
   assert(spec.shape == nil or spec.shape == "ellipse", "unsupported water shape")
+  local shore = spec.shore
+  local shoreRise, shorePeriod, shoreFoam, shoreClarity = 0, 5, 0.12, 0.6
+  if shore ~= nil then
+    assert(type(shore) == "table", "expected shore settings")
+    shoreRise = shore.rise
+    shorePeriod = shore.period or shorePeriod
+    shoreFoam = shore.foam or shoreFoam
+    shoreClarity = shore.clarity or shoreClarity
+    assert(
+      finite(shoreRise) and shoreRise >= 0 and shoreRise <= 1,
+      "shore rise must be from 0 to 1"
+    )
+    assert(finite(shorePeriod) and shorePeriod > 0, "shore period must be positive")
+    assert(finite(shoreFoam) and shoreFoam > 0, "shore foam must be positive")
+    assert(finite(shoreClarity) and shoreClarity >= 0, "shore clarity must not be negative")
+  end
   local cx, cz, level, rx, rz = c.x, c.z, c.y, size.x / 2, size.z / 2
+  -- Current offset of the surface from its resting level.
+  local rise = shore and shoreRise * washLevel(0) or 0
   local terrain = spec.terrain
   assert(terrain == nil or type(terrain.surface) == "function", "expected a heightfield")
   local function ground(x, z)
@@ -70,7 +110,7 @@ local function create(spec, indexedMesh)
   local function depthAt(_, x, z)
     assert(finite(x) and finite(z), "expected finite water coordinates")
     if outside(x, z) then return 0 end
-    return math.max(0, level - ground(x, z))
+    return math.max(0, level + rise - ground(x, z))
   end
   local w, h = 49, 37
   local current, previous, depths, wet = {}, {}, {}, {}
@@ -82,7 +122,7 @@ local function create(spec, indexedMesh)
       local x, z = cx + rx * (2 * col / (w - 1) - 1), cz + rz * (2 * row / (h - 1) - 1)
       local i = row * w + col + 1
       current[i], previous[i] = 0, 0
-      depths[i] = depthAt(nil, x, z)
+      depths[i] = outside(x, z) and 0 or math.max(0, level - ground(x, z))
       if depths[i] > 0 and col > 0 and row > 0 and col < w - 1 and row < h - 1 then
         wet[#wet + 1] = i
       end
@@ -108,7 +148,7 @@ local function create(spec, indexedMesh)
   local surfaceScale = 3
   local canvas = g.newCanvas(w * surfaceScale, h * surfaceScale, { dpiscale = 1 })
   canvas:setFilter("linear", "linear")
-  local shader = g.newShader(waterShader)
+  local shader = g.newShader(shore and "#define SHORE\n" .. waterShader or waterShader)
   local direction = { 1, 0 }
   local view = { 0, 0, 0 }
   shader:send("extent", { rx * 2, rz * 2 })
@@ -120,7 +160,7 @@ local function create(spec, indexedMesh)
   end
   setReflection(nil, spec.reflection)
   local mesh = indexedMesh(canvas, vertices, indices, true)
-  local center = { x = cx, y = level, z = cz }
+  local center = { x = cx, y = level + rise, z = cz }
   local pose = { position = center }
   local function impulse(x, z, strength)
     local u, v = (x - cx) / rx, (z - cz) / rz
@@ -147,7 +187,8 @@ local function create(spec, indexedMesh)
       if lastX and lastZ then
         local dx, dz = x - lastX, z - lastZ
         local distance = math.sqrt(dx * dx + dz * dz)
-        if distance > 1.0 or outside(x, z) or feet >= level or ground(x, z) >= level then
+        local surface = level + rise
+        if distance > 1.0 or outside(x, z) or feet >= surface or ground(x, z) >= surface then
           travel = 0
         elseif distance > 0 then
           local pace = math.min(1, distance / math.max(dt, 0.001) / 8)
@@ -175,6 +216,7 @@ local function create(spec, indexedMesh)
   end
   local dirty = true
   local phase, directionX, directionZ, windStrength = 0, 1, 0, 0
+  local washTime, shoreClock = 0, 0
   local function update(_, dt, wind)
     assert(live and finite(dt) and dt >= 0, "expected a live surface and nonnegative dt")
     local wx, wz = 0, 0
@@ -188,6 +230,14 @@ local function create(spec, indexedMesh)
     end
     windStrength = math.min(1, speed * 0.4)
     phase = (phase + speed * dt) % (20 * math.pi)
+    if shore then
+      washTime = (washTime + dt) % shorePeriod
+      shoreClock = (shoreClock + dt) % (40 * math.pi)
+      rise = shoreRise * washLevel(washTime / shorePeriod)
+      center.y = level + rise
+      -- Repaint the depth bands without uploading the wave grid again.
+      version = version + 1
+    end
     elapsed = math.min(0.15, elapsed + dt)
     while elapsed >= 0.05 do
       elapsed = elapsed - 0.05
@@ -213,10 +263,12 @@ local function create(spec, indexedMesh)
       1
   end
   local lastVersion, lastX, lastY, lastZ, lastSun
+  local light = 1
   local function texture(_, eye, sun)
     assert(live and eye and finite(eye.x) and finite(eye.y) and finite(eye.z), "expected a live surface and eye position")
     sun = sun or 1
     assert(finite(sun), "expected finite light intensity")
+    light = sun
     if dirty then
       data:mapPixel(pixel)
       image:replacePixels(data)
@@ -242,6 +294,9 @@ local function create(spec, indexedMesh)
       shader:send("windDirection", direction)
       shader:send("windStrength", windStrength)
       shader:send("phase", phase)
+      if shore then
+        shader:send("rise", rise)
+      end
       g.draw(image, 0, 0, 0, surfaceScale, surfaceScale)
       g.pop()
     end
@@ -250,6 +305,17 @@ local function create(spec, indexedMesh)
   local function draw(self, frame, sun)
     texture(self, frame.camera.eye, sun)
     frame:mesh(mesh, pose)
+    if shore then
+      frame:_shore(self)
+    end
+  end
+  local foamSettings, extent = { 0, 0, 0, 0 }, { rx * 2, rz * 2 }
+  -- Settings for the scene's depth-reading water pass.
+  local function bindShore(_, target)
+    foamSettings[1], foamSettings[2] = shoreFoam, shoreClarity
+    foamSettings[3], foamSettings[4] = shoreClock, light
+    target:send("shoreFoam", foamSettings)
+    target:send("waterExtent", extent)
   end
   local function release()
     if not live then return end
@@ -266,9 +332,13 @@ local function create(spec, indexedMesh)
       return impulse(x, z, options.strength)
     end,
     depthAt = depthAt,
+    level = function()
+      return level + rise
+    end,
     wakeEmitter = wakeEmitter,
     update = update,
     _draw = draw,
+    _bindShore = bindShore,
     release = release,
     texture = texture,
     setReflection = setReflection,

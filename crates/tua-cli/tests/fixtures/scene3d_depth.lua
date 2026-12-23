@@ -1275,6 +1275,171 @@ end
 
 -- A slanted sun casts a block's shadow onto flat ground. Each shadow filter
 -- darkens the same ground, and a model that stops casting leaves no shadow.
+local function verifyShoreWater()
+  local world = scene.world()
+  -- The bed rises 0.25 per unit along X and meets the resting level at x = 0.
+  local beach = scene.heightfield({
+    originX = -4,
+    originZ = -4,
+    cellsX = 1,
+    cellsZ = 1,
+    spacingX = 8,
+    spacingZ = 8,
+  }, { -1, 1, -1, 1 })
+  world:addTerrain(beach, { color = { 1, 0.2, 0.2 } })
+  local spec = {
+    center = { x = 0, y = 0, z = 0 },
+    size = { x = 16, z = 16 },
+    terrain = beach,
+    shore = {
+      rise = 0.4,
+      period = 4,
+      foam = 0.15,
+      clarity = 0.6,
+    },
+  }
+  local pond = scene.waterSurface(spec)
+  local camera = scene.camera({ projection = "orthographic", span = 10 })
+  camera:setViewport(0, 0, 128, 128)
+  camera:lookAt({ x = 0, y = 5, z = 0.001 }, { x = 0, y = 0, z = 0 })
+  local target = g.newCanvas(128, 128)
+  local function submit(frame)
+    frame:water(pond)
+  end
+  local function capture(view, withWater, depthTarget)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 0)
+    g.setCanvas()
+    local scale = world:draw(view, "solid", withWater and submit or nil, target, depthTarget)
+    return target:newImageData(), scale
+  end
+  local function at(pixels, x, z)
+    local screen = camera:project({ x = x, y = 0, z = z })
+    return pixels:getPixel(math.floor(screen.x), math.floor(screen.y))
+  end
+  local function foamBetween(pixels, from, to)
+    for step = 0, 40 do
+      local x = from + (to - from) * step / 40
+      local r, green, b = at(pixels, x, 0)
+      if math.min(r, green, b) > 0.85 then
+        return x
+      end
+    end
+  end
+  -- A wash starts at its lowest point, 0.2 under the resting level.
+  assert(math.abs(pond:level() + 0.2) < 1e-9)
+  assert(pond:depthAt(0.5, 0) == 0)
+  local bare = capture(camera, false)
+  local wet = capture(camera, true)
+  local sandR, sandG, sandB = at(bare, 2, 0)
+  local dryR, dryG, dryB = at(wet, 2, 0)
+  assert(dryR == sandR and dryG == sandG and dryB == sandB, "dry sand stays untouched")
+  -- The surface meets the bed at x = -0.8, and the band is 0.15 deep there.
+  local foam = foamBetween(wet, -1.8, -0.6)
+  assert(foam and foam > -1.7 and foam < -0.7, "foam marks the waterline")
+  local deep = at(wet, -3.6, 0)
+  local shallow = at(wet, -2, 0)
+  assert(
+    shallow > deep + 0.05 and shallow < at(bare, -2, 0),
+    "the sand shows through shallow water"
+  )
+  wet:release()
+  -- A quick rush lifts the water to its highest point after 30 percent of the period.
+  pond:update(1.2)
+  assert(math.abs(pond:level() - 0.2) < 1e-6)
+  assert(math.abs(pond:depthAt(0.5, 0) - 0.075) < 1e-6)
+  local high = capture(camera, true)
+  local highFoam = foamBetween(high, -0.2, 1)
+  assert(highFoam and highFoam > -0.1 and highFoam < 0.9, "the waterline follows the tide")
+  local coveredR, coveredG, coveredB = at(high, 0.5, 0)
+  local sandR2, sandG2, sandB2 = at(bare, 0.5, 0)
+  assert(
+    coveredR ~= sandR2 or coveredG ~= sandG2 or coveredB ~= sandB2,
+    "rising water covers the sand"
+  )
+  high:release()
+  -- The pass writes the surface depth back for later layers and the lens.
+  local format
+  local formats = g.getCanvasFormats(true)
+  for _, name in ipairs({ "depth24", "depth32f", "depth16" }) do
+    if formats[name] and not format then
+      format = name
+    end
+  end
+  local depth = g.newCanvas(128, 128, { format = format, readable = true })
+  local _, far = capture(camera, true, depth)
+  local probe = g.newCanvas(128, 128)
+  g.setCanvas(probe)
+  g.clear(0, 0, 0, 1)
+  g.setColor(1, 1, 1, 1)
+  g.setBlendMode("replace")
+  g.draw(depth)
+  g.setBlendMode("alpha")
+  g.setCanvas()
+  local depths = probe:newImageData()
+  local stored = at(depths, -3.6, 0)
+  local surface, bed = (5 - pond:level()) / far, (5 + 0.9) / far
+  assert(math.abs(stored - surface) < math.abs(stored - bed), "the depth holds the water surface")
+  depths:release()
+  -- From an angle, a post standing in deep water gets a ring of foam.
+  local view = scene.camera({ projection = "perspective", fovY = math.rad(50) })
+  view:setViewport(0, 0, 128, 128)
+  view:lookAt({ x = -3, y = 3, z = 4 }, { x = -3, y = 0, z = 0 })
+  local function foamNearPost()
+    local pixels = capture(view, true)
+    local center = view:project({ x = -3, y = pond:level(), z = 0 })
+    local count = 0
+    for y = math.max(0, math.floor(center.y) - 12), math.min(127, math.floor(center.y) + 12) do
+      for x = math.max(0, math.floor(center.x) - 12), math.min(127, math.floor(center.x) + 12) do
+        local r, green, b = pixels:getPixel(x, y)
+        if math.min(r, green, b) > 0.85 then
+          count = count + 1
+        end
+      end
+    end
+    pixels:release()
+    return count
+  end
+  assert(foamNearPost() == 0, "open water has no foam")
+  local post = world:addBox({
+    center = { x = -3, y = 0, z = 0 },
+    size = { x = 0.4, y = 3, z = 0.4 },
+    color = { 0.1, 0.1, 0.1 },
+  })
+  assert(foamNearPost() > 0, "foam rings a post")
+  world:remove(post)
+  -- A multisampled target cannot attach a readable depth, so the water draws as opaque.
+  local smooth = g.newCanvas(128, 128, { msaa = 4 })
+  if smooth:getMSAA() > 1 then
+    world:draw(camera, "solid", submit, smooth)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 0)
+    g.draw(smooth)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    assert(not foamBetween(pixels, -1, 1), "opaque water draws no shore foam")
+    assert(math.abs(at(pixels, -2, 0) - deep) < 0.2, "opaque water hides the sand")
+    pixels:release()
+  end
+  smooth:release()
+  for _, shore in ipairs({
+    { rise = 2 },
+    { rise = -0.1 },
+    { rise = 0.2, period = 0 },
+    { rise = 0.2, foam = 0 },
+    { rise = 0.2, clarity = -1 },
+  }) do
+    spec.shore = shore
+    assert(not pcall(scene.waterSurface, spec), "invalid shore settings fail")
+  end
+  bare:release()
+  probe:release()
+  depth:release()
+  target:release()
+  pond:release()
+  world:release()
+end
+
 local function verifyShadowSettings()
   local world = scene.world({ lighting = "daylight", shadowResolution = 16 })
   local heights = scene.heightfield({
@@ -1359,6 +1524,7 @@ function love.load()
     verifyIndexedMesh(true)
     verifyDirectional()
     verifyWater()
+    verifyShoreWater()
     verifyEffects()
     verifyDaylightTerrain()
     verifyShadowSettings()

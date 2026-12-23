@@ -45,7 +45,7 @@ uses the same world contract as inference.
 | `Scene3D.indexedMesh(image: Image\|Canvas, vertices: { SceneMeshVertex }, indices: { number }, opaque: boolean?, dynamic: boolean?)` | [`SceneMeshAsset`](#scenemeshasset) | Use one-based triangle indices. The mesh borrows its texture. Opaque ignores texture alpha. Dynamic retains vertices for pose uploads. |
 | `Scene3D.adoptMesh(buffer: Mesh, extent: ScenePoint)` | [`SceneMeshAsset`](#scenemeshasset) | Transfer a triangle mesh with float position (3), UV (2) and normal (3). Extent is the maximum absolute local coordinate on each axis. |
 | `Scene3D.foliageMaterial(spec: SceneFoliageSpec)` | [`SceneFoliageMaterial`](records.md#opaque-handles) | Borrow the mask and lighting ramp for wind-displaced cutout vegetation. |
-| `Scene3D.waterSurface(spec: SceneWaterSpec)` | [`SceneWaterSurface`](#scenewatersurface) | Create an elliptical pond; center.y is water level. Optionally sample a terrain bed. |
+| `Scene3D.waterSurface(spec: SceneWaterSpec)` | [`SceneWaterSurface`](#scenewatersurface) | Create an elliptical pond; center.y is water level. Optionally sample a terrain bed and wash the water up its shore. |
 | `Scene3D.billboardBatch(image: Image, placements: { SceneBillboardPlacement }, cellSize: number?)` | [`SceneBillboardBatch`](#scenebillboardbatch) | Omit cellSize for one patch; supply a positive size to cull smaller X/Z patches. |
 | `Scene3D.lineBatch(style: SceneLineStyle)` | [`SceneLineBatch`](#scenelinebatch) | Create a refillable batch of ribbons sharing a width and tint. |
 | `Scene3D.spriteStack(image: Image, layout: SceneStackLayout)` | [`SceneStackAsset`](records.md#opaque-handles) | Read an atlas as horizontal slices, bottom first. |
@@ -200,6 +200,7 @@ Cell indices start at zero; each cell spans four grid corners. Water disturbance
 | Member | Returns | Behavior |
 | --- | --- | --- |
 | `depthAt(x: number, z: number)` | `number` | Depth at X/Z; zero for dry ground. |
+| `level()` | `number` | Current water height, including a shore wash. |
 | `disturb(x: number, z: number, options: SceneWaterImpulse)` | `boolean` | True when the disturbance is accepted. |
 | `wakeEmitter()` | [`SceneWakeEmitter`](#scenewakeemitter) | Create a wake tracker for one moving actor. |
 | `update(dt: number, wind: SceneWaterWind?)` | — | Advance waves, optionally with world-space wind. |

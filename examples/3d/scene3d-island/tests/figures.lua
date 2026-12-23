@@ -1,4 +1,4 @@
--- Drive the island for the documentation figures. scripts/render-lens-figures.py
+-- Drive the island for the documentation figures. scripts/render-island-figures.py
 -- picks the stills and GIF frames from this timeline. Tab hides the HUD, a
 -- scroll pulls the camera back, and the hiker walks up to the trail so the
 -- island fills the view. The camera settles before the first still. The

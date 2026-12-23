@@ -408,6 +408,11 @@ local function create(): Island
     },
     shape = "ellipse",
     terrain = field,
+    -- Wash up and down the beach.
+    shore = {
+      rise = 0.16,
+      period = 5,
+    },
   })
   return {
     world = world,

@@ -61,6 +61,11 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   comparison per pixel. `world.sun:getShadows()` returns the current
   settings. `instance:setCastShadow(enabled)` leaves a model placement out of
   the shadow map.
+- Add shore settings to Scene3D water. `shore = { rise, period }` moves the
+  water up and down the shore. Where it meets the ground, beach, posts and
+  rocks alike, the water draws solid foam, measured from the scene depth
+  behind it. Shallow water shows the ground through it, and
+  `pond:level()` returns the current height. The island's sea uses it.
 - Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
   and owners, reusable query and contact outputs, sensors, native fixture
   ownership, deferred mutation and debug drawing. Two playable workshops
