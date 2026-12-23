@@ -42,6 +42,14 @@ function love.load()
   love.window.setMode(960, 640)
   love.window.setTitle("Arena game — 01: the playable loop")
 end
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
+end
+
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+
 function love.update(dt: number)
   -- Poll even when paused/unfocused so old press edges cannot leak into play.
   controls:update()

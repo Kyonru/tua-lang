@@ -243,6 +243,12 @@ inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const
         std::nullopt, TypeLevel{}, TableState::Sealed});
     table->props.emplace("config", Property::rw(config));
     table->props.emplace("update", Property::rw(makeFunction(arena, player, {}, {})));
+    const auto scancode = tua_pool::nullable(arena, builtins, builtins->stringType);
+    const auto repeated = tua_pool::nullable(arena, builtins, builtins->booleanType);
+    table->props.emplace("keypressed", Property::rw(makeFunction(arena, player,
+        {builtins->stringType, scancode, repeated}, {"key", "scancode", "repeated"}, {})));
+    table->props.emplace("keyreleased", Property::rw(makeFunction(arena, player,
+        {builtins->stringType, scancode}, {"key", "scancode"}, {})));
     std::vector<TypeId> reads;
     if (!spec.controls.empty() || spec.pairs.empty())
         reads.push_back(makeFunction(arena, player, {controls}, {"name"}, {builtins->numberType}));

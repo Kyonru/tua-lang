@@ -103,7 +103,7 @@ See [Packaging Games](packaging.md) for standalone builds.
 ### Start smaller
 
 Copy [`examples/framework/starter`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/starter)
-to start with a minimal Luau game and one optional helper, or try
+to start with [named controls](input.md) and [fixed-step movement](fixed-step.md), or try
 [`examples/framework/framework-lua`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/framework-lua)
 to use the same lifecycle helpers from ordinary Lua.
 

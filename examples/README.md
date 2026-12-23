@@ -18,7 +18,7 @@ and controls. Headless examples have their own test or execution instructions.
 
 | Project | Demonstrates |
 | --- | --- |
-| [framework/starter](framework/starter) | Minimal LÖVE project with a fixed-step helper |
+| [framework/starter](framework/starter) | Minimal LÖVE project with named controls and fixed-step movement |
 | [love/love-minimal](love/love-minimal) | Basic build and run |
 | [features](features) | Language and game helper tour with individual source examples |
 | [dialogue/first-conversation](dialogue/first-conversation) | A first branching conversation |
@@ -27,7 +27,7 @@ and controls. Headless examples have their own test or execution instructions.
 
 | Project | Demonstrates |
 | --- | --- |
-| [starter](framework/starter) | One optional game helper |
+| [starter](framework/starter) | Input bindings and fixed-step movement |
 | [framework-lua](framework/framework-lua) | Framework helpers with explicit imports from plain Lua |
 | [screens](framework/screens) | Typed scene navigation, overlays and cleanup |
 | [resources](framework/resources) | Typed assets, loading and scoped ownership |

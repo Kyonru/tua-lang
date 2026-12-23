@@ -7,11 +7,13 @@
 /examples/*/*/dist/
 /experiments/
 /internal/
+/examples/love/love-full/game/baton.lua
 /examples/love/love-full/game/friends.lua
 /examples/love/love-full/game/main.lua
 /examples/love/love-full/game/obstacles.lua
 /examples/love/love-full/game/player.lua
 /examples/love/love-full/game/score.lua
+/examples/love/love-full/game/screen.lua
 /examples/love/love-full/game/*.lua.map.json
 /examples/love/love-full/game/*.lua.map
 /editors/vscode/node_modules/

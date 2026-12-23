@@ -11,6 +11,10 @@ Examples are test fixtures and user documentation at the same time.
 
 - Keep `examples/features` clean under `tua check`.
 - Keep LOVE examples runnable or explicitly smoke-testable.
+- Use named `input({...})` actions for gameplay and teach them from the first
+  playable tutorial step. Keep native input for shortcuts, event-time data or
+  isolated demonstrations. Verify short taps, held bindings and simultaneous
+  directions when changing controls.
 - Use examples to demonstrate real supported behavior, not desired future
   behavior.
 - Keep placeholder assets when static asset validation needs files.

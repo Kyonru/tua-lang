@@ -5,19 +5,20 @@ icon: lucide/gamepad-2
 # Input
 
 `input({...})` creates a typed input player backed by
-[Baton](https://github.com/tesselode/baton). It keeps Baton's polling model and
-runtime behavior while Tua adds completion, checking, name-aware return types,
-and zero-setup build integration.
+[Baton](https://github.com/tesselode/baton). Bind keys, mouse buttons and
+controller inputs to names like `jump` and `move`. Tua checks those names
+and infers whether a read returns one number or two.
 
 Create the player once during setup, call `controls:update()` once near the
 start of each `love.update`, then read values and edge states for that frame.
-`pressed()` and `released()` report transitions observed by the most recent
-poll; they are not an event queue independent of the update loop. For a
-fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#preserve-input-between-ticks).
+Polling alone can miss a key pressed and released between updates.
+[Forward keyboard events](#catch-short-keyboard-taps) for short taps.
+For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#preserve-input-between-ticks).
 
 | Task | Start with… |
 | --- | --- |
 | Define actions and directional movement | [Controls and pairs](#controls-and-pairs) |
+| Catch a quick press and release between frames | [Keyboard events](#catch-short-keyboard-taps) |
 | Bind keyboard, mouse or controller inputs | [Source strings](#source-strings) |
 | Track pointer movement for aiming | [Pointer position and movement](#pointer-position-and-movement) |
 | Read the complete runtime surface | [Runtime API](#runtime-api) |
@@ -131,6 +132,45 @@ end
 Holding Space does not repeatedly trigger the action. Use `down("interact")`
 instead if the action should run every frame while held. Merge these callbacks
 with your existing update and draw functions when integrating the example.
+
+## Catch short keyboard taps
+
+For actions like jumping or firing, add these two callbacks to the example
+above. If your game already has the callbacks, add the forwarding lines to
+them. Keep `controls:update()` in `love.update`.
+
+```tua
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
+end
+
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+```
+
+The callbacks record transitions for the next update. This table assumes
+the action was released at the previous update.
+
+| What happened since the last update | `pressed` | `released` | `down` |
+| --- | --- | --- | --- |
+| Pressed and still held | true | false | true |
+| Tapped and released | true | true | false |
+| Tapped, released and pressed again | true | true | true |
+| No input | false | false | false |
+
+`get()`, `getRaw()` and `down()` use the final polled state. A tap can
+trigger a jump without adding any held movement. Repeated keypresses are
+ignored when you pass LÖVE's repeat flag. Several taps in a frame set
+the same two flags. Keep a separate event queue if order or counts matter.
+
+Forward both callbacks to each player that should receive them. The player
+matches `key:` and `sc:` bindings and updates directional pairs. Pass the
+scancode for layout-independent controls. Mouse and gamepad input still
+use polling. Tua leaves your LÖVE callbacks in place.
+
+See the [fixed-step example](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/fixed-step/src/main.tua)
+for a jump that survives a frame with no simulation ticks.
 
 ## Controls And Pairs
 
@@ -248,11 +288,13 @@ end
 | Method | Result |
 | --- | --- |
 | `update()` | Poll all sources and update frame state. |
+| `keypressed(key, scancode?, repeated?)` | Record a keyboard press for the next update. A true repeat flag skips the event. |
+| `keyreleased(key, scancode?)` | Record a keyboard release for the next update. |
 | `get(name)` | Scalar control value or pair x and y after the deadzone. |
 | `getRaw(name)` | Scalar control value or pair x and y before the deadzone. |
 | `down(name)` | Whether the control or pair is held. |
-| `pressed(name)` | Whether it became held during this update. |
-| `released(name)` | Whether it stopped being held during this update. |
+| `pressed(name)` | Whether the latest update observed at least one press. |
+| `released(name)` | Whether the latest update observed at least one release. |
 | `getActiveDevice()` | `"kbm"`, `"joy"`, or `"none"`. |
 | `pointer()` | Cached mouse position as window-space x and y. Requires `pointer = true`. |
 | `pointerDelta()` | Mouse movement since the previous update. Requires `pointer = true`. |
@@ -278,7 +320,8 @@ local controls = __tua_input({
 
 `tua build` writes the bundled MIT-licensed `baton.lua` only when generated Lua
 requires it. A project-provided `src/baton.lua` is copied instead and is never
-overwritten.
+overwritten. Keyboard event forwarding is a Tua extension to Baton. A
+replacement needs to implement the methods your game calls.
 
 An explicit `input` binding also disables the helper for the remainder of that
 file:

@@ -154,6 +154,9 @@ function Player:_init(config)
 end
 
 function Player:_setActiveDevice()
+  if self._keyboardActivity then
+    self._activeDevice = 'kbm'
+  end
   if self._activeDevice == 'joy' and not self.config.joystick then
     self._activeDevice = 'none'
   end
@@ -176,11 +179,19 @@ end
 
 function Player:_getControlRawValue(control)
   local rawValue = 0
+  local keys = self._keyState
   for _, source in ipairs(control.sources) do
     local sourceType, value = parseSource(source)
     if sourceFunction.keyboardMouse[sourceType] and self._activeDevice == 'kbm' then
       if sourceFunction.keyboardMouse[sourceType](value) == 1 then
-        return 1
+        if not keys or #control.sources == 1 then
+          return 1
+        end
+        -- Remember all held alternatives for the next batch of callbacks.
+        if sourceType ~= 'mouse' then
+          keys[source] = 1
+        end
+        rawValue = 1
       end
     elseif sourceFunction.joystick[sourceType] and self._activeDevice == 'joy' then
       rawValue = rawValue + sourceFunction.joystick[sourceType](self.config.joystick, value)
@@ -193,6 +204,12 @@ function Player:_getControlRawValue(control)
 end
 
 function Player:_updateControls()
+  local keys = self._keyState
+  if keys then
+    for source in pairs(keys) do
+      keys[source] = nil
+    end
+  end
   for _, control in pairs(self._controls) do
     control.rawValue = self:_getControlRawValue(control)
     control.value = control.rawValue >= self.config.deadzone and control.rawValue or 0
@@ -203,31 +220,147 @@ function Player:_updateControls()
   end
 end
 
+local function pairValues(config, l, r, u, d)
+  local x, y = r - l, d - u
+  local len = math.sqrt(x ^ 2 + y ^ 2)
+  if len > 1 then
+    x, y = x / len, y / len
+  end
+  if config.squareDeadzone then
+    return x, y, math.abs(x) > config.deadzone and x or 0, math.abs(y) > config.deadzone and y or 0
+  end
+  return x, y, len > config.deadzone and x or 0, len > config.deadzone and y or 0
+end
+
+-- Keep event edges separate from the published frame. A burst of events
+-- needs only two flags per action, regardless of how many taps it contains.
+local function recordEdge(state, down)
+  local previous = state.eventDown
+  if previous == nil then
+    previous = state.down
+  end
+  if down ~= previous then
+    if down then
+      state.eventPressed = true
+    else
+      state.eventReleased = true
+    end
+  end
+  state.eventDown = down
+end
+
+local function publishEdges(state)
+  if state.eventDown ~= nil then
+    recordEdge(state, state.down)
+    state.pressed = state.eventPressed == true
+    state.released = state.eventReleased == true
+    state.eventDown, state.eventRaw = nil, nil
+    state.eventPressed, state.eventReleased = nil, nil
+  end
+end
+
+-- Match both key and scancode in a single transition. A second binding
+-- can keep the action held after the first binding is released. Keyboard
+-- polling can already see later events, so use the last poll plus callbacks.
+local function remainingValue(self, control, keys)
+  local joystick = self.config.joystick
+  local analog = 0
+  for _, source in ipairs(control.sources) do
+    local held = keys[source]
+    if held == nil then
+      local kind, name = parseSource(source)
+      if kind == 'mouse' then
+        held = sourceFunction.keyboardMouse.mouse(name)
+      elseif joystick and sourceFunction.joystick[kind] then
+        analog = analog + sourceFunction.joystick[kind](joystick, name)
+      end
+    end
+    if held == 1 then
+      return 1
+    end
+  end
+  return math.min(analog, 1)
+end
+
+local function forwardKey(self, key, scancode, value)
+  local logical = 'key:' .. key
+  local physical = scancode and 'sc:' .. scancode
+  local keys = self._keyState
+  local matched = false
+  for _, control in pairs(self._controls) do
+    local affected = false
+    for _, source in ipairs(control.sources) do
+      if source == logical or source == physical then
+        if not keys then
+          keys = {}
+          self._keyState = keys
+        end
+        keys[source] = value
+        affected = true
+      end
+    end
+    if affected then
+      matched = true
+      local raw = value == 1 and 1 or remainingValue(self, control, keys)
+      control.eventRaw = raw
+      recordEdge(control, raw > 0 and raw >= self.config.deadzone)
+    end
+  end
+  if not matched then
+    return
+  end
+  self._hasKeyEvents = true
+  if value > self.config.deadzone then
+    self._keyboardActivity = true
+  end
+  for _, pair in pairs(self._pairs) do
+    local names = pair.controls
+    local l, r = self._controls[names[1]], self._controls[names[2]]
+    local u, d = self._controls[names[3]], self._controls[names[4]]
+    if l.eventRaw or r.eventRaw or u.eventRaw or d.eventRaw then
+      local _, _, x, y = pairValues(
+        self.config,
+        l.eventRaw or l.rawValue,
+        r.eventRaw or r.rawValue,
+        u.eventRaw or u.rawValue,
+        d.eventRaw or d.rawValue
+      )
+      recordEdge(pair, x ~= 0 or y ~= 0)
+    end
+  end
+end
+
+function Player:keypressed(key, scancode, repeated)
+  if not repeated then
+    forwardKey(self, key, scancode, 1)
+  end
+end
+
+function Player:keyreleased(key, scancode)
+  forwardKey(self, key, scancode, 0)
+end
+
 function Player:_updatePairs()
   for _, pair in pairs(self._pairs) do
     local l = self._controls[pair.controls[1]].rawValue
     local r = self._controls[pair.controls[2]].rawValue
     local u = self._controls[pair.controls[3]].rawValue
     local d = self._controls[pair.controls[4]].rawValue
-    pair.rawX, pair.rawY = r - l, d - u
-
-    local len = math.sqrt(pair.rawX ^ 2 + pair.rawY ^ 2)
-    if len > 1 then
-      pair.rawX, pair.rawY = pair.rawX / len, pair.rawY / len
-    end
-
-    if self.config.squareDeadzone then
-      pair.x = math.abs(pair.rawX) > self.config.deadzone and pair.rawX or 0
-      pair.y = math.abs(pair.rawY) > self.config.deadzone and pair.rawY or 0
-    else
-      pair.x = len > self.config.deadzone and pair.rawX or 0
-      pair.y = len > self.config.deadzone and pair.rawY or 0
-    end
-
+    pair.rawX, pair.rawY, pair.x, pair.y = pairValues(self.config, l, r, u, d)
     pair.downPrevious = pair.down
     pair.down = pair.x ~= 0 or pair.y ~= 0
     pair.pressed = pair.down and not pair.downPrevious
-    pair.released = pair.downPrevious and not pair.down
+    pair.released = not pair.down and pair.downPrevious
+  end
+  if self._hasKeyEvents then
+    self._hasKeyEvents = nil
+    self._keyboardActivity = nil
+    for _, control in pairs(self._controls) do
+      publishEdges(control)
+    end
+    for _, pair in pairs(self._pairs) do
+      publishEdges(pair)
+    end
   end
 end
 

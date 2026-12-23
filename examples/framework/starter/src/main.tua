@@ -1,4 +1,10 @@
--- Start with ordinary LÖVE callbacks. This game uses one optional Tua helper.
+-- Poll named controls once per frame and move at a fixed rate.
+local controls = input({
+  controls = {
+    left = { "key:a", "key:left" },
+    right = { "key:d", "key:right" },
+  },
+})
 local simulation = FixedStep.new(120)
 local x, previousX = 80, 80
 local smoke = os.getenv("TUA_STARTER_SMOKE") == "1"
@@ -20,9 +26,8 @@ function love.load()
 end
 
 function love.update(dt: number)
-  local right = love.keyboard.isDown("right", "d") and 1 or 0
-  local left = love.keyboard.isDown("left", "a") and 1 or 0
-  simulation:update(dt, tick, right - left)
+  controls:update()
+  simulation:update(dt, tick, controls:get("right") - controls:get("left"))
 end
 
 function love.draw()

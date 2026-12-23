@@ -1,3 +1,13 @@
+local controls = input({
+  controls = {
+    left = { "key:a" },
+    right = { "key:d" },
+    up = { "key:w" },
+    down = { "key:s" },
+    wireframe = { "key:v" },
+  },
+  pairs = { move = { "left", "right", "up", "down" } },
+})
 local falling = require("falling")
 
 -- Draw a small beacon once and reuse its texture at world scale.
@@ -73,8 +83,13 @@ world:addRamp({
   material = moss,
 })
 
+-- Tab modifies mouse events before the next input poll.
+local function overheadHeld()
+  return love.keyboard.isDown("tab")
+end
+
 function love.mousemoved(_x, _y, dx, dy)
-  if love.mouse.isDown(2) and not love.keyboard.isDown("tab") then
+  if love.mouse.isDown(2) and not overheadHeld() then
     yaw = yaw + dx * 0.008
     pitch = math.max(-1.48, math.min(1.48, pitch + dy * 0.008))
   end
@@ -87,7 +102,7 @@ end
 
 local function activeCamera()
   local camera = perspective
-  if love.keyboard.isDown("tab") then
+  if overheadHeld() then
     camera = overhead
     camera:lookAt({ x = target.x, y = target.y + distance, z = target.z }, target)
   else
@@ -114,10 +129,11 @@ end
 
 function love.update(dt)
   falling.update(marker, world, dt)
-  local forward = (love.keyboard.isDown("w") and 1 or 0) - (love.keyboard.isDown("s") and 1 or 0)
-  local right = (love.keyboard.isDown("d") and 1 or 0) - (love.keyboard.isDown("a") and 1 or 0)
-  local heading = love.keyboard.isDown("tab") and 0 or yaw
-  local step = distance * 0.6 * dt / math.max(1, math.sqrt(forward * forward + right * right))
+  controls:update()
+  local right, down = controls:get("move")
+  local forward = -down
+  local heading = overheadHeld() and 0 or yaw
+  local step = distance * 0.6 * dt
   target.x = target.x + (right * math.cos(heading) - forward * math.sin(heading)) * step
   target.z = target.z + (forward * math.cos(heading) + right * math.sin(heading)) * step
 end
@@ -126,7 +142,7 @@ function love.draw()
   local camera = activeCamera()
   local x, y = love.mouse.getPosition()
   local hit = world:raycast(camera:screenRay(x, y), 100)
-  if love.keyboard.isDown("v") then
+  if controls:down("wireframe") then
     world:draw(camera)
   else
     world:draw(camera, "solid", function(frame)

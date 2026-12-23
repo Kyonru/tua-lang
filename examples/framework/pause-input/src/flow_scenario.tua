@@ -22,10 +22,10 @@ local function beforeFrame(context: Context)
   end
   if frame == 31 then
     context.key("space", true)
+    context.key("space", false)
   end
   if frame == 32 then
-    assert(model.state.shots == 1)
-    context.key("space", false)
+    assert(model.state.shots == 1, "a tap between updates fires once")
   end
   if frame == 46 then
     context.key("escape", true)

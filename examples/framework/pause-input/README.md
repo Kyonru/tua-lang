@@ -27,7 +27,7 @@ love build
 
 `state.tua` owns a `stateMachine` with title, playing and paused states. The renderer
 reads the machine instead of maintaining a second paused flag. All input instances
-are polled every update, including on title, while paused and while unfocused.
+receive forwarded keyboard events and are polled every update, including on title, while paused and while unfocused.
 A held start/resume key therefore does not become a fresh gameplay fire press.
 
 UI time and its tween group advance while gameplay time and marker movement stop.

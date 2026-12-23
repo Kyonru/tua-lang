@@ -17,6 +17,7 @@ local controls = input({
 })
 
 local M = {
+  controls = controls,
   x = 0,
   y = 0,
   vx = 0,
@@ -37,12 +38,7 @@ function M.reset(x: number, y: number)
   M.x, M.y, M.vx, M.vy, M.time = x, y, 0, 0, 0
 end
 
-function M.startPressed(): boolean
-  return controls:pressed("start")
-end
-
 function M.update(dt: number, width: number, height: number)
-  controls:update()
   M.time += dt
 
   local moveX, moveY = controls:get("move")

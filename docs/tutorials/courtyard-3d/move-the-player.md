@@ -25,7 +25,7 @@ type Motion = {
   grounded: boolean,
 }
 
-local function create(world)
+local function create(world: SceneWorld)
   local body: SceneCharacter = world:addCharacter({
     feet = { x = 1.5, y = 0, z = -4 },
     radius = 0.32,
@@ -70,7 +70,7 @@ local function create(world)
     state.velocity = { x = motion.displacement.x / dt, y = vy, z = motion.displacement.z / dt }
   end
 
-  local function draw(frame)
+  local function draw(frame: SceneFrame)
     frame:billboardAt(body:shape().feet, { facing = "upright" }, marker)
   end
 
@@ -96,24 +96,37 @@ doesn't trigger a fresh jump at every landing.
 
 ## Connect input and drawing
 
-Replace `src/main.tua`. Keep the fixed camera for this stage and map the keys
-directly onto world axes. The update caps large frame steps for this example.
+Replace `src/main.tua`. Keep the fixed camera for this stage. Bind movement
+to named [controls](../../input.md) and map them to world axes. Forward
+keyboard events so a quick tap of Space still jumps. The update caps
+large frame steps for this example.
 
 ```tua title="src/main.tua"
 local yard = require("yard").create()
 local actor = require("player").create(yard.world)
 local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
 camera:lookAt({ x = 11, y = 12, z = -16 }, { x = 1, y = 0, z = -1 })
-local jump = false
+local controls = input({
+  controls = {
+    left = { "key:a" },
+    right = { "key:d" },
+    forward = { "key:w" },
+    back = { "key:s" },
+    jump = { "key:space" },
+  },
+})
 
 function love.load()
   love.window.setTitle("Scene3D Courtyard")
 end
 
-function love.keypressed(key: string)
-  if key == "space" then
-    jump = true
-  elseif key == "g" then
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
+  if key == "g" then
     yard.toggleGate()
   elseif key == "escape" then
     love.event.quit()
@@ -125,10 +138,10 @@ function love.update(dt: number)
   if step <= 0 then
     return
   end
-  local x = (love.keyboard.isDown("w") and 1 or 0) - (love.keyboard.isDown("s") and 1 or 0)
-  local z = (love.keyboard.isDown("a") and 1 or 0) - (love.keyboard.isDown("d") and 1 or 0)
-  actor.move(x, z, jump, step)
-  jump = false
+  controls:update()
+  local x = controls:get("forward") - controls:get("back")
+  local z = controls:get("left") - controls:get("right")
+  actor.move(x, z, controls:pressed("jump"), step)
 end
 
 function love.draw()

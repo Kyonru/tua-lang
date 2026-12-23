@@ -11,7 +11,12 @@ end
 function love.focus(focused: boolean)
   model.focus(focused)
 end
-function love.keypressed(key: string)
+function love.keyreleased(key: string, scancode: string)
+  model.keyreleased(key, scancode)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  model.keypressed(key, scancode, repeated)
   if key == "escape" and model.flow:is("title") then
     love.event.quit()
   end

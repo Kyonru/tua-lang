@@ -13,12 +13,12 @@ local controls = input({
   deadzone = 0.25,
 })
 
+controls:update()
 -- Controls return one number; directional pairs return x and y.
 local confirm = controls:get("confirm")
 local moveX, moveY = controls:get("move")
 local activeDevice = controls:getActiveDevice()
 
-controls:update()
 local justConfirmed = controls:pressed("confirm")
 
 return {

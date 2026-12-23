@@ -7,7 +7,7 @@ showing where Tua adds value:
 - An object pool reuses typed projectiles.
 - A store owns score, shot, and wave state.
 - A state machine checks pause/resume transitions.
-- Baton-backed input derives control and movement-pair names.
+- Baton-backed input derives control and movement-pair names. Forwarded keyboard events preserve quick shots and pause taps.
 - `types.d.luau` exports shared declaration-only contracts. `ecs.tua` and
   `global.tua` use standard Luau `index<typeof(require(...)), "Name">` type
   expressions; the declaration file is not emitted and the type-only

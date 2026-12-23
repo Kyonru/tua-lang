@@ -46,9 +46,10 @@ forward frame input or other values to a reusable callback.
 
 ## Preserve input between ticks
 
-Poll [input](input.md) once per frame. Queue its press and release edges
-before advancing the simulation. Read held values as usual, and read queued
-edges through the simulation during a tick.
+[Forward keyboard events](input.md#catch-short-keyboard-taps) to catch a
+tap between frames. Poll once per frame, then queue the action before
+advancing the simulation. This preserves the press even if that frame runs
+zero simulation ticks.
 
 ```luau
 local simulation = FixedStep.new(120)
@@ -60,6 +61,14 @@ local controls = input({
   },
 })
 local x = 100
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
+end
+
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
 
 local function step(dt: number, _tick: number, direction: number)
   x += direction * 180 * dt
@@ -84,6 +93,10 @@ flowchart LR
     C --> D["Tick 1: Jump pressed"]
     D --> E["Tick 2: no Jump edge"]
 ```
+
+If the game also needs releases, check `controls:released("jump")` in a
+separate `if` and call `simulation:queueRelease("jump")`. Both edges can
+occur in the same frame.
 
 Multiple presses of the same action before a tick coalesce into one edge.
 A press and release can both be visible in the same tick. Every system

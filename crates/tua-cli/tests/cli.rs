@@ -6691,6 +6691,8 @@ fn build_writes_baton_runtime_when_input_helper_is_used() {
         r#"local controls = input({
   controls = { confirm = { "key:return", "button:a" } },
 })
+controls:keypressed("return", "return", false)
+controls:keyreleased("return", "return")
 return controls
 "#,
     )
@@ -6715,6 +6717,8 @@ return controls
     assert!(emitted.contains("local controls = input({"));
     assert!(runtime.contains("_VERSION = 'Baton v1.0.2'"));
     assert!(runtime.contains("function Player:pressed(name)"));
+    assert!(runtime.contains("function Player:keypressed("));
+    assert!(runtime.contains("function Player:keyreleased("));
 }
 
 #[test]

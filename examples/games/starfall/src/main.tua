@@ -63,7 +63,16 @@ function love.load(args)
   end
 end
 
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  player.controls:keypressed(key, scancode, repeated)
+end
+
+function love.keyreleased(key: string, scancode: string)
+  player.controls:keyreleased(key, scancode)
+end
+
 function love.update(dt: number)
+  player.controls:update()
   tween.update(dt)
 
   if scene.current == "playing" then
@@ -77,10 +86,8 @@ function love.update(dt: number)
     if world.hits(player.x, player.y, player.radius) then
       scene:crash()
     end
-  elseif player.startPressed() then
+  elseif player.controls:pressed("start") then
     scene:play()
-  else
-    player.update(0, world.width, world.height)
   end
 
   camera:follow(player.x, player.y)

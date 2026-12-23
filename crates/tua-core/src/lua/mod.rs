@@ -1038,6 +1038,18 @@ const INPUT_METHOD_ITEMS: &[LuaItem] = &[
         "Poll configured Baton sources and update control, pair, and enabled pointer state.",
     ),
     item(
+        "keypressed",
+        LuaItemKind::Function,
+        "function Input:keypressed(key: string, scancode: string?, repeated: boolean?): nil",
+        "Forward a LÖVE key press for the next update. Repeated presses are ignored.",
+    ),
+    item(
+        "keyreleased",
+        LuaItemKind::Function,
+        "function Input:keyreleased(key: string, scancode: string?): nil",
+        "Forward a LÖVE key release so a complete tap between updates is retained.",
+    ),
+    item(
         "get",
         LuaItemKind::Function,
         "function Input:get(name: string): number, number | nil",

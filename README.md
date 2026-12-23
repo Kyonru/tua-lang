@@ -120,7 +120,7 @@ stepping and performance captures.
 
 | Example | Try it to learn |
 | --- | --- |
-| [Starter](examples/framework/starter) | A minimal game with one optional helper |
+| [Starter](examples/framework/starter) | Move a dot with named controls and a fixed simulation step |
 | [Beacon Run](examples/games/beacon-run) | A complete game with scenes, loading, dialogue, audio and saves |
 | [Starfall](examples/games/starfall) | Camera, input and persistence in a playable game |
 | [First conversation](examples/dialogue/first-conversation) | Branching dialogue from two source files |

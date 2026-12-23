@@ -7,6 +7,9 @@ or later for the asset importer, and a Tua CLI with experimental Scene3D support
 
 From this directory, run `tua check`, `tua build`, and `tua dev`.
 
+The [input bindings](src/main.tua) map movement to the camera and
+forward keyboard events so even a short tap of Space triggers a jump.
+
 | Control | Action |
 | --- | --- |
 | **WASD**, **mouse** | Move relative to the view and look around. |

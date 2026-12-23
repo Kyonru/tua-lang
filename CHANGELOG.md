@@ -7,6 +7,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
+- Forward LÖVE keyboard presses and releases to `input()` to catch short
+  taps between polls. The bundled player supports both key and scancode
+  bindings. Existing games can continue polling without callbacks.
 - Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
   and owners, reusable query and contact outputs, sensors, collision groups,
   one-way and moving platforms, a platformer character controller, native fixture
@@ -16,6 +19,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Changed
 
+- The starter, workshops, games and Courtyard tutorial use named input
+  bindings for movement. Fixed-step examples buffer quick actions until
+  the next simulation tick.
 - Reorganized the example projects into 3D, framework, games, LÖVE and tooling
   collections. Updated documentation, scripts and test fixtures to use the new
   paths, and added a browsable example catalog.

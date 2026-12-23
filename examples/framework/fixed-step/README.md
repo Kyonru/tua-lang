@@ -9,6 +9,9 @@ love build
 
 The top lane draws the latest physics tick. The lower lane interpolates between
 the previous and current poses. Both use a single 120 Hz simulation.
+The keyboard callbacks forward both halves of a tap to `input()`.
+The next update queues Jump for the first available simulation tick,
+even if you released Space before that update.
 
 | Key | Action |
 | --- | --- |

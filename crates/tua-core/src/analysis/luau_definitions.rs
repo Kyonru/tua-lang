@@ -3023,6 +3023,10 @@ local keys: boolean = love.keyboard.isDown({ "left", "right" })
 local scans: boolean = love.keyboard.isScancodeDown({ "w", "s" })
 local joysticks = love.joystick.getJoysticks()
 local controls = input({ controls = { confirm = { "button:a" } }, joystick = joysticks[1] })
+controls:keypressed("return", "return", false)
+controls:keyreleased("return", "return")
+controls:keypressed("space")
+controls:keyreleased("space")
 return first, multi, keys, scans, controls:get("confirm")
 "#,
         );
@@ -3043,6 +3047,9 @@ love.keyboard.isDown({ "left", "notARealKey" })
 love.keyboard.isDown(3)
 love.keyboard.isScancodeDown("notAScancode")
 input({ controls = { confirm = { "button:a" } }, joystick = 42 })
+local controls = input({ controls = { confirm = { "key:space" } } })
+controls:keypressed("space", "space", 1)
+controls:keyreleased(false)
 "#,
         );
         let invalid = host
@@ -3051,7 +3058,7 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
         assert_eq!(invalid.analysis.status, LuauStatus::Checked);
         assert_eq!(
             invalid.analysis.diagnostics.len(),
-            6,
+            8,
             "{:?}",
             invalid.analysis.diagnostics
         );

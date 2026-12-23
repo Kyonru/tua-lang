@@ -14,6 +14,16 @@ local sky = graphics.newShader("shaders/sky.glsl")
 local title = graphics.newFont(26)
 local bodyFont = graphics.newFont(16)
 local label = graphics.newFont(13)
+local controls = input({
+  controls = {
+    left = { "key:a", "key:left" },
+    right = { "key:d", "key:right" },
+    forward = { "key:w", "key:up" },
+    back = { "key:s", "key:down" },
+    jump = { "key:space" },
+    skill = { "key:f" },
+  },
+})
 local simulation = FixedStep.new(flight.rate, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
 local ORBIT_STEP = math.pi / 8
 local FADE_OUT = 0.28
@@ -27,6 +37,8 @@ local selected = 0
 local run = session.get()
 local exhaust = jetpack.create(run.world)
 local anchor: ScenePoint = { x = 0, y = 0, z = 0 }
+local eye: ScenePoint = { x = 0, y = 0, z = 0 }
+local sunDirection: ScenePoint? = nil
 local yaw = 0
 local orbitOffset = 0
 local manualYaw = 0
@@ -56,7 +68,10 @@ local function updateView(dt: number, snap: boolean)
   local turn = targetYaw - yaw
   yaw = yaw + math.atan2(math.sin(turn), math.cos(turn)) * amount
   local x, z = math.sin(yaw), math.cos(yaw)
-  camera:lookAt({ x = anchor.x - x * 7.5, y = anchor.y + 5.6, z = anchor.z - z * 7.5 }, {
+  eye.x = anchor.x - x * 7.5
+  eye.y = anchor.y + 5.6
+  eye.z = anchor.z - z * 7.5
+  camera:lookAt(eye, {
     x = anchor.x + x * 2.6,
     y = anchor.y + 0.4,
     z = anchor.z + z * 2.6,
@@ -109,17 +124,18 @@ function love.mousepressed(x: number, y: number, button: number)
   end
 end
 
-function love.keypressed(key: string)
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
   if key == "escape" then
     love.event.quit()
   elseif transitionAge >= 0 then
     return
   elseif draftAge >= 0 then
     chooseUpgrade(tonumber(key) or 0)
-  elseif key == "space" then
-    simulation:queuePress("jump")
-  elseif key == "f" then
-    simulation:queuePress("skill")
   elseif key == "tab" then
     autoAim = not autoAim
     if autoAim then
@@ -147,10 +163,6 @@ function love.keypressed(key: string)
   end
 end
 
-local function pressed(first: KeyConstant, second: KeyConstant): number
-  return love.keyboard.isDown(first, second) and 1 or 0
-end
-
 local function step(dt: number, _index: number, x: number, z: number, holdJump: boolean)
   run.step({
     x = x,
@@ -167,6 +179,7 @@ local function step(dt: number, _index: number, x: number, z: number, holdJump: 
 end
 
 function love.update(dt: number)
+  controls:update()
   local elapsed = math.min(dt, 0.1)
   if transitionAge >= 0 then
     transitionAge = transitionAge + elapsed
@@ -186,12 +199,18 @@ function love.update(dt: number)
     draftAge = math.min(1, draftAge + elapsed)
     return
   end
+  if controls:pressed("jump") then
+    simulation:queuePress("jump")
+  end
+  if controls:pressed("skill") then
+    simulation:queuePress("skill")
+  end
   local retries = run.state.retries
-  local right = pressed("d", "right") - pressed("a", "left")
-  local forward = pressed("w", "up") - pressed("s", "down")
+  local right = controls:get("right") - controls:get("left")
+  local forward = controls:get("forward") - controls:get("back")
   local sine, cosine = math.sin(yaw), math.cos(yaw)
   local x, z = right * cosine + forward * sine, forward * cosine - right * sine
-  local holdJump = love.keyboard.isDown("space")
+  local holdJump = controls:down("jump")
   simulation:update(dt, step, x, z, holdJump)
   updateView(elapsed, retries ~= run.state.retries)
 end
@@ -223,8 +242,16 @@ end
 function love.draw()
   local width, height = graphics.getDimensions()
   camera:setViewport(0, 0, width, height)
+  -- Keep the opening composition, then rotate past the sun without parallax.
+  local direction = sunDirection or camera:screenRay(width * 0.77, height * 0.34).direction
+  sunDirection = direction
+  local sun = camera:project({
+    x = eye.x + direction.x,
+    y = eye.y + direction.y,
+    z = eye.z + direction.z,
+  })
   graphics.setColor(1, 1, 1)
-  sky:send("viewport", { width, height })
+  sky:send("sunCenter", { (sun.x or 0) / width, (sun.y or 0) / height, sun.depth })
   graphics.setShader(sky)
   graphics.rectangle("fill", 0, 0, width, height)
   graphics.setShader()
