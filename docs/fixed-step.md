@@ -9,6 +9,13 @@ Run gameplay at a consistent rate, independent of how often a frame renders.
 edges and a fraction for interpolation. It works with ordinary Lua and LÖVE
 games, and Tua bundles its runtime only when referenced.
 
+`FixedStep` follows Glenn Fiedler's
+[Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/), the
+usual reference for this technique. The article explains why a fixed step
+keeps a simulation stable and repeatable, and builds the same loop step by
+step: an accumulator of frame time spent in whole ticks, a limit on frame
+time, and interpolation between the last two states.
+
 ## Start a simulation
 
 ```luau
@@ -99,7 +106,9 @@ recorded commands to their simulation tick.
 ## Smooth drawing
 
 Keep the previous and current simulation poses. Use the fraction of a
-tick carried over to interpolate the drawing position.
+tick carried over to interpolate the drawing position. This is the final
+step of [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/),
+where `alpha` is the leftover time in the accumulator divided by the step.
 
 ```luau
 local simulation = FixedStep.new(120)
@@ -160,7 +169,11 @@ The clock skips real frame time beyond the frame limit, and drops whole
 ticks that exceed the dispatch budget. The fractional remainder is kept.
 `skippedTime()` and `lastSkippedTime()` report discarded **simulated
 seconds**, including the time scale. This prevents a stall from causing
-an unbounded catch-up loop.
+an unbounded catch-up loop, which
+[Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/) calls
+the spiral of death: each slow frame owes more ticks, which make the next
+frame slower still. The default `maxFrameDt` of 0.25 s is the limit the
+article uses.
 
 Use `setTimeScale(0.25)` for slow motion. Tick deltas remain constant;
 fewer ticks run per frame. `pause()` stops ticks and clears pending input
