@@ -288,7 +288,7 @@ local function create(kind, options)
     overflowY = 0,
     visible = opts.visible ~= false,
     anchor = anchor(opts.anchor),
-    widthDependents = (kind == "wrap" or kind == "grid") and 1 or 0,
+    widthDependents = (kind == "wrap" or kind == "grid" or kind == "fan") and 1 or 0,
     contentWidth = 0,
     contentHeight = 0,
     gap = edge(opts.gap, "gap"),
@@ -397,12 +397,153 @@ function Layout.grid(options)
   return grid
 end
 
+-- A count keeps only the geometry. A retained group uses the same poses
+-- to place visible children in unrotated slots.
+local function poseGroup(kind, options, width, height)
+  local virtual = options.count ~= nil
+  if virtual and options.children ~= nil then
+    error("Layout." .. kind .. " accepts either count or children", 3)
+  end
+  local count = virtual and itemCount(options.count) or 0
+  local group = create(kind, options)
+  group.itemWidth, group.itemHeight = width, height
+  group.count, group.virtual = count, virtual
+  return group
+end
+
+local turn = 2 * math.pi
+function Layout.arc(options)
+  local start = finite(options.startAngle or -math.pi / 2, "start angle")
+  local sweep = finite(options.sweep or turn, "sweep")
+  if math.abs(sweep) > turn then
+    error("Layout arc sweep exceeds one turn", 2)
+  end
+  local radius = options.radius
+  if radius ~= nil then
+    size(radius, "radius")
+  end
+  local arc = poseGroup(
+    "arc",
+    options,
+    edge(options.itemWidth, "item width"),
+    edge(options.itemHeight, "item height")
+  )
+  arc.startAngle, arc.sweep, arc.radius = start, sweep, radius
+  return arc
+end
+
+function Layout.fan(options)
+  local width = size(options.itemWidth, "item width")
+  local height = size(options.itemHeight, "item height")
+  local spacing = size(options.spacing or width * 0.6, "spacing")
+  local tilt = finite(options.tilt or math.pi / 12, "tilt")
+  local curve = size(options.curve or height * 0.15, "curve")
+  local spread = edge(options.spread, "spread")
+  local lift = edge(options.lift, "lift")
+  local fan = poseGroup("fan", options, width, height)
+  fan.spacing, fan.tilt, fan.curve = spacing, tilt, curve
+  fan.spread, fan.lift = spread, lift
+  return fan
+end
+
+function Node:setFocus(item)
+  if self.kind ~= "fan" then
+    error("Layout.setFocus requires a fan", 2)
+  end
+  if item ~= nil then
+    if self.virtual then
+      if itemCount(item) < 1 or item > self.count then
+        error("Layout focus index outside the fan", 2)
+      end
+    elseif getmetatable(item) ~= Node or item.parent ~= self then
+      error("Layout focus requires a child of this fan", 2)
+    end
+  end
+  if self.focus ~= item then
+    self.focus = item
+    changed(self)
+  end
+end
+
+local function preparePoses(node, x, y, width, height)
+  node.centerX, node.centerY = x + width / 2, y + height / 2
+  if node.kind == "arc" then
+    local diameter = min(width - node.itemWidth, height - node.itemHeight)
+    node.distance = node.radius or max(0, diameter / 2)
+    local closed = math.abs(node.sweep) == turn
+    node.firstAngle = node.startAngle
+    if node.count == 1 and not closed then
+      node.firstAngle = node.startAngle + node.sweep / 2
+    end
+    node.step = node.sweep / max(1, closed and node.count or node.count - 1)
+  else
+    local gaps = node.count - 1
+    local span = max(0, width - node.itemWidth)
+    node.step = min(node.spacing, span / max(1, gaps))
+    node.slack = max(0, span - gaps * node.step) / 2
+    node.centerY = node.centerY + (node.lift - (gaps > 0 and node.curve or 0)) / 2
+    if node.virtual then
+      node.focusIndex = node.focus
+    end
+  end
+end
+
+-- Keep the focused center fixed. Spend the free margin first, then
+-- borrow at most half of each remaining gap on that side of the hand.
+local function fanOffset(node, index, focus)
+  local left = index < focus
+  local beyond = left and index - 1 or node.count - index
+  local extra = min(node.spread, node.slack + beyond * node.step * 0.5)
+  return left and -extra or extra
+end
+
+local function pose(node, index, resting)
+  local x, y, angle = node.centerX, node.centerY, 0
+  if node.kind == "arc" then
+    angle = node.firstAngle + (index - 1) * node.step
+    x = x + math.cos(angle) * node.distance
+    y = y + math.sin(angle) * node.distance
+  else
+    local middle = (node.count + 1) / 2
+    local t = node.count > 1 and (index - middle) / (middle - 1) or 0
+    x = x + (index - middle) * node.step
+    y = y + t * t * node.curve
+    angle = t * node.tilt
+    if node.focusIndex and not resting then
+      if index == node.focusIndex then
+        y, angle = y - node.lift, 0
+      else
+        x = x + fanOffset(node, index, node.focusIndex)
+      end
+    end
+  end
+  return x, y, angle, node.itemWidth / 2, node.itemHeight / 2
+end
+
+function Node:pose(index, resting)
+  if
+    not self.centerX
+    or self.fits == HIDDEN
+    or self.fits == nil
+    or type(index) ~= "number"
+    or index % 1 ~= 0
+    or index < 1
+    or index > self.count
+  then
+    error("Layout pose requires a valid index in an arranged fan or arc", 2)
+  end
+  return pose(self, index, resting)
+end
+
 function Node:setCount(count)
   if not self.virtual then
-    error("Layout.setCount requires a grid created with count", 2)
+    error("Layout.setCount requires a group created with count", 2)
   end
   if self.count ~= itemCount(count) then
     self.count = count
+    if self.focus and self.focus > count then
+      self.focus = nil
+    end
     changed(self)
   end
 end
@@ -523,6 +664,9 @@ function Node:remove(child)
   end
   for i, current in ipairs(self.children) do
     if child == current then
+      if self.focus == child then
+        self.focus = nil
+      end
       table.remove(self.children, i)
       track(self, -child.widthDependents)
       child.parent = nil
@@ -550,7 +694,16 @@ function Node:insert(child, index)
   elseif type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > last then
     error("Layout insertion index out of range", 2)
   end
-  if child.parent then
+  if child.parent == self then
+    for i, current in ipairs(self.children) do
+      if child == current then
+        table.remove(self.children, i)
+        table.insert(self.children, index, child)
+        changed(self)
+        return
+      end
+    end
+  elseif child.parent then
     child.parent:remove(child)
   end
   table.insert(self.children, index, child)
@@ -737,6 +890,9 @@ local function measure(node, stats)
   if node.children then
     width, height = 0, 0
     local count = 0
+    if node.kind == "fan" then
+      node.focusIndex = nil
+    end
     for _, child in ipairs(node.children) do
       if child.visible then
         if child ~= edited and (child.fits == nil or child.fits == HIDDEN) then
@@ -754,12 +910,27 @@ local function measure(node, stats)
           height = max(height, child.h)
         end
         count = count + 1
+        if child == node.focus then
+          node.focusIndex = count
+        end
       end
     end
-    if node.kind == "grid" then
+    if node.itemWidth or node.kind == "grid" then
       if not node.virtual then
         node.count = count
       end
+    end
+    if node.kind == "fan" then
+      width = extent(node.count, node.spacing, node.itemWidth)
+      height = node.count > 0 and node.itemHeight + node.lift or 0
+      if node.count > 1 then
+        height = height + node.curve
+      end
+    elseif node.kind == "arc" then
+      local diameter = (node.radius or 0) * 2
+      width = node.count > 0 and node.itemWidth + diameter or 0
+      height = node.count > 0 and node.itemHeight + diameter or 0
+    elseif node.kind == "grid" then
       width = extent(node.count, node.pitchX, node.cellWidth)
     end
   end
@@ -768,6 +939,8 @@ local function measure(node, stats)
   node.w = preferred(width + node.left + node.right, node.minWidth, node.maxWidth, node.weightX)
   if node.kind == "grid" then
     width, height = gridSize(node, node.flowWidth or width)
+  elseif node.kind == "fan" and node.flowWidth then
+    width = min(width, max(node.itemWidth, node.flowWidth))
   elseif node.kind == "wrap" then
     width, height = wrapLines(node, node.flowWidth or width)
   end
@@ -808,7 +981,9 @@ local function resolveWidths(node, w)
   end
   local _, width = insetAxis(w, node.left, node.right)
   local resized = false
-  if (node.kind == "grid" or node.kind == "wrap") and node.flowWidth ~= width then
+  if
+    (node.kind == "grid" or node.kind == "wrap" or node.kind == "fan") and node.flowWidth ~= width
+  then
     node.flowWidth = width
     changed(node)
     resized = true
@@ -818,6 +993,8 @@ local function resolveWidths(node, w)
   end
   if node.kind == "grid" then
     width = node.cellWidth
+  elseif node.itemWidth then
+    width = node.itemWidth
   end
   for _, child in ipairs(node.children) do
     if child.visible and child.widthDependents > 0 then
@@ -909,9 +1086,11 @@ local function arrange(node, x, y, w, h, stats)
   local dx, width = insetAxis(w, node.left, node.right)
   local dy, height = insetAxis(h, node.top, node.bottom)
   x, y = x + dx, y + dy
-  if node.kind == "grid" or node.kind == "wrap" then
+  if node.itemWidth or node.kind == "grid" or node.kind == "wrap" then
     local grid = node.kind == "grid"
-    if grid then
+    if node.itemWidth then
+      preparePoses(node, x, y, width, height)
+    elseif grid then
       write(node.viewport, x, y, width, height)
     else
       y = y + max(0, height - node.contentHeight) * node.align[2]
@@ -922,12 +1101,19 @@ local function arrange(node, x, y, w, h, stats)
         index = index + 1
         local point = child.anchor or node.align
         local cx, cy, cw, slotHeight
-        if grid then
-          cx, cy = cellOrigin(node, index, 0)
-          cw = stretch(child.w, child.weightX, child.maxWidth, node.cellWidth)
-          cx = cx + (node.cellWidth - cw) * point[1]
-          slotHeight = node.cellHeight
-          if cw > node.cellWidth or child.h > slotHeight then
+        if grid or node.itemWidth then
+          local slotWidth
+          if grid then
+            cx, cy = cellOrigin(node, index, 0)
+            slotWidth, slotHeight = node.cellWidth, node.cellHeight
+          else
+            local px, py, _, ox, oy = pose(node, index)
+            cx, cy = px - ox, py - oy
+            slotWidth, slotHeight = node.itemWidth, node.itemHeight
+          end
+          cw = stretch(child.w, child.weightX, child.maxWidth, slotWidth)
+          cx = cx + (slotWidth - cw) * point[1]
+          if cw > slotWidth or child.h > slotHeight then
             fits = false
           end
         else

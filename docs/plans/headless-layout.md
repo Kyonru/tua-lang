@@ -6,7 +6,7 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.5](../layout.md), from rectangles to scrolling inventories.
+The feature branch implements [F8.1–F8.6](../layout.md), from rectangles to card hands and radial menus.
 Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
@@ -136,12 +136,18 @@ and [scroll measurements](#f85-measurements).
 
 ### F8.6 · Arrange cards and radial menus {#f8-6}
 
-- [ ] Compute arc and fan positions, angles and pivots for individual indices
+See the [fan and arc guide](../layout.md#fan-out-a-hand-of-cards) and
+[Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage).
+Its 90-frame LÖVE replay covers a stationary pointer, overlapping cards,
+dragging, keyboard reordering, all six sectors and a resize from 1100 × 720
+to 720 × 680. The example applies target poses immediately.
+
+- [x] Compute arc and fan positions, angles and pivots for individual indices
   or a retained group. Define angle units, direction and endpoint spacing for
   open arcs and closed wheels.
-- [ ] Build a card table and radial ability wheel. Cover empty and single-item
+- [x] Build a card table and radial ability wheel. Cover empty and single-item
   groups, uneven counts, a full circle and a hand wider than its panel.
-- [ ] Spread the neighboring cards around the selected card. Preserve card
+- [x] Spread the neighboring cards around the selected card. Preserve card
   identity across reorderings and verify that a stationary pointer does not
   cause selection to oscillate as the hand opens.
 

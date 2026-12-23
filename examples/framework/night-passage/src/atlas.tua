@@ -1,0 +1,319 @@
+-- Cache the printed landscapes and star chart. The game supplies each pose.
+local g = love.graphics
+local gold = { 0.94, 0.76, 0.44 }
+local paper = { 1, 0.93, 0.75 }
+local night = { 0.06, 0.096, 0.155 }
+local title = g.newFont("fonts/lora.ttf", 27)
+local label = g.newFont("fonts/lora.ttf", 31)
+local small = g.newFont("fonts/spacemono.ttf", 12)
+local names =
+  { "The Vale", "The Spire", "The Grove", "The Tide", "The Pass", "The Ember", "The Cape" }
+local marks = { "I", "II", "III", "IV", "V", "VI", "VII" }
+local powers = { "Dawn", "Veil", "Gale", "Tides", "Flare", "Bloom" }
+local skies = {
+  { 0.16, 0.48, 0.49 },
+  { 0.68, 0.22, 0.24 },
+  { 0.27, 0.31, 0.53 },
+  { 0.09, 0.39, 0.55 },
+  { 0.61, 0.32, 0.41 },
+  { 0.83, 0.37, 0.15 },
+  { 0.15, 0.35, 0.32 },
+}
+local horizons = {
+  { 0.9, 0.8, 0.46 },
+  { 1, 0.75, 0.42 },
+  { 0.99, 0.61, 0.5 },
+  { 0.47, 0.91, 0.86 },
+  { 0.95, 0.76, 0.63 },
+  { 1, 0.84, 0.46 },
+  { 0.61, 0.82, 0.63 },
+}
+local faces: { Image } = {}
+local chart: Canvas? = nil
+local turn = 2 * math.pi
+
+local function star(x: number, y: number, r: number)
+  g.polygon("fill", x - r, y, x, y - r * 0.23, x + r, y, x, y + r * 0.23)
+  g.polygon("fill", x, y - r * 1.3, x - r * 0.2, y, x, y + r * 1.3, x + r * 0.2, y)
+end
+
+local function glyph(i: number)
+  g.setLineWidth(1.8)
+  if i == 1 then
+    g.circle("line", 0, 0, 7)
+    for k = 1, 12 do
+      g.rotate(turn / 12)
+      g.line(0, 11, 0, k % 2 == 0 and 17 or 14)
+    end
+  elseif i == 2 then
+    g.arc("line", "open", 0, 0, 14, 0.5, 4.2)
+    g.arc("line", "open", 6, -5, 15, 1.14, 3.72)
+    star(7, -6, 5)
+  elseif i == 3 then
+    for k = -1, 1 do
+      g.line(-14, k * 7 + 3, 0, k * 7 - 3, 14, k * 7 + 3)
+    end
+  elseif i == 4 then
+    for k = -1, 1 do
+      local y = k * 8
+      g.line(-14, y, -9, y + 3, -5, y + 3, 5, y - 3, 9, y - 3, 14, y)
+    end
+  elseif i == 5 then
+    star(0, 0, 15)
+    g.rotate(math.pi / 4)
+    star(0, 0, 10)
+  else
+    for k = 1, 6 do
+      g.rotate(turn / 6)
+      g.ellipse("line", 0, 8, 4, 8)
+    end
+  end
+end
+
+local function seal(x: number, y: number, i: number, active: boolean, scale: number)
+  g.push("all")
+  g.translate(x, y)
+  g.scale(scale)
+  g.setColor(night)
+  g.circle("fill", 0, 0, 31)
+  g.setColor(gold)
+  g.setLineWidth(1.5)
+  g.circle("line", 0, 0, 30)
+  if active then
+    g.circle("fill", 0, 0, 26)
+    g.setColor(night)
+  end
+  glyph(i)
+  g.pop()
+end
+
+-- A daybreak sky and silhouettes cut from the same inks in seven palettes.
+local function landscape(id: number)
+  local sky, light = skies[id], horizons[id]
+  for y = 0, 198 do
+    local f = math.min(1, y / 115)
+    g.setColor(
+      sky[1] * (1 - f) + light[1] * f,
+      sky[2] * (1 - f) + light[2] * f,
+      sky[3] * (1 - f) + light[3] * f
+    )
+    g.rectangle("fill", 0, y, 158, 1)
+  end
+  local sun = 72 + (id % 4 - 1) * 12
+  g.setColor(paper)
+  g.circle("fill", sun, 78, 24)
+  if id == 3 or id == 7 then
+    g.setColor(sky)
+    g.circle("fill", sun + 6, 74, 20)
+    g.setColor(paper)
+    star(sun + 5, 74, 9)
+  elseif id == 2 or id == 6 then
+    g.setColor(night)
+    g.circle("fill", sun, 78, 20)
+    g.setColor(paper)
+    star(sun, 78, 12)
+  end
+  g.setLineWidth(0.6)
+  for i = 1, 3 do
+    g.circle("line", sun, 78, 26 + i * 3)
+  end
+  for i = 1, 20 do
+    local x = 10 + (i * 83 + id * 19) % 138
+    local y = 10 + (i * i * 7 + id * 4) % 51
+    if x > 42 and (y < 40 or math.abs(x - sun) > 36) then
+      star(x, y, i % 3 == 1 and 3 or 1)
+    end
+  end
+  for layer = 1, 4 do
+    local f = (4 - layer) * 0.15
+    g.setColor(night[1] + sky[1] * f, night[2] + sky[2] * f, night[3] + sky[3] * f)
+    for x = 0, 157 do
+      local phase = id * 1.5 + layer * 2.4
+      local ridge = math.sin(phase + x * 0.044) + math.sin(phase + x * 0.11) * 0.32
+      local y = 86 + layer * 19 + ridge * 14 + math.sin(x * 0.63) * 1.4
+      if id == 4 or id == 7 then
+        y += 42 * math.sin(x * math.pi / 158)
+      end
+      if y < 198 then
+        g.rectangle("fill", x, y, 1, 199 - y)
+        if layer >= 3 and x % 5 == 0 then
+          local h = 9 + (x * id * 3) % 19
+          g.polygon("fill", x - 5, y + 5, x, y - h, x + 5, y + 5)
+        end
+      end
+    end
+  end
+  g.setColor(paper)
+  if id == 4 or id == 7 then
+    for i = 1, 32 do
+      local x = 78 + math.sin(i * 43) * (4 + i * 0.53)
+      g.line(x - i % 6, 119 + i * 2, x + i % 8, 119 + i * 2)
+    end
+  end
+  g.setColor(night)
+  g.setLineWidth(1)
+  for i = 1, id % 2 == 0 and 3 or 0 do
+    local x, y = sun + 4 + 10 * i, 82 - math.sin(i * 4) * 7
+    g.line(x - 5, y - 2, x, y + 1, x + 5, y - 2)
+  end
+end
+
+local function printCard(id: number)
+  local face = g.newCanvas(316, 468)
+  g.push("all")
+  g.setCanvas(face)
+  g.scale(2)
+  g.clear(night[1], night[2], night[3])
+  landscape(id)
+  g.setColor(night)
+  g.rectangle("line", 3, 3, 152, 228)
+  g.setColor(paper)
+  g.setLineWidth(3)
+  g.rectangle("line", 1.5, 1.5, 155, 231)
+  g.setLineWidth(0.7)
+  g.rectangle("line", 6, 6, 146, 222)
+  g.setColor(night)
+  g.circle("fill", 24, 25, 13)
+  g.setColor(paper)
+  g.circle("line", 24, 25, 13)
+  g.setFont(label)
+  g.printf(marks[id], 6, 17, 72, "center", 0, 0.5)
+  g.pop()
+  -- Mode changes discard canvas pixels. Keep each finished print as an image.
+  local pixels = face:newImageData()
+  faces[id] = g.newImage(pixels)
+  pixels:release()
+  face:release()
+end
+
+local function resize(w: number, h: number, wheel: LayoutArc)
+  if #faces == 0 then
+    for id = 1, #names do
+      printCard(id)
+    end
+  end
+  if chart then
+    chart:release()
+  end
+  local canvas = g.newCanvas(w, h)
+  chart = canvas
+  g.push("all")
+  g.setCanvas(canvas)
+  g.clear(0.045, 0.08, 0.135)
+  local cx, cy = wheel.bounds:center()
+  for r = 48, 1, -1 do
+    local f = 1 - r / 48
+    g.setColor(0.045 + f * 0.03, 0.08 + f * 0.12, 0.135 + f * 0.14)
+    g.circle("fill", cx, cy, r * 13)
+  end
+  for i = 1, 850 do
+    local x = w * (math.sin(i * 424.2) * 457.6 % 1)
+    local y = h * (math.sin(i * 511.9) * 712.5 % 1)
+    g.setColor(0.97, 0.84, 0.6, 0.16 + (i % 7) * 0.07)
+    if math.abs(x - cx) < 76 and math.abs(y - cy) < 76 then
+      continue
+    end
+    if i % 19 == 0 then
+      star(x, y, 2 + i % 4)
+    else
+      g.circle("fill", x, y, i % 3 == 0 and 1 or 0.55)
+    end
+  end
+  g.setLineWidth(1)
+  g.setColor(0.81, 0.7, 0.48, 0.3)
+  for _, side in ipairs({ -1, 1 }) do
+    for i = 1, 4 do
+      g.ellipse("line", cx + side * (w / 2 + 72), cy, w / 2 - 90 + i * 7, 85 + i * 30)
+    end
+    for i = 1, 3 do
+      local x = cx + side * (w / 2 - 64 - 42 * i)
+      g.line(x, 0, x, 56 + i * 37)
+      star(x, 56 + i * 37, 5)
+    end
+  end
+  g.pop()
+end
+
+local rings = { 68, 73, 110, 116, 148 }
+local function tableTop(wheel: LayoutArc, ability: number)
+  if chart then
+    g.setColor(1, 1, 1)
+    g.draw(chart)
+  end
+  local x, y = wheel.bounds:center()
+  g.setLineWidth(1)
+  g.setColor(0.7, 0.59, 0.4)
+  for _, r in ipairs(rings) do
+    g.circle("line", x, y, r, 128)
+  end
+  for j = 1, 96 do
+    local a = j * turn / 96
+    local dx, dy = math.cos(a), math.sin(a)
+    local length = j % 4 == 0 and 12 or 5
+    g.line(x + dx * 147, y + dy * 147, x + dx * (147 - length), y + dy * (147 - length))
+  end
+  g.setFont(title)
+  g.setColor(paper)
+  g.printf(powers[ability], x - 70, y - 18, 140, "center")
+  g.setColor(gold)
+  star(x, y - 39, 6)
+  star(x, y + 39, 6)
+  for i = 1, wheel.count do
+    local px, py = wheel:pose(i)
+    seal(px, py, i, i == ability, 1)
+  end
+  g.setFont(small)
+  g.print("Q  /  E", x - 249, y - 17)
+  g.print("Ability", x - 249, y + 2)
+  g.print("A  /  D", x + 198, y - 17)
+  g.print("Reorder", x + 198, y + 2)
+end
+
+local function card(
+  id: number,
+  power: number,
+  selected: boolean,
+  x: number,
+  y: number,
+  angle: number,
+  ox: number,
+  oy: number
+)
+  g.push("all")
+  g.translate(x, y)
+  g.rotate(angle)
+  g.setColor(0.01, 0.02, 0.05, 0.5)
+  g.rectangle("fill", -ox - 5, -oy + 4, ox * 2 + 10, oy * 2 + 6)
+  if selected then
+    g.setColor(gold)
+    g.rectangle("fill", -ox - 3, -oy - 3, ox * 2 + 6, oy * 2 + 6)
+  end
+  g.setColor(1, 1, 1)
+  g.draw(faces[id], -ox, -oy, 0, 0.5)
+  if selected then
+    g.setFont(label)
+    g.setColor(paper)
+    g.printf(names[id], -75, 85, 300, "center", 0, 0.5)
+  else
+    g.setColor(gold)
+    g.line(-42, 94, -10, 94)
+    g.line(10, 94, 42, 94)
+    star(0, 94, 4)
+  end
+  seal(0, 65, power, selected, 0.58)
+  g.pop()
+end
+
+local function dispose()
+  if chart then
+    chart:release()
+  end
+  for _, face in ipairs(faces) do
+    face:release()
+  end
+  title:release()
+  small:release()
+  label:release()
+end
+
+return { resize = resize, tableTop = tableTop, card = card, dispose = dispose }

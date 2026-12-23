@@ -5,7 +5,9 @@ icon: lucide/layout-dashboard
 # Layout
 
 Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar),
-[wrap dialogue](#measure-wrapped-text), [scroll an inventory](#scroll-an-inventory) or [anchor an overlay](#position-groups-and-overlays).
+[wrap dialogue](#measure-wrapped-text), [scroll an inventory](#scroll-an-inventory),
+[fan out cards](#fan-out-a-hand-of-cards), [arrange a wheel](#arrange-a-radial-menu)
+or [anchor an overlay](#position-groups-and-overlays).
 The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
 
@@ -277,6 +279,127 @@ lines and items. A single oversized item keeps its width and reports overflow.
 An uncapped fit width requests one unbroken line. Use a fill width or set
 `maxWidth` to let the available width control wrapping.
 
+## Fan out a hand of cards
+
+In [Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage),
+hover over a card to raise it, then drag it to change the order. Click the
+wheel to give the selected card a new ability.
+
+![A curved hand of seven landscape cards with The Tide raised below a six-ability wheel](assets/examples/night-passage.png)
+
+Start with a count if you only need positions. Give the fan the size of one
+card and the distance between neighboring centers. It reduces that distance
+when the hand gets too wide.
+
+```tua
+local hand = Layout.fan({
+  count = 5,
+  itemWidth = 80,
+  itemHeight = 120,
+  spacing = 60,
+  spread = 16,
+  lift = 24,
+})
+hand:setFocus(3)
+assert(hand:arrange(Layout.rect(0, 0, 400, 180)))
+
+local x, y, angle, ox, oy = hand:pose(3)
+assert(x == 200 and angle == 0 and ox == 40 and oy == 60)
+local _, restingY = hand:pose(3, true)
+assert(y == restingY - 24)
+```
+
+For an 80 × 120 image, draw with
+`love.graphics.draw(image, x, y, angle, 1, 1, ox, oy)`. The first two
+values place its center in the viewport. The last two locate the pivot
+inside the image. Angles are in radians, positive clockwise with y down.
+
+### Keep focus when the order changes
+
+Use child nodes when identity matters. A retained fan takes **the child**
+as its focus. Moving it with `insert` keeps the same card raised.
+
+```tua
+local ace = Layout.box()
+local hand = Layout.fan({
+  itemWidth = 80,
+  itemHeight = 120,
+  children = { ace, Layout.box(), Layout.box() },
+  lift = 20,
+})
+hand:setFocus(ace)
+hand:insert(ace, 2)
+hand:arrange(Layout.rect(0, 0, 300, 180))
+local x, y, _, ox, oy = hand:pose(2)
+assert(ace.bounds.x == x - ox and ace.bounds.y == y - oy)
+```
+
+Draw the focused card last. When the pointer moves, test cards in reverse
+drawing order and undo the rotation around each pivot. Picking every frame
+can make a newly raised card lose focus just because it moved. During a
+drag, compare against `hand:pose(i, true)` to ignore lift and spread.
+See the [picking and reordering code](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/night-passage/src/main.tua).
+
+### Fan reference
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `itemWidth`, `itemHeight` | Unrotated size of each slot | Both required |
+| `spacing` | Preferred horizontal distance between centers | 60% of the width |
+| `tilt` | Rotation of the rightmost card, mirrored on the left | π / 12 |
+| `curve` | How far the ends drop below the middle | 15% of the height |
+| `lift` | Distance the focused card rises as it straightens | 0 |
+| `spread` | Extra space requested on either side of the focused card | 0 |
+
+The fan reserves height for lift and curvature. A single card sits on the
+centerline without tilt or curvature. The focused center keeps its x position.
+Neighbors use the spare margins first, then compress the other gaps by at
+most half. Allow padding for rotated corners. Fit and overflow use unrotated
+slots. A fan narrower than one card reports overflow.
+
+Clear focus with `hand:setFocus(nil)`. Hiding a focused child suspends its
+focus until shown. Removing it clears focus. For a count, reducing the count
+below the selected index clears focus too.
+
+## Arrange a radial menu
+
+Use `Layout.arc` for a complete wheel or part of a circle. A wheel starts
+at the top and runs clockwise. Its last item stops one step before the first.
+
+```tua
+local wheel = Layout.arc({ count = 4, radius = 60 })
+assert(wheel:arrange(Layout.rect(0, 0, 200, 200)))
+local x, y, direction = wheel:pose(2)
+assert(x == 160 and y == 100 and direction == 0)
+```
+
+The direction points away from the center. Zero points right. Use it for a
+pointer or ignore it to keep icons upright. To place three icons along the
+upper semicircle from left to right, set `startAngle = -math.pi` and
+`sweep = math.pi`.
+
+| Option | Meaning |
+| --- | --- |
+| `startAngle` | First direction in radians. Defaults to `-math.pi / 2` |
+| `sweep` | Signed angle up to one turn. Defaults to `2 * math.pi`. Negative runs counterclockwise |
+| `radius` | Distance to item centers. Omit to fit a circle inside the padded area after reserving the slot size |
+| `itemWidth`, `itemHeight` | Unrotated slot size. Both default to zero for points |
+
+Open arcs include both endpoints. A single item takes the midpoint on an
+open arc and the start direction on a full wheel. An explicit radius reserves
+the full circle even on a partial arc. An automatic radius needs available
+space to expand, so give the group a fixed or fill size.
+
+### Shared pose rules
+
+- Supply `count` or `children`. A count needs no node per item. Update it
+  with `setCount(n)`. Retained groups use visible children in order.
+- Arrange the root after changes. Read `group.count` and call `group:pose(i)`
+  for indices 1 through that count. An empty group has no valid index.
+  Queries return five numbers directly, with no pose table.
+- Child bounds stay axis-aligned inside each slot. A child's `anchor` or
+  the group's `align` places a smaller child. The game applies any rotation.
+
 ## Position groups and overlays
 
 | Constructor | Arrangement |
@@ -287,6 +410,8 @@ An uncapped fit width requests one unbroken line. Use a fill width or set
 | `Layout.stack(options?)` | Each child uses the same inner region. Children can overlap |
 | [`Layout.grid(options)`](#scroll-an-inventory) | Equal cells in rows, with either a count or children |
 | [`Layout.wrap(options?)`](#wrap-variable-width-items) | Variable-width children in as many rows as needed |
+| [`Layout.fan(options)`](#fan-out-a-hand-of-cards) | Overlapping cards with focus, lift and spread |
+| [`Layout.arc(options)`](#arrange-a-radial-menu) | An open arc or a closed wheel |
 
 Groups take an ordered `children` array. `padding` works like `rect:inset`.
 A row or column adds `gap` between visible children. A stack has no gaps.

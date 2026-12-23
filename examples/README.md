@@ -37,6 +37,7 @@ and controls. Headless examples have their own test or execution instructions.
 | [physics](framework/physics) | Native rigid bodies, named fixture layers, contact events and a switchable physical spring |
 | [motion](framework/motion) | Guide an underwater lamp with springs, two-bone IK, a flexible hose and a hanging cord |
 | [inventory](framework/inventory) | Scroll 10,000 minerals and inspect a selected item with Layout |
+| [night-passage](framework/night-passage) | Rearrange a hand of cards and assign abilities on a radial menu |
 | [prefabs](framework/prefabs) | Two couriers, pressure plates and gates linked in LDtk, plus pooled ECS enemies |
 | [pause-input](framework/pause-input) | Gameplay input, pause state and transitions |
 

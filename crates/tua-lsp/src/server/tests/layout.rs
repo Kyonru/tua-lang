@@ -14,6 +14,11 @@ local hud = Layout.stack({ children = { coin } })
 hud:arrange(panel)
 local slots = Layout.grid({ count = 20, cellWidth = 20, cellHeight = 20 })
 slots:arrange(panel)
+local hand = Layout.fan({ count = 3, itemWidth = 20, itemHeight = 40 })
+hand:setFocus(1)
+local wheel = Layout.arc({ count = 4 })
+wheel:arrange(panel)
+local x, y = wheel:pose(2)
 return panel:contains(10, 10)
 "#;
     project.write("src/main.tua", source);
@@ -30,6 +35,8 @@ return panel:contains(10, 10)
         "stack",
         "wrap",
         "grid",
+        "arc",
+        "fan",
         "box",
         "fit",
         "fill",
@@ -84,4 +91,12 @@ return panel:contains(10, 10)
     ] {
         assert!(grid.contains(&method), "{grid:?}");
     }
+    server.send(completion_request(8, &uri, source, "hand:"));
+    let hand = completion_labels(server.output(), 8);
+    assert!(hand.contains(&"setFocus") && hand.contains(&"pose"));
+    server.send(completion_request(9, &uri, source, "wheel:"));
+    let wheel = completion_labels(server.output(), 9);
+    assert!(wheel.contains(&"pose") && !wheel.contains(&"setFocus"));
+    server.send(hover_request(10, &uri, source, "pose"));
+    assert_hover_contains(server.output(), 10, "number");
 }

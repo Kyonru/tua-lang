@@ -446,7 +446,12 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   `grid:visibleRange(scroll)` returns inclusive one-based indices. Use
   `grid:cell(index, scroll, out?)` and `grid:indexAt(x, y, scroll)` in the
   same coordinates. The game applies offsets from `grid:reveal(index, scroll)`
-  and clips to `grid.viewport`. The optional `tualayout` module does no drawing.
+  and clips to `grid.viewport`. For a wheel use `Layout.arc({ count = n })`.
+  For cards use `Layout.fan({ count = n, itemWidth = w, itemHeight = h })`.
+  Both accept children instead of a count. After arrangement, `:pose(i)`
+  returns center x, y, clockwise radians, pivot x, y. Use `fan:setFocus(i)`
+  for a count or pass a child for a retained fan, then rearrange.
+  The optional `tualayout` module does no drawing.
 
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).
   `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way

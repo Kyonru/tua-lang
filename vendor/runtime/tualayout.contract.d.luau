@@ -109,7 +109,43 @@ export type LayoutGrid = LayoutGroup & {
   reveal: (self: LayoutGrid, index: number, scroll: number?) -> number,
 }
 
+export type LayoutArcOptions = LayoutGroupOptions & {
+  read count: number?,
+  read itemWidth: number?,
+  read itemHeight: number?,
+  read radius: number?,
+  read startAngle: number?,
+  read sweep: number?,
+}
+export type LayoutFanOptions = LayoutGroupOptions & {
+  read count: number?,
+  read itemWidth: number,
+  read itemHeight: number,
+  read spacing: number?,
+  read curve: number?,
+  read tilt: number?,
+  read spread: number?,
+  read lift: number?,
+}
+export type LayoutArc = LayoutGroup & {
+  read count: number,
+  read itemWidth: number,
+  read itemHeight: number,
+  setCount: (self: LayoutNode, count: number) -> (),
+  pose: (self: LayoutNode, index: number) -> (number, number, number, number, number),
+}
+export type LayoutFan = LayoutGroup & {
+  read count: number,
+  read itemWidth: number,
+  read itemHeight: number,
+  setCount: (self: LayoutNode, count: number) -> (),
+  setFocus: (self: LayoutNode, item: (number | LayoutNode)?) -> (),
+  pose: (self: LayoutNode, index: number, resting: boolean?) -> (number, number, number, number, number),
+}
+
 declare Layout: {
+  arc: (options: LayoutArcOptions) -> LayoutArc,
+  fan: (options: LayoutFanOptions) -> LayoutFan,
   fit: "fit",
   measureText: <F>(font: F & LayoutFont<F>, text: string, width: number?, lineHeight: number?) -> (number, number),
   fill: (weight: number) -> LayoutWeight,

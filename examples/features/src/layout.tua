@@ -93,4 +93,27 @@ local tags = Layout.wrap({
 assert(tags:arrange(Layout.rect(0, 0, 120, 64)))
 assert(tags.contentHeight == 44)
 
+-- A full wheel starts at twelve o'clock. Four unique positions, no seam.
+local wheel = Layout.arc({ count = 4, radius = 40 })
+assert(wheel:arrange(Layout.rect(0, 0, 100, 100)))
+local eastX, eastY = wheel:pose(2)
+assert(eastX == 90 and eastY == 50)
+
+-- Reorder a retained hand. Focus follows the card rather than its old index.
+local ace = Layout.box()
+local hand = Layout.fan({
+  itemWidth = 60,
+  itemHeight = 90,
+  children = { ace, Layout.box(), Layout.box() },
+  lift = 12,
+  spread = 8,
+})
+hand:setFocus(ace)
+hand:insert(ace, 2)
+assert(hand:arrange(Layout.rect(0, 0, 200, 140)))
+local x, y, rotation, ox, oy = hand:pose(2)
+assert(rotation == 0 and ace.bounds.x == x - ox and ace.bounds.y == y - oy)
+local _, restingY = hand:pose(2, true)
+assert(y == restingY - 12)
+
 return { pausePanel = pausePanel, toolbar = toolbar }

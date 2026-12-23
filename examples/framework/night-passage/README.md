@@ -1,0 +1,51 @@
+# Night Passage
+
+Deal seven illustrated cards, rearrange the hand and assign each card an
+ability on the wheel. The cards keep their abilities when you move them.
+
+![Night Passage with The Tide raised and Dawn selected](../../../docs/assets/examples/night-passage.png)
+
+Run from this folder with LÖVE 11.5 installed.
+
+```sh
+tua check
+tua build
+love build
+```
+
+| Action | Mouse | Keyboard | Gamepad |
+| --- | --- | --- | --- |
+| Select a card | Hover | Left or Right | D-pad left or right |
+| Reorder it | Drag across the hand | A or D | X or B |
+| Assign an ability | Click a sector | Q or E | Shoulder buttons |
+
+Press **Esc** to quit. Try assigning **Gale** to the second card and moving
+it to the right. Select another card, then come back to see the same glyph.
+
+## Follow a card
+
+1. [main.tua](src/main.tua) gives every card a stable ID and a box in a
+   [fan](../../../docs/layout.md#fan-out-a-hand-of-cards). The wheel above
+   it uses an [arc](../../../docs/layout.md#arrange-a-radial-menu).
+2. The game checks the raised card first, then walks the remaining cards
+   from front to back. It reverses the rotation before testing each card.
+   It picks again only on pointer movement or a press.
+3. Dragging compares the card center with the resting slots. The game
+   moves the ID and its box together. Layout keeps focus on the same box.
+4. [atlas.tua](src/atlas.tua) paints the landscape images once, redraws the
+   star chart on resize and draws the selected card last.
+
+The bundled [Lora](src/fonts/lora-OFL.txt) and [Space Mono](src/fonts/spacemono-OFL.txt)
+fonts use the SIL Open Font License.
+
+## Replay
+
+From the repository root, choose an unused output folder and the path to
+your LÖVE executable. Frame 2 supplies the guide image.
+
+```sh
+python3 scripts/love_replay.py --project examples/framework/night-passage \
+  --scenario examples/framework/night-passage/tests/replay.lua --frames 90 \
+  --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
+  --capture --output target/night-passage
+```
