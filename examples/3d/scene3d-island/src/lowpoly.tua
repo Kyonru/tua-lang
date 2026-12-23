@@ -1,0 +1,282 @@
+-- Build faceted low-poly meshes from flat-colored triangles.
+--
+-- Every triangle gets its own three vertices and one face normal, so the
+-- daylight shader lights each facet as a single flat color. Colors come
+-- from a palette image: one texel per swatch, sampled at its center.
+
+export type Palette = {
+  image: Image,
+  count: number,
+}
+
+export type Builder = {
+  vertices: { SceneMeshVertex },
+  indices: { number },
+  palette: Palette,
+}
+
+local function palette(colors: { { number } }): Palette
+  local data = love.image.newImageData(#colors, 1)
+  for index, color in ipairs(colors) do
+    data:setPixel(index - 1, 0, color[1], color[2], color[3], 1)
+  end
+  local image = love.graphics.newImage(data)
+  image:setFilter("nearest", "nearest")
+  data:release()
+  return {
+    image = image,
+    count = #colors,
+  }
+end
+
+local function builder(colors: Palette): Builder
+  return {
+    vertices = {},
+    indices = {},
+    palette = colors,
+  }
+end
+
+local function point(x: number, y: number, z: number): ScenePoint
+  return {
+    x = x,
+    y = y,
+    z = z,
+  }
+end
+
+-- Add one flat triangle. The normal points away from `inside` when given,
+-- and upward otherwise.
+local function triangle(
+  mesh: Builder,
+  a: ScenePoint,
+  b: ScenePoint,
+  c: ScenePoint,
+  swatch: number,
+  inside: ScenePoint?
+)
+  local ux, uy, uz = b.x - a.x, b.y - a.y, b.z - a.z
+  local vx, vy, vz = c.x - a.x, c.y - a.y, c.z - a.z
+  local nx = uy * vz - uz * vy
+  local ny = uz * vx - ux * vz
+  local nz = ux * vy - uy * vx
+  local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+  if length < 1e-12 then
+    return
+  end
+  nx, ny, nz = nx / length, ny / length, nz / length
+  local flip
+  if inside then
+    local cx = (a.x + b.x + c.x) / 3 - inside.x
+    local cy = (a.y + b.y + c.y) / 3 - inside.y
+    local cz = (a.z + b.z + c.z) / 3 - inside.z
+    flip = nx * cx + ny * cy + nz * cz < 0
+  else
+    flip = ny < 0
+  end
+  if flip then
+    nx, ny, nz = -nx, -ny, -nz
+  end
+  local normal = point(nx, ny, nz)
+  local u = (swatch - 0.5) / mesh.palette.count
+  for _, corner in ipairs({ a, b, c }) do
+    table.insert(mesh.vertices, {
+      position = point(corner.x, corner.y, corner.z),
+      normal = normal,
+      u = u,
+      v = 0.5,
+    })
+    table.insert(mesh.indices, #mesh.vertices)
+  end
+end
+
+local function ring(
+  center: ScenePoint,
+  radius: number,
+  sides: number,
+  turn: number,
+  squash: number?
+): { ScenePoint }
+  local corners = {}
+  for side = 1, sides do
+    local angle = turn + (side - 1) * 2 * math.pi / sides
+    table.insert(
+      corners,
+      point(
+        center.x + math.cos(angle) * radius,
+        center.y,
+        center.z + math.sin(angle) * radius * (squash or 1)
+      )
+    )
+  end
+  return corners
+end
+
+-- A cone or a truncated cone standing on `base`.
+local function cone(
+  mesh: Builder,
+  base: ScenePoint,
+  radius: number,
+  height: number,
+  sides: number,
+  swatch: number,
+  topRadius: number?,
+  turn: number?
+)
+  local bottom = ring(base, radius, sides, turn or 0)
+  local inside = point(base.x, base.y + height * 0.3, base.z)
+  local apex = point(base.x, base.y + height, base.z)
+  local top = topRadius and topRadius > 0 and ring(apex, topRadius, sides, turn or 0) or nil
+  for side = 1, sides do
+    local nextSide = side % sides + 1
+    if top then
+      triangle(mesh, bottom[side], bottom[nextSide], top[nextSide], swatch, inside)
+      triangle(mesh, bottom[side], top[nextSide], top[side], swatch, inside)
+      triangle(mesh, apex, top[side], top[nextSide], swatch, inside)
+    else
+      triangle(mesh, bottom[side], bottom[nextSide], apex, swatch, inside)
+    end
+    triangle(mesh, base, bottom[nextSide], bottom[side], swatch, inside)
+  end
+end
+
+-- An axis-aligned box turned by `yaw` around its vertical axis.
+local function box(
+  mesh: Builder,
+  center: ScenePoint,
+  size: ScenePoint,
+  swatch: number,
+  yaw: number?
+)
+  local c, s = math.cos(yaw or 0), math.sin(yaw or 0)
+  local function corner(dx: number, dy: number, dz: number): ScenePoint
+    local x, z = dx * size.x / 2, dz * size.z / 2
+    return point(center.x + x * c - z * s, center.y + dy * size.y / 2, center.z + x * s + z * c)
+  end
+  local faces = {
+    { { -1, -1, -1 }, { 1, -1, -1 }, { 1, 1, -1 }, { -1, 1, -1 } },
+    { { -1, -1, 1 }, { 1, -1, 1 }, { 1, 1, 1 }, { -1, 1, 1 } },
+    { { -1, -1, -1 }, { -1, -1, 1 }, { -1, 1, 1 }, { -1, 1, -1 } },
+    { { 1, -1, -1 }, { 1, -1, 1 }, { 1, 1, 1 }, { 1, 1, -1 } },
+    { { -1, 1, -1 }, { 1, 1, -1 }, { 1, 1, 1 }, { -1, 1, 1 } },
+    { { -1, -1, -1 }, { 1, -1, -1 }, { 1, -1, 1 }, { -1, -1, 1 } },
+  }
+  for _, face in ipairs(faces) do
+    local a = corner(face[1][1], face[1][2], face[1][3])
+    local b = corner(face[2][1], face[2][2], face[2][3])
+    local cc = corner(face[3][1], face[3][2], face[3][3])
+    local d = corner(face[4][1], face[4][2], face[4][3])
+    triangle(mesh, a, b, cc, swatch, center)
+    triangle(mesh, a, cc, d, swatch, center)
+  end
+end
+
+-- A gabled roof: a triangular prism along the local X axis.
+local function roof(
+  mesh: Builder,
+  center: ScenePoint,
+  length: number,
+  width: number,
+  height: number,
+  swatch: number,
+  gable: number,
+  yaw: number?
+)
+  local c, s = math.cos(yaw or 0), math.sin(yaw or 0)
+  local function corner(dx: number, dy: number, dz: number): ScenePoint
+    return point(center.x + dx * c - dz * s, center.y + dy, center.z + dx * s + dz * c)
+  end
+  local half, side = length / 2, width / 2
+  local leftLow = corner(-half, 0, -side)
+  local leftHigh = corner(-half, height, 0)
+  local leftBack = corner(-half, 0, side)
+  local rightLow = corner(half, 0, -side)
+  local rightHigh = corner(half, height, 0)
+  local rightBack = corner(half, 0, side)
+  local inside = corner(0, height * 0.3, 0)
+  triangle(mesh, leftLow, rightLow, rightHigh, swatch, inside)
+  triangle(mesh, leftLow, rightHigh, leftHigh, swatch, inside)
+  triangle(mesh, leftBack, rightBack, rightHigh, swatch, inside)
+  triangle(mesh, leftBack, rightHigh, leftHigh, swatch, inside)
+  triangle(mesh, leftLow, leftHigh, leftBack, gable, inside)
+  triangle(mesh, rightLow, rightHigh, rightBack, gable, inside)
+end
+
+local ICO_T = (1 + math.sqrt(5)) / 2
+local ICO_VERTICES = {
+  { -1, ICO_T, 0 },
+  { 1, ICO_T, 0 },
+  { -1, -ICO_T, 0 },
+  { 1, -ICO_T, 0 },
+  { 0, -1, ICO_T },
+  { 0, 1, ICO_T },
+  { 0, -1, -ICO_T },
+  { 0, 1, -ICO_T },
+  { ICO_T, 0, -1 },
+  { ICO_T, 0, 1 },
+  { -ICO_T, 0, -1 },
+  { -ICO_T, 0, 1 },
+}
+local ICO_FACES = {
+  { 1, 12, 6 },
+  { 1, 6, 2 },
+  { 1, 2, 8 },
+  { 1, 8, 11 },
+  { 1, 11, 12 },
+  { 2, 6, 10 },
+  { 6, 12, 5 },
+  { 12, 11, 3 },
+  { 11, 8, 7 },
+  { 8, 2, 9 },
+  { 4, 10, 5 },
+  { 4, 5, 3 },
+  { 4, 3, 7 },
+  { 4, 7, 9 },
+  { 4, 9, 10 },
+  { 5, 10, 6 },
+  { 3, 5, 12 },
+  { 7, 3, 11 },
+  { 9, 7, 8 },
+  { 10, 9, 2 },
+}
+
+-- A lumpy twenty-sided blob for rocks, bushes and round canopies. The
+-- random source keeps each lump repeatable.
+local function blob(
+  mesh: Builder,
+  center: ScenePoint,
+  size: ScenePoint,
+  swatch: number,
+  random: RandomGenerator,
+  lumpiness: number
+)
+  local corners = {}
+  local scale = 1 / math.sqrt(1 + ICO_T * ICO_T)
+  for index, v in ipairs(ICO_VERTICES) do
+    local lump = 1 + (random:random() * 2 - 1) * lumpiness
+    corners[index] = point(
+      center.x + v[1] * scale * size.x * lump,
+      center.y + v[2] * scale * size.y * lump,
+      center.z + v[3] * scale * size.z * lump
+    )
+  end
+  for _, face in ipairs(ICO_FACES) do
+    triangle(mesh, corners[face[1]], corners[face[2]], corners[face[3]], swatch, center)
+  end
+end
+
+local function build(mesh: Builder): SceneMeshAsset
+  return Scene3D.indexedMesh(mesh.palette.image, mesh.vertices, mesh.indices, true)
+end
+
+return {
+  palette = palette,
+  builder = builder,
+  point = point,
+  triangle = triangle,
+  cone = cone,
+  box = box,
+  roof = roof,
+  blob = blob,
+  build = build,
+}

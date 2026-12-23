@@ -81,6 +81,7 @@ See the [build and run instructions](../examples.md#examplesfeatures).
 | What are you building? | Guide |
 | --- | --- |
 | An overhead view and a perspective view that pick the same object | [Cameras, picking and screen effects](cameras.md) |
+| A chunky pixel-art view, a miniature tilt-shift look or a camera focus on the player | [Pixel view, tilt-shift and depth of field](lens.md) |
 | A bridge over a walkable slope or a pond with walking wakes | [Placement, terrain and water](surfaces.md) |
 | A character that rides a lift, detects a trigger or lands on a platform | [Movement, collisions and sensors](movement.md) |
 | An actor that faces the camera or a field of plants that bends in the wind | [Billboards, sprite stacks and batches](sprites.md) |

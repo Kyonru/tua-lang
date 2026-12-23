@@ -96,7 +96,24 @@
 ---@field middle number[] RGBA at middleDepth
 ---@field far number[] RGBA at and beyond endDepth
 
+---@class SceneTiltShift
+---@field center? number sharp band position from 0 at the viewport top to 1 at its bottom, defaults to 0.5
+---@field width? number sharp band height as a share of the viewport height, defaults to 0.2
+---@field falloff? number share of the viewport height over which blur grows to full, defaults to 0.3
+---@field blur? number largest blur radius as a share of the viewport height, up to 0.05, defaults to 0.01
+---@field angle? number band rotation in radians, defaults to 0
+
+---@class SceneDepthOfField
+---@field focus number sharpest distance along the view direction in world units
+---@field range? number depth that stays sharp around the focus, defaults to 0
+---@field falloff? number depth beyond the sharp range over which blur grows to full, defaults to the focus distance or 1
+---@field blur? number largest blur radius as a share of the viewport height, up to 0.05, defaults to 0.01
+---@field near? boolean blur surfaces in front of the sharp range, defaults to true
+
 ---@class SceneCamera
+---@field setResolution fun(self: SceneCamera, height?: number) render solid draws this many pixels tall with sharp upscaling, or nil for full resolution
+---@field setTiltShift fun(self: SceneCamera, settings?: SceneTiltShift) blur above and below a sharp screen band, or nil to disable
+---@field setDepthOfField fun(self: SceneCamera, settings?: SceneDepthOfField) blur by distance from a focus depth, or nil to disable
 ---@field setFog fun(self: SceneCamera, profile?: SceneFogProfile) snapshot a three-stop distance palette, or disable it
 ---@field sphereVisible fun(self: SceneCamera, center: ScenePoint, radius: number, maxDepth?: number): boolean
 ---@field project fun(self: SceneCamera, position: ScenePoint): SceneProjection
@@ -629,6 +646,27 @@ function Camera:setFog(profile)
     middle = fogStop(profile.middle, intensity),
     far = fogStop(profile.far, intensity),
   }
+end
+
+local function lensChanged(camera)
+  if not (camera.lensHeight or camera.tiltShift or camera.depthOfField) and camera.lensCanvases then
+    require("tuascene3d_lens").release(camera)
+  end
+end
+
+function Camera:setResolution(height)
+  self.lensHeight = height ~= nil and require("tuascene3d_lens").height(height) or nil
+  lensChanged(self)
+end
+
+function Camera:setTiltShift(settings)
+  self.tiltShift = settings ~= nil and require("tuascene3d_lens").tiltShift(settings) or nil
+  lensChanged(self)
+end
+
+function Camera:setDepthOfField(settings)
+  self.depthOfField = settings ~= nil and require("tuascene3d_lens").depthOfField(settings) or nil
+  lensChanged(self)
 end
 
 function Camera:setFovY(radians)
@@ -3304,6 +3342,9 @@ local function drawSolid(world, camera, submit, destination, depthTarget)
   local w, h = math.ceil(camera.width), math.ceil(camera.height)
   if destination then
     return renderSolid(world, camera, destination, items, paint, true, background, depthTarget, foliage, ramp)
+  end
+  if camera.lensHeight or camera.tiltShift or camera.depthOfField then
+    return require("tuascene3d_lens").draw(world, camera, renderSolid, items, paint, background, foliage, ramp)
   end
   local target = world.target
   if not target or target:getWidth() ~= w or target:getHeight() ~= h then

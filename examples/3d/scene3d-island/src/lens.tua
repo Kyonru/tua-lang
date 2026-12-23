@@ -1,0 +1,72 @@
+-- Lens choices for the island camera, kept separate from input handling.
+export type Settings = {
+  pixelIndex: number,
+  tiltShift: boolean,
+  depthOfField: boolean,
+  bandCenter: number,
+}
+
+-- Scene heights for the pixel view; zero draws at full resolution. Each
+-- divides the 720-pixel window evenly, so every scene pixel is a square
+-- block of the same size.
+local PIXEL_HEIGHTS = { 180, 240, 360, 0 }
+
+local function defaults(): Settings
+  return {
+    pixelIndex = 2,
+    tiltShift = true,
+    depthOfField = false,
+    bandCenter = 0.55,
+  }
+end
+
+local function cyclePixels(settings: Settings)
+  settings.pixelIndex = settings.pixelIndex % #PIXEL_HEIGHTS + 1
+end
+
+local function pixelHeight(settings: Settings): number
+  return PIXEL_HEIGHTS[settings.pixelIndex]
+end
+
+-- Focus is a distance along the view direction in world units.
+local function apply(camera: SceneCamera, settings: Settings, focus: number)
+  local height = pixelHeight(settings)
+  camera:setResolution(height > 0 and height or nil)
+  if settings.tiltShift then
+    camera:setTiltShift({
+      center = settings.bandCenter,
+      width = 0.3,
+      falloff = 0.35,
+      blur = 0.006,
+    })
+  else
+    camera:setTiltShift(nil)
+  end
+  if settings.depthOfField then
+    camera:setDepthOfField({
+      focus = math.max(0.5, focus),
+      range = 4,
+      falloff = 12,
+      blur = 0.01,
+    })
+  else
+    camera:setDepthOfField(nil)
+  end
+end
+
+local function describe(settings: Settings): { string }
+  local height = pixelHeight(settings)
+  return {
+    "P  Pixel view: " .. (height > 0 and (height .. " lines") or "off"),
+    "T  Tilt-shift: " .. (settings.tiltShift and "on" or "off"),
+    "F  Depth of field: " .. (settings.depthOfField and "on" or "off"),
+  }
+end
+
+return {
+  defaults = defaults,
+  cyclePixels = cyclePixels,
+  pixelHeight = pixelHeight,
+  apply = apply,
+  describe = describe,
+}

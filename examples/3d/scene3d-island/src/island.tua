@@ -1,0 +1,357 @@
+-- A small original island: a beach, a grassy hill with a snowy peak, pines,
+-- round trees, rocks, a cabin, a dock and a hiker resting by the trail.
+local lowpoly = require("lowpoly")
+
+local point = lowpoly.point
+
+local SAND = 1
+local WET_SAND = 2
+local GRASS = 3
+local MEADOW = 4
+local ROCK = 5
+local CLIFF = 6
+local SNOW = 7
+local TRUNK = 8
+local PINE = 9
+local LEAF = 10
+local AUTUMN = 11
+local WALL = 12
+local ROOF = 13
+local PLANK = 14
+local TRAIL = 15
+local JACKET = 16
+local FACE = 17
+local DARK = 18
+
+local COLORS = {
+  { 0.95, 0.86, 0.64 },
+  { 0.82, 0.74, 0.58 },
+  { 0.56, 0.79, 0.40 },
+  { 0.45, 0.70, 0.36 },
+  { 0.72, 0.66, 0.64 },
+  { 0.58, 0.52, 0.56 },
+  { 0.97, 0.97, 1.00 },
+  { 0.52, 0.35, 0.26 },
+  { 0.22, 0.52, 0.40 },
+  { 0.44, 0.72, 0.32 },
+  { 0.96, 0.64, 0.30 },
+  { 0.97, 0.89, 0.75 },
+  { 0.84, 0.38, 0.32 },
+  { 0.70, 0.50, 0.33 },
+  { 0.84, 0.72, 0.52 },
+  { 0.98, 0.52, 0.38 },
+  { 0.99, 0.82, 0.66 },
+  { 0.28, 0.25, 0.33 },
+}
+
+local CELLS = 44
+local SPACING = 1
+local ORIGIN = -CELLS * SPACING / 2
+
+-- Trail waypoints from the dock to the cabin and up the hill.
+local TRAIL_POINTS = {
+  { x = 9.5, z = 5.8 },
+  { x = 7, z = 5.2 },
+  { x = 3, z = 5.5 },
+  { x = -2.5, z = 6 },
+  { x = -5, z = 2.5 },
+  { x = -3, z = -1.5 },
+  { x = 0.5, z = -3 },
+}
+
+local CABIN = point(-7, 0, 5.5)
+local HIKER = point(0.6, 0, 7.3)
+
+local function height(x: number, z: number): number
+  local angle = math.atan2(z, x)
+  local radius = math.sqrt(x * x + z * z)
+    / (15.5 + 1.6 * math.sin(3 * angle) + 0.9 * math.cos(5 * angle + 1))
+  local shore = 2.6 * (1 - radius * radius) - 0.9
+  local peak = (x - 2.5) ^ 2 + (z + 4) ^ 2
+  local hill = 4.2 * math.exp(-peak / 24) + 2.6 * math.exp(-peak / 5)
+  local ridge = 1.4 * math.exp(-((x + 6) ^ 2 + (z + 6) ^ 2) / 18)
+  local ripple = 0.28 * math.sin(x * 0.9 + z * 0.4) * math.cos(z * 0.7 - x * 0.3)
+  local land = shore + hill * math.max(0, 1 - radius) * 1.4 + ridge + ripple
+  -- Flatten a yard for the cabin.
+  local yard = math.exp(-((x - CABIN.x) ^ 2 + (z - CABIN.z) ^ 2) / 6)
+  land = land + (1.15 - land) * yard
+  return math.max(-2.4, land)
+end
+
+local function trailDistance(x: number, z: number): number
+  local best = math.huge
+  for index = 1, #TRAIL_POINTS - 1 do
+    local a, b = TRAIL_POINTS[index], TRAIL_POINTS[index + 1]
+    local dx, dz = b.x - a.x, b.z - a.z
+    local t = math.max(0, math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)))
+    local px, pz = a.x + dx * t, a.z + dz * t
+    best = math.min(best, math.sqrt((x - px) ^ 2 + (z - pz) ^ 2))
+  end
+  return best
+end
+
+-- A repeatable hash so neighboring grass facets alternate shades.
+local function speckle(x: number, z: number): number
+  local value = math.sin(x * 12.9898 + z * 78.233) * 43758.5453
+  return value - math.floor(value)
+end
+
+local function groundSwatch(a: ScenePoint, b: ScenePoint, c: ScenePoint): number
+  local x, y, z = (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3
+  local ux, uy, uz = b.x - a.x, b.y - a.y, b.z - a.z
+  local vx, vy, vz = c.x - a.x, c.y - a.y, c.z - a.z
+  local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+  local upward = math.abs(ny) / math.sqrt(nx * nx + ny * ny + nz * nz)
+  if y < 0.05 then
+    return WET_SAND
+  elseif y < 0.55 then
+    return SAND
+  elseif y > 7 then
+    return SNOW
+  elseif upward < 0.62 then
+    return y > 3.5 and CLIFF or ROCK
+  elseif trailDistance(x, z) < 0.75 then
+    return TRAIL
+  end
+  return speckle(x, z) < 0.35 and MEADOW or GRASS
+end
+
+-- Terrain triangles split each cell like Scene3D.heightfield does, so the
+-- hidden collision field matches the drawn facets exactly.
+local function terrain(mesh: lowpoly.Builder)
+  local function corner(i: number, j: number): ScenePoint
+    local x, z = ORIGIN + i * SPACING, ORIGIN + j * SPACING
+    return point(x, height(x, z), z)
+  end
+  for j = 0, CELLS - 1 do
+    for i = 0, CELLS - 1 do
+      local lowLow, highLow = corner(i, j), corner(i + 1, j)
+      local lowHigh, highHigh = corner(i, j + 1), corner(i + 1, j + 1)
+      lowpoly.triangle(mesh, lowLow, highLow, lowHigh, groundSwatch(lowLow, highLow, lowHigh))
+      lowpoly.triangle(mesh, highLow, highHigh, lowHigh, groundSwatch(highLow, highHigh, lowHigh))
+    end
+  end
+end
+
+local function pine(mesh: lowpoly.Builder, base: ScenePoint, size: number, turn: number)
+  lowpoly.cone(mesh, base, 0.16 * size, 0.6 * size, 5, TRUNK, 0.1 * size, turn)
+  for tier = 0, 2 do
+    local y = base.y + (0.45 + tier * 0.55) * size
+    local radius = (0.95 - tier * 0.24) * size
+    lowpoly.cone(mesh, point(base.x, y, base.z), radius, 1.05 * size, 6, PINE, nil, turn + tier)
+  end
+end
+
+local function roundTree(
+  mesh: lowpoly.Builder,
+  base: ScenePoint,
+  size: number,
+  random: RandomGenerator,
+  leaves: number
+)
+  lowpoly.cone(mesh, base, 0.14 * size, 0.9 * size, 5, TRUNK, 0.09 * size)
+  local crown = point(base.x, base.y + 1.45 * size, base.z)
+  lowpoly.blob(mesh, crown, point(1.5 * size, 1.3 * size, 1.5 * size), leaves, random, 0.12)
+end
+
+local function cabin(mesh: lowpoly.Builder)
+  local base = point(CABIN.x, height(CABIN.x, CABIN.z), CABIN.z)
+  local yaw = 0.35
+  lowpoly.box(mesh, point(base.x, base.y + 0.9, base.z), point(2.8, 1.8, 2.2), WALL, yaw)
+  lowpoly.roof(mesh, point(base.x, base.y + 1.8, base.z), 3.3, 2.8, 1.2, ROOF, WALL, yaw)
+  local c, s = math.cos(yaw), math.sin(yaw)
+  local function local_(dx: number, dy: number, dz: number): ScenePoint
+    return point(base.x + dx * c - dz * s, base.y + dy, base.z + dx * s + dz * c)
+  end
+  lowpoly.box(mesh, local_(0.9, 2.55, 0.5), point(0.4, 1.1, 0.4), CLIFF, yaw)
+  lowpoly.box(mesh, local_(-0.3, 0.6, 1.12), point(0.6, 1.2, 0.08), DARK, yaw)
+  lowpoly.box(mesh, local_(0.75, 1.05, 1.12), point(0.55, 0.45, 0.08), DARK, yaw)
+  lowpoly.box(mesh, local_(-1.42, 1.05, -0.2), point(0.08, 0.45, 0.55), DARK, yaw)
+end
+
+local function dock(mesh: lowpoly.Builder)
+  local yaw = 0.55
+  local c, s = math.cos(yaw), math.sin(yaw)
+  for plank = 0, 7 do
+    local along = 11.2 + plank * 0.7
+    local x, z = along * c, along * s
+    lowpoly.box(
+      mesh,
+      point(x, 0.32, z),
+      point(0.6, 0.12, 1.6),
+      plank % 3 == 0 and TRUNK or PLANK,
+      yaw
+    )
+  end
+  for post = 0, 3 do
+    local along = 11.5 + post * 1.6
+    for _, side in ipairs({ -0.75, 0.75 }) do
+      local x, z = along * c - side * s, along * s + side * c
+      lowpoly.box(mesh, point(x, -0.2, z), point(0.18, 1.2, 0.18), TRUNK, yaw)
+    end
+  end
+end
+
+local function hiker(mesh: lowpoly.Builder)
+  local base = point(HIKER.x, height(HIKER.x, HIKER.z), HIKER.z)
+  lowpoly.box(mesh, point(base.x - 0.12, base.y + 0.25, base.z), point(0.16, 0.5, 0.2), DARK, 0.6)
+  lowpoly.box(
+    mesh,
+    point(base.x + 0.12, base.y + 0.25, base.z + 0.06),
+    point(0.16, 0.5, 0.2),
+    DARK,
+    0.6
+  )
+  lowpoly.cone(mesh, point(base.x, base.y + 0.45, base.z), 0.3, 0.75, 6, JACKET, 0.18, 0.3)
+  lowpoly.box(
+    mesh,
+    point(base.x - 0.2, base.y + 0.85, base.z - 0.2),
+    point(0.34, 0.5, 0.26),
+    AUTUMN,
+    0.6
+  )
+  local random = love.math.newRandomGenerator(5)
+  lowpoly.blob(
+    mesh,
+    point(base.x, base.y + 1.42, base.z),
+    point(0.42, 0.44, 0.42),
+    FACE,
+    random,
+    0.04
+  )
+  lowpoly.cone(mesh, point(base.x, base.y + 1.55, base.z), 0.27, 0.28, 6, ROOF, 0.05)
+end
+
+local function scatter(mesh: lowpoly.Builder)
+  local random = love.math.newRandomGenerator(23)
+  local placed: { ScenePoint } = {}
+  local function clear(x: number, z: number, room: number): boolean
+    if trailDistance(x, z) < 1.4 then
+      return false
+    end
+    if (x - CABIN.x) ^ 2 + (z - CABIN.z) ^ 2 < 9 or (x - HIKER.x) ^ 2 + (z - HIKER.z) ^ 2 < 2.5 then
+      return false
+    end
+    for _, other in ipairs(placed) do
+      if (x - other.x) ^ 2 + (z - other.z) ^ 2 < room * room then
+        return false
+      end
+    end
+    return true
+  end
+  local attempts = 0
+  while #placed < 46 and attempts < 4000 do
+    attempts = attempts + 1
+    local x = (random:random() * 2 - 1) * 16
+    local z = (random:random() * 2 - 1) * 16
+    local y = height(x, z)
+    if y > 0.9 and y < 4.8 and clear(x, z, 1.7) then
+      local base = point(x, y - 0.1, z)
+      local roll = random:random()
+      if y > 2.3 or roll < 0.45 then
+        pine(mesh, base, 0.75 + random:random() * 0.55, random:random() * 6)
+      else
+        local leaves = roll < 0.8 and LEAF or AUTUMN
+        roundTree(mesh, base, 0.6 + random:random() * 0.35, random, leaves)
+      end
+      table.insert(placed, base)
+    end
+  end
+  for _ = 1, 26 do
+    local x = (random:random() * 2 - 1) * 16
+    local z = (random:random() * 2 - 1) * 16
+    local y = height(x, z)
+    if y > -0.6 and y < 5 and clear(x, z, 0.9) then
+      local size = 0.35 + random:random() * 0.6
+      local center = point(x, y + size * 0.25, z)
+      lowpoly.blob(mesh, center, point(size * 1.3, size, size * 1.1), ROCK, random, 0.25)
+      table.insert(placed, center)
+    end
+  end
+end
+
+export type Island = {
+  world: SceneWorld,
+  water: SceneWaterSurface,
+  hiker: ScenePoint,
+  cabin: ScenePoint,
+  height: (x: number, z: number) -> number,
+}
+
+local function create(): Island
+  local world = Scene3D.world({ lighting = "daylight", shadowResolution = 2048 })
+  world.sun:setDirection({ x = 0.6, y = -0.65, z = 0.35 })
+  world.sun:setColor({ 1, 0.95, 0.86 }, 1.05)
+  local colors = lowpoly.palette(COLORS)
+  local mesh = lowpoly.builder(colors)
+  terrain(mesh)
+  scatter(mesh)
+  cabin(mesh)
+  dock(mesh)
+  hiker(mesh)
+  local rampData = love.image.newImageData(4, 1)
+  rampData:setPixel(0, 0, 0.74, 0.70, 0.9, 1)
+  rampData:setPixel(1, 0, 0.86, 0.83, 0.93, 1)
+  rampData:setPixel(2, 0, 0.97, 0.95, 0.95, 1)
+  rampData:setPixel(3, 0, 1, 1, 1, 1)
+  local ramp = love.graphics.newImage(rampData)
+  ramp:setFilter("nearest", "nearest")
+  rampData:release()
+  local material: SceneDaylightMaterial = {
+    ramp = ramp,
+  }
+  local asset: SceneModelAsset = {
+    parts = {
+      {
+        mesh = lowpoly.build(mesh),
+        material = material,
+      },
+    },
+  }
+  world:addModel(asset, { position = point(0, 0, 0) })
+  local field = Scene3D.heightfield({
+    originX = ORIGIN,
+    originZ = ORIGIN,
+    cellsX = CELLS,
+    cellsZ = CELLS,
+    spacingX = SPACING,
+    spacingZ = SPACING,
+  }, height)
+  world:addTerrain(field, { color = { 0.5, 0.7, 0.4 } }, { visible = false, layer = "ground" })
+  local hikerFeet = point(HIKER.x, height(HIKER.x, HIKER.z), HIKER.z)
+  world:addBox({
+    center = point(hikerFeet.x, hikerFeet.y + 0.85, hikerFeet.z),
+    size = point(0.7, 1.7, 0.7),
+    visible = false,
+    layer = "props",
+  })
+  local cabinFloor = height(CABIN.x, CABIN.z)
+  world:addBox({
+    center = point(CABIN.x, cabinFloor + 1.4, CABIN.z),
+    size = point(2.8, 2.8, 2.2),
+    yaw = 0.35,
+    visible = false,
+    layer = "props",
+  })
+  local water = Scene3D.waterSurface({
+    center = point(0, 0, 0),
+    size = {
+      x = 90,
+      z = 90,
+    },
+    shape = "ellipse",
+    terrain = field,
+  })
+  return {
+    world = world,
+    water = water,
+    hiker = point(hikerFeet.x, hikerFeet.y + 1.1, hikerFeet.z),
+    cabin = point(CABIN.x, cabinFloor + 1.2, CABIN.z),
+    height = height,
+  }
+end
+
+return {
+  create = create,
+  height = height,
+}

@@ -1,0 +1,6 @@
+function love.conf(t: any)
+  t.identity = "tua-scene3d-island"
+  t.window.title = "Scene3D island"
+  t.window.width = 1280
+  t.window.height = 720
+end

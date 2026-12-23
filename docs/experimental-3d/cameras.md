@@ -42,6 +42,9 @@ For an off-center horizon, call `camera:setProjectionOffset(dx, dy)`. Both value
 
 ## Animate the lens and stack screen effects
 
+For a low-resolution pixel view, tilt-shift or depth of field, use the built-in
+[camera lens settings](lens.md) instead of writing shaders.
+
 Perspective cameras accept a vertical `fovY` in radians. Change it in place with `camera:setFovY(radians)` before drawing or picking. Projection and screen rays immediately use the new lens. Orthographic cameras use span.
 
 Create a shader stack once per view. When removing the view, call `stack:release()` to free its intermediate canvases. The supplied shaders remain yours to reuse. A successful resize frees the old intermediate buffers. If allocation fails, the stack keeps its previous buffers and you can retry. Both stack and depth-pass release calls are idempotent and terminal. Call them outside the draw callback. Each pass samples the previous pass as its input texture, in list order. Send ordinary LÖVE shader uniforms to animate each effect independently.

@@ -4,7 +4,7 @@ icon: lucide/sun
 
 # Camera, material and particle records
 
-Look up projections, lights, fog, materials, particle fields and emitter options.
+Look up projections, lights, fog, lens effects, materials, particle fields and emitter options.
 
 [← Options and results overview](../records.md)
 
@@ -80,6 +80,26 @@ Look up projections, lights, fog, materials, particle fields and emitter options
 | `near` | `{ number }` | RGBA at startDepth |
 | `middle` | `{ number }` | RGBA at middleDepth |
 | `far` | `{ number }` | RGBA at and beyond endDepth |
+
+## SceneTiltShift {#scenetiltshift}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `center?` | `number` | sharp band position from 0 at the viewport top to 1 at its bottom, defaults to 0.5 |
+| `width?` | `number` | sharp band height as a share of the viewport height, defaults to 0.2 |
+| `falloff?` | `number` | share of the viewport height over which blur grows to full, defaults to 0.3 |
+| `blur?` | `number` | largest blur radius as a share of the viewport height, up to 0.05, defaults to 0.01 |
+| `angle?` | `number` | band rotation in radians, defaults to 0 |
+
+## SceneDepthOfField {#scenedepthoffield}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `focus` | `number` | sharpest distance along the view direction in world units |
+| `range?` | `number` | depth that stays sharp around the focus, defaults to 0 |
+| `falloff?` | `number` | depth beyond the sharp range over which blur grows to full, defaults to the focus distance or 1 |
+| `blur?` | `number` | largest blur radius as a share of the viewport height, up to 0.05, defaults to 0.01 |
+| `near?` | `boolean` | blur surfaces in front of the sharp range, defaults to true |
 
 ## SceneEmitterOptions {#sceneemitteroptions}
 

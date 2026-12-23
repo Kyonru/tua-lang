@@ -53,6 +53,7 @@ runtime poses use radians. Authored level placements report heading in degrees.
     ---
 
     - <span id="scenedaylightmaterial"></span>[SceneDaylightMaterial](records/rendering.md#scenedaylightmaterial)
+    - <span id="scenedepthoffield"></span>[SceneDepthOfField](records/rendering.md#scenedepthoffield)
     - <span id="sceneemitteroptions"></span>[SceneEmitterOptions](records/rendering.md#sceneemitteroptions)
     - <span id="scenefogprofile"></span>[SceneFogProfile](records/rendering.md#scenefogprofile)
     - <span id="scenelinestyle"></span>[SceneLineStyle](records/rendering.md#scenelinestyle)
@@ -63,6 +64,7 @@ runtime poses use radians. Authored level placements report heading in degrees.
     - <span id="sceneperspectiveoptions"></span>[ScenePerspectiveOptions](records/rendering.md#sceneperspectiveoptions)
     - <span id="scenepointlight"></span>[ScenePointLight](records/rendering.md#scenepointlight)
     - <span id="sceneprojection"></span>[SceneProjection](records/rendering.md#sceneprojection)
+    - <span id="scenetiltshift"></span>[SceneTiltShift](records/rendering.md#scenetiltshift)
 
 -   **[Sprites, meshes and model records](records/models.md)**
 

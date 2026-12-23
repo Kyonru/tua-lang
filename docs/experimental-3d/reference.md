@@ -127,6 +127,9 @@ Set the viewport before picking. A frame is valid only inside the solid draw cal
 | `setProjectionOffset(x: number, y: number)` | — | offset from the viewport center in logical pixels |
 | `setViewport(x: number, y: number, width: number, height: number)` | — | Set logical origin and dimensions. |
 | `screenRay(x: number, y: number)` | [`SceneRay`](records/queries.md#sceneray) | Ray through the given logical pixel. |
+| `setResolution(height: number?)` | — | Draw the solid scene this many pixels tall, from 8 to 4096, with sharp upscaling. `nil` restores full resolution. [Guide](lens.md#draw-the-scene-with-large-pixels) |
+| `setTiltShift(settings: SceneTiltShift?)` | — | Copy the settings and blur above and below a sharp screen band. `nil` turns it off. [Guide](lens.md#blur-above-and-below-a-band) |
+| `setDepthOfField(settings: SceneDepthOfField?)` | — | Copy the settings and blur by distance from the focus depth. `nil` turns it off. [Guide](lens.md#blur-by-distance) |
 
 ### SceneFrame
 

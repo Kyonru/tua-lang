@@ -64,7 +64,9 @@ Omitting specular gives a matte surface. Use
 `grass = true` with a textured blade mesh, a height gradient ramp and
 `windStrength` / `windSpeed` for grass. Grass UV V runs from 0 at the root to 1
 at the tip. Grass receives shadows. Opaque parts and alpha-cutout foliage cast
-them by default; `castShadow = false` disables casting for a part.
+them by default; `castShadow = false` disables casting for a part. A model
+face turned away from the sun is in its own shadow. Its shadow fades in over
+the last few degrees before the face turns away.
 
 The world caches one shadow map across views. Placing, moving or removing a model,
 editing visible primitive geometry, or changing the sun direction refreshes it

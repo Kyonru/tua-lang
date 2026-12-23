@@ -400,6 +400,10 @@ vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
         vec3 rgb = blade * (.72 + .28 * max(lit,0.)) * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility);
         return vec4(shadeFog(rgb, screen), 1.);
     }
+    // A face turned from the sun shadows itself. Sampling the map there
+    // only finds the face's own depth and draws stripes, so fade to full
+    // shadow across the terminator instead.
+    visibility *= smoothstep(0., .1, lit);
     vec3 view = normalize(eye-pointWS);
     vec3 paint = Texel(ramp,vec2(clamp(.5+.5*lit-bias,0.,1.),.5)).rgb;
     float edge = 1.-rim.y-lit*rim.z;

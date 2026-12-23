@@ -14,6 +14,7 @@ and `love build` (or `tua dev`).
 | [scene3d-animation](scene3d-animation) | Imported animation |
 | [scene3d-actors](scene3d-actors) | Animated actors |
 | [shove-scene3d](shove-scene3d) | A 3D viewport with virtual resolution |
+| [scene3d-island](scene3d-island) | A low-poly island with a pixel view, tilt-shift and depth of field |
 | [courtyard-3d](courtyard-3d) | Completed [3D courtyard tutorial](../../docs/tutorials/courtyard-3d/index.md) |
 | [scene3d-salvage-yard](scene3d-salvage-yard) | Playable salvage collection and collision queries |
 | [scene3d-relay-room](scene3d-relay-room) | Playable relay-room game |

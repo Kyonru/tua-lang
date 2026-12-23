@@ -1,0 +1,192 @@
+---
+icon: lucide/aperture
+---
+
+# Pixel view, tilt-shift and depth of field
+
+A camera can draw its scene at a low resolution with sharp square pixels. It
+can blur the top and bottom of the view like a miniature photo, and blur by
+distance from a focus point like a real lens. All three are camera settings.
+Set them, then call `world:draw(camera, "solid")` as usual. Anything you draw
+after the scene, such as the HUD, stays at full resolution.
+
+| Full resolution | Pixel view, 180 lines |
+| --- | --- |
+| ![The island at full resolution](../assets/experimental-3d/lens/lens-full-resolution.png) | ![The island in a 180-line pixel view](../assets/experimental-3d/lens/lens-pixel-view.png) |
+
+| Pixel view with tilt-shift | Depth of field on the hiker |
+| --- | --- |
+| ![Tilt-shift keeps a band across the middle sharp](../assets/experimental-3d/lens/lens-tilt-shift.png) | ![Depth of field keeps the hiker sharp](../assets/experimental-3d/lens/lens-depth-of-field.png) |
+
+| I want to… | Call | Check |
+| --- | --- | --- |
+| Draw chunky pixels and keep the HUD sharp | [`camera:setResolution(180)`](#draw-the-scene-with-large-pixels) | Every scene pixel is the same square block. |
+| Make the world look like a miniature model | [`camera:setTiltShift(settings)`](#blur-above-and-below-a-band) | A band across the view stays sharp. |
+| Keep the player sharp and soften the rest | [`camera:setDepthOfField(settings)`](#blur-by-distance) | The sharp depth follows the player while the camera moves. |
+
+## Try the island
+
+From the Tua checkout, run `cd examples/3d/scene3d-island`, then `tua dev`.
+The island turns slowly in a 240-line pixel view with tilt-shift.
+
+| Key | Action |
+| --- | --- |
+| **P** | Cycle the pixel view: 180, 240 and 360 lines, then full resolution |
+| **T** | Turn tilt-shift on or off |
+| **F** | Turn depth of field on or off |
+| Click | Focus on the clicked point and move the tilt-shift band to it |
+| **H** | Focus on the hiker again |
+| Drag, wheel | Orbit and zoom |
+| **Space** | Pause the turn |
+
+With depth of field on, click the dock, the peak and then the cabin. The focus
+eases toward each point, like a camera operator pulling focus:
+
+![Focus moves from the dock to the peak and then to the cabin](../assets/experimental-3d/lens/lens-focus-pull.gif)
+
+The island is built from flat-colored triangles in `src/lowpoly.tua`, lit by
+the daylight sun with a four-step toon ramp. `src/lens.tua` holds the lens
+settings, and `src/main.tua` handles input and draws the HUD.
+
+## Draw the scene with large pixels
+
+```tua
+camera:setResolution(180)
+```
+
+The camera renders its solid draw 180 pixels tall. The width follows the
+viewport's aspect ratio. The scene is then stretched to the viewport with
+nearest sampling, so its pixels stay square and sharp. Pass `nil` to draw at
+full resolution again.
+
+Pick a height that divides the window height evenly. A 720-pixel window shows
+180, 240 or 360 lines as 4×4, 3×3 or 2×2 blocks. Other heights give blocks of
+mixed sizes.
+
+Only the scene is low resolution:
+
+- `camera:screenRay`, `camera:project` and the viewport still use logical
+  window pixels, so picking and screen labels work unchanged.
+- Text and shapes drawn after `world:draw` stay sharp.
+- Material dithering (`ditherLevels`) and the fog visibility pattern work in
+  scene pixels, so their patterns grow with the pixels.
+- The world's `msaa` option still applies to the small scene. Use 0, the
+  default, for hard pixel edges.
+
+When the camera moves, edges shift by whole scene pixels. This crawl is part of
+the low-resolution look.
+
+## Blur above and below a band
+
+Tilt-shift keeps a horizontal band of the view sharp and blurs above and below
+it. Combined with a high camera and a narrow field of view, the scene looks like
+a small model. The island uses a 32° vertical field of view about 38 units away.
+
+```tua
+camera:setTiltShift({
+  center = 0.55,
+  width = 0.3,
+  falloff = 0.35,
+  blur = 0.006,
+})
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `center` | Middle of the sharp band, from 0 at the viewport top to 1 at its bottom | 0.5 |
+| `width` | Height of the sharp band, as a share of the viewport height | 0.2 |
+| `falloff` | Distance beyond the band over which blur grows to full, as a share of the viewport height | 0.3 |
+| `blur` | Largest blur radius, as a share of the viewport height, up to 0.05 | 0.01 |
+| `angle` | Band rotation in radians | 0 |
+
+Blur sizes are shares of the viewport height, so the same settings look alike
+at any window size and in the pixel view. A `blur` of 0.006 is about one scene
+pixel at 180 lines and about four window pixels at 720. To keep a clicked object
+sharp, set `center` to the click's Y position divided by the viewport height.
+Pass `nil` to turn tilt-shift off.
+
+## Blur by distance
+
+Depth of field keeps a range of distances sharp and blurs what lies in front
+of and beyond it. Distances run along the view direction in world units, the
+same depth that `camera:project(point).depth` returns. To keep the player
+sharp, measure the player's depth every frame:
+
+```tua
+local depth = camera:project(player.position).depth
+camera:setDepthOfField({
+  focus = depth,
+  range = 4,
+  falloff = 12,
+  blur = 0.01,
+})
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `focus` | Sharpest distance from the camera | Required |
+| `range` | Depth around the focus that stays fully sharp | 0 |
+| `falloff` | Distance beyond the sharp range over which blur grows to full | The focus distance, or 1 if that is smaller |
+| `blur` | Largest blur radius, as a share of the viewport height, up to 0.05 | 0.01 |
+| `near` | Blur surfaces in front of the sharp range | `true` |
+
+A blurred object in front of the focus spreads over the sharp scene behind it,
+as it would through a real lens. Set `near = false` to blur only the
+background. Pixels with no scene geometry count as infinitely far away, so a sky
+drawn inside the scene, with the [background callback](rendering.md#draw-a-sky-through-gaps-in-opaque-geometry),
+blurs with the far distance. A sky drawn before `world:draw` stays as you drew
+it.
+
+The setter copies its settings, so you can reuse one table and change its
+fields between calls. To pull focus smoothly, ease the distance toward its new
+value each frame. The island example does this:
+
+```tua
+local wanted = camera:project(focusPoint).depth
+focusDepth = focusDepth + (wanted - focusDepth) * (1 - math.exp(-5 * dt))
+```
+
+To focus where the player clicks, cast `camera:screenRay(x, y)` with
+`world:raycast` and focus on the hit point. Pass `nil` to turn depth of field
+off.
+
+## Use the settings together
+
+The pixel view, tilt-shift and depth of field combine. Where both effects blur
+a pixel, it takes the larger blur. In the pixel view the blur is computed per
+scene pixel, so blurred areas keep the same square blocks.
+
+The lens applies when `world:draw(camera, "solid")` composites the scene onto
+the current canvas or window. That includes a draw inside an
+[effect stack](cameras.md#animate-the-lens-and-stack-screen-effects): the stack's
+shaders run on the finished lens image. A direct draw into your own canvas,
+`world:draw(camera, "solid", submit, canvas)`, ignores the lens, because that
+canvas's size and contents belong to you.
+
+## Costs and limits
+
+- Each camera with a lens setting keeps its own canvases: the scene at the
+  chosen resolution, four blur canvases when tilt-shift or depth of field is
+  on, and a depth canvas for depth of field. Turning all three settings off
+  releases them.
+- The blur runs at a resolution where its largest radius is at most eight
+  pixels: the scene's own resolution for small blurs, or a half, quarter or
+  smaller copy for larger ones. Each pixel takes 48 samples.
+- Depth of field reads the scene's depth. LÖVE 11 cannot read a multisampled
+  depth buffer, so the scene renders without multisampling while depth of
+  field is on.
+- Tilt-shift and depth of field need a GPU that can draw to two canvases at
+  once, and depth of field needs a readable depth format. Desktop OpenGL 3 has
+  both. Without them, the scene draws sharp.
+- On an Apple M3 Max, the island at 1280×720 with vsync off took 1.6 to 2.4 ms
+  per frame in every lens mode across three passes. The differences between
+  modes were within the variation between passes. Expect a larger share on
+  integrated or mobile GPUs.
+
+The blur follows the design in Jasper Flick's
+[Depth of Field](https://catlikecoding.com/unity/tutorials/advanced-rendering/depth-of-field/)
+tutorial at Catlike Coding. Each pixel has a signed circle of confusion, a disc
+of samples is split into background and foreground, and the result is blended
+with the sharp image.
+
+[Method signatures](reference.md#scenecamera) · [Option fields](records/rendering.md#scenetiltshift)

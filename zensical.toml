@@ -98,6 +98,7 @@ nav = [
       ] },
       { "Place and Pick a Crate" = "scene3d.md" },
       { "Cameras, picking and screen effects" = "experimental-3d/cameras.md" },
+      { "Pixel view, tilt-shift and depth of field" = "experimental-3d/lens.md" },
       { "Placement, terrain and water" = "experimental-3d/surfaces.md" },
       { "Particle effects" = "experimental-3d/particles.md" },
       { "Movement, collisions and sensors" = "experimental-3d/movement.md" },

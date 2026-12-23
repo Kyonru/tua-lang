@@ -41,12 +41,29 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   with the lowest priority first, with equal priorities in the order added.
 - Add the grid tactics example: three units take turns in order of time from a
   priority queue and move with eight-way movement ranges and route previews.
+- Add camera lens settings to Scene3D. `camera:setResolution(height)` draws
+  the scene at a low resolution with sharp square pixels while the HUD stays
+  sharp. `camera:setTiltShift(settings)` blurs above and below a sharp band
+  for a miniature look. `camera:setDepthOfField(settings)` blurs by distance
+  from a focus depth, and a blurred foreground spreads over sharper surfaces
+  behind it. The effects combine with each other and with effect stacks.
+  Their runtime is bundled only when a project calls one of the three
+  methods.
+- Add the Scene3D island example: a small low-poly island built from
+  flat-colored triangles, with keys to cycle the pixel view, toggle tilt-shift
+  and depth of field, and click to pull focus.
 
 ### Changed
 
 - Reorganized the example projects into 3D, framework, games, LÖVE and tooling
   collections. Updated documentation, scripts and test fixtures to use the new
   paths, and added a browsable example catalog.
+
+### Fixed
+
+- Scene3D daylight models no longer show stripes of shadow on faces turned
+  away from the sun. Those faces are now fully in their own shadow, with the
+  shadow fading in over the last few degrees before the face turns away.
 
 ## [1.0.0] - 2026-12-22
 

@@ -748,6 +748,8 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     );
     assert!(water_file.is_file());
     assert!(!foliage_file.exists());
+    let lens_file = temp.path().join("build/tuascene3d_lens.lua");
+    assert!(!lens_file.exists());
     if let Some(lua) = working_lua_runtime() {
         let output = Command::new(lua)
             .args(["-e", include_str!("fixtures/scene3d_runtime.lua")])
@@ -787,8 +789,39 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         let result = support::wait_for_child_output(child, Duration::from_secs(10));
         assert!(result.status.success(), "{result:?}");
     }
+    fs::write(
+        &main,
+        "local view = Scene3D.camera({ projection = 'perspective', fovY = 1 })\nview:setResolution(270)\nview:setTiltShift({ blur = 0.01 })\nview:setDepthOfField({ focus = 8 })\n",
+    )
+    .unwrap();
+    let lens = build();
+    assert!(
+        lens.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lens.stderr)
+    );
+    assert!(lens_file.is_file());
+    assert!(!water_file.exists());
+    if let Some(love) = support::love_executable() {
+        let runtime = TempDir::new("scene3d-lens-runtime");
+        support::copy_dir_all(&temp.path().join("build"), runtime.path()).unwrap();
+        fs::write(
+            runtime.path().join("main.lua"),
+            include_str!("fixtures/scene3d_lens.lua"),
+        )
+        .unwrap();
+        let child = Command::new(love)
+            .arg(runtime.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let result = support::wait_for_child_output(child, Duration::from_secs(20));
+        assert!(result.status.success(), "{result:?}");
+    }
     fs::write(&main, "print(42)\n").unwrap();
     assert!(build().status.success());
+    assert!(!lens_file.exists());
     assert!(!water_file.exists());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
     assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());

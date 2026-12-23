@@ -1,0 +1,157 @@
+-- A low-poly island seen through a miniature lens. Toggle the pixel view,
+-- tilt-shift and depth of field, and click the scene to refocus.
+local island = require("island").create()
+local lens = require("lens")
+
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(32) })
+local settings = lens.defaults()
+local orbit = {
+  yaw = 2.75,
+  pitch = 0.6,
+  distance = 38,
+  spin = true,
+}
+local target: ScenePoint = {
+  x = 0,
+  y = 1.2,
+  z = 0,
+}
+local focusPoint: ScenePoint = island.hiker
+-- The lens eases toward the focus point's depth, like pulling focus.
+local focusDepth = 0
+local drag: { x: number, y: number, moved: boolean }? = nil
+local sky: Mesh? = nil
+
+local function aim()
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  local flat = math.cos(orbit.pitch) * orbit.distance
+  camera:lookAt({
+    x = target.x + math.sin(orbit.yaw) * flat,
+    y = target.y + math.sin(orbit.pitch) * orbit.distance,
+    z = target.z - math.cos(orbit.yaw) * flat,
+  }, target)
+end
+
+local function skyMesh(): Mesh
+  local width, height = love.graphics.getDimensions()
+  return love.graphics.newMesh({
+    { 0, 0, 0, 0, 0.46, 0.68, 0.92, 1 },
+    { width, 0, 1, 0, 0.46, 0.68, 0.92, 1 },
+    { width, height, 1, 1, 0.96, 0.89, 0.82, 1 },
+    { 0, height, 0, 1, 0.96, 0.89, 0.82, 1 },
+  }, "fan", "static")
+end
+
+function love.load()
+  camera:setFog({
+    startDepth = 30,
+    middleDepth = 55,
+    endDepth = 110,
+    near = { 0.86, 0.88, 0.95, 0 },
+    middle = { 0.84, 0.88, 0.96, 0.35 },
+    far = { 0.95, 0.90, 0.86, 0.95 },
+  })
+  aim()
+  focusDepth = camera:project(focusPoint).depth
+  lens.apply(camera, settings, focusDepth)
+end
+
+function love.resize()
+  sky = nil
+end
+
+function love.keypressed(key: string)
+  if key == "p" then
+    lens.cyclePixels(settings)
+  elseif key == "t" then
+    settings.tiltShift = not settings.tiltShift
+  elseif key == "f" then
+    settings.depthOfField = not settings.depthOfField
+  elseif key == "h" then
+    focusPoint = island.hiker
+  elseif key == "space" then
+    orbit.spin = not orbit.spin
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+function love.mousepressed(x: number, y: number, button: number)
+  if button == 1 then
+    drag = {
+      x = x,
+      y = y,
+      moved = false,
+    }
+  end
+end
+
+function love.mousemoved(x: number, y: number, dx: number, dy: number)
+  local current = drag
+  if current and love.mouse.isDown(1) then
+    if math.abs(x - current.x) + math.abs(y - current.y) > 4 then
+      current.moved = true
+    end
+    if current.moved then
+      orbit.yaw = orbit.yaw + dx * 0.006
+      orbit.pitch = math.max(0.25, math.min(1.2, orbit.pitch + dy * 0.004))
+    end
+  end
+end
+
+function love.mousereleased(x: number, y: number, button: number)
+  local current = drag
+  drag = nil
+  if button ~= 1 or not current or current.moved then
+    return
+  end
+  aim()
+  local hit = island.world:raycast(camera:screenRay(x, y), 200)
+  if hit then
+    focusPoint = hit.point
+    settings.bandCenter = y / love.graphics.getHeight()
+  end
+end
+
+function love.wheelmoved(_x: number, y: number)
+  orbit.distance = math.max(16, math.min(60, orbit.distance - y * 2))
+end
+
+function love.update(dt: number)
+  if orbit.spin and not drag then
+    orbit.yaw = orbit.yaw + dt * 0.08
+  end
+  aim()
+  local wanted = camera:project(focusPoint).depth
+  focusDepth = focusDepth + (wanted - focusDepth) * (1 - math.exp(-5 * dt))
+  lens.apply(camera, settings, focusDepth)
+  island.water:update(dt, {
+    x = 0.8,
+    z = 0.4,
+  })
+end
+
+function love.draw()
+  local mesh = sky or skyMesh()
+  sky = mesh
+  love.graphics.draw(mesh)
+  aim()
+  island.world:draw(camera, "solid", function(frame: SceneFrame)
+    frame:water(island.water, 1)
+  end)
+  love.graphics.setColor(0.16, 0.14, 0.22, 0.75)
+  love.graphics.rectangle("fill", 10, 10, 330, 104, 6, 6)
+  love.graphics.setColor(1, 1, 1)
+  local lines = lens.describe(settings)
+  table.insert(lines, "Click to focus   H  Focus the hiker")
+  table.insert(lines, "Drag to orbit   Wheel to zoom   Space  Pause the turn")
+  for index, line in ipairs(lines) do
+    love.graphics.print(line, 20, 4 + index * 18)
+  end
+end
+
+function love.quit()
+  island.water:release()
+  island.world:release()
+end

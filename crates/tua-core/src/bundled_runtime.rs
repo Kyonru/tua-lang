@@ -419,6 +419,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuascene3d_lens",
+        file_name: "tuascene3d_lens.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_lens.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_paint",
         file_name: "tuascene3d_paint.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_paint.lua"),
@@ -541,6 +548,9 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
         "emit",
         "startEmitter",
         "addParticleField",
+        "setResolution",
+        "setTiltShift",
+        "setDepthOfField",
     ]
     .iter()
     .any(|name| source.contains(name))
@@ -570,7 +580,13 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
                         if pair[0].to_string() == ":"
                             && matches!(
                                 identifier.as_str(),
-                                "addModel" | "emit" | "startEmitter" | "addParticleField"
+                                "addModel"
+                                    | "emit"
+                                    | "startEmitter"
+                                    | "addParticleField"
+                                    | "setResolution"
+                                    | "setTiltShift"
+                                    | "setDepthOfField"
                             ) =>
                     {
                         identifier.as_str()
@@ -592,6 +608,9 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
                     }
                     "foliageMaterial" => {
                         required.insert("tuascene3d_foliage");
+                    }
+                    "setResolution" | "setTiltShift" | "setDepthOfField" => {
+                        required.insert("tuascene3d_lens");
                     }
                     _ => {}
                 }
@@ -649,6 +668,20 @@ local ignored = "require(\"brinevector\")"
         }
         let dry = "local waterSurface = 'waterSurface' -- scene.waterSurface";
         assert!(!bundled_runtime_requirements(dry).contains("tuascene3d_water"));
+    }
+
+    #[test]
+    fn lens_is_selected_by_camera_method_names() {
+        for source in [
+            "camera:setTiltShift({ blur = 0.01 })",
+            "camera:setDepthOfField({ focus = 8 })",
+            "camera:setResolution(270)",
+            "local set = camera.setResolution",
+        ] {
+            assert!(bundled_runtime_requirements(source).contains("tuascene3d_lens"));
+        }
+        let dry = "local setTiltShift = 'setTiltShift' -- camera:setTiltShift()";
+        assert!(!bundled_runtime_requirements(dry).contains("tuascene3d_lens"));
     }
 
     #[test]
