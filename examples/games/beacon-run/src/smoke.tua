@@ -11,7 +11,22 @@ local function press(key: string)
   stack:keyreleased(key, key)
 end
 
+local function verifyHud()
+  local hud = require("hud_layout").create(100)
+  assert(hud.root:arrange(Layout.rect(0, 0, 800, 480)))
+  assert(hud.station.x == 22 and hud.cells.x == 142 and hud.hull.x == 276)
+  assert(hud.pulse.x == 414 and hud.score.x == 653 and hud.header.y == 13)
+  assert(hud.move.x == 132 and hud.space.x == 238 and hud.action.x == 292)
+  assert(hud.pause.x == 606 and hud.restart.x == 704 and hud.restart.y == 455)
+  assert(hud.root:arrange(Layout.rect(0, 0, 960, 540)))
+  assert(hud.pulse.x == 414 and hud.score.x == 813)
+  assert(hud.pause.x == 766 and hud.restart.y == 515)
+  assert(not hud.root:arrange(Layout.rect(0, 0, 640, 360)))
+  assert(hud.pulse.width == 158)
+end
+
 local function run()
+  verifyHud()
   print("TUA_BEACON_SAVE", love.filesystem.getSaveDirectory())
   assert(os.getenv("TUA_BEACON_TEST_IDENTITY"), "smoke requires a test save identity")
   local held: { [string]: boolean } = {}

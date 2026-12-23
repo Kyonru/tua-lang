@@ -73,7 +73,7 @@ local function insetAxis(length, before, after)
   return before, length - before - after
 end
 
-function Rect:inset(padding, out)
+local function insets(padding)
   local left, right, top, bottom
   if type(padding) == "table" then
     left = edge(padding.left, "left")
@@ -84,6 +84,11 @@ function Rect:inset(padding, out)
     left = size(padding, "padding")
     right, top, bottom = left, left, left
   end
+  return left, right, top, bottom
+end
+
+function Rect:inset(padding, out)
+  local left, right, top, bottom = insets(padding)
   local dx, width = insetAxis(self.width, left, right)
   local dy, height = insetAxis(self.height, top, bottom)
   return write(output(out), self.x + dx, self.y + dy, width, height)
@@ -138,6 +143,501 @@ function Rect:split(axis, amount, gap, firstOut, restOut)
     write(rest, x, y + offset, width, height - offset)
   end
   return first, rest
+end
+
+-- Retained layout. Keep each result rectangle alive across edits and resizes.
+local Node = {}
+Node.__index = Node
+local max = math.max
+
+Layout.fit = "fit"
+
+function Layout.fill(weight)
+  if finite(weight, "fill weight") <= 0 then
+    error("Layout fill weight must be positive", 2)
+  end
+  return { weight = weight }
+end
+
+-- A fill axis starts at its minimum. Fit uses the content measured below.
+local function dimension(value, low, high, name)
+  low = edge(low, "minimum")
+  high = high == nil and huge or size(high, "maximum")
+  if high < low then
+    error("Layout minimum exceeds maximum for " .. name, 3)
+  end
+  if value == nil or value == Layout.fill then
+    return low, high, 1
+  elseif value == Layout.fit then
+    return low, high, 0
+  elseif type(value) == "table" then
+    local weight = finite(value.weight, "fill weight")
+    if weight <= 0 then
+      error("Layout fill weight must be positive", 3)
+    end
+    return low, high, weight
+  end
+  local fixed = size(value, name)
+  if fixed < low or fixed > high then
+    error("Layout fixed " .. name .. " outside its limits", 3)
+  end
+  return fixed, fixed, 0
+end
+
+local function anchor(value)
+  if value ~= nil and not anchors[value] then
+    error("Layout expected a valid anchor", 3)
+  end
+  return anchors[value]
+end
+
+-- A boolean caches the whole subtree's fit result, including overflow.
+-- Hidden branches have cleared bounds and need measuring when shown again.
+local HIDDEN = {}
+-- Remember a single edited branch when all siblings previously fit. If
+-- that branch keeps its preferred size, the parent can reuse every slot.
+-- Changes to visibility or weights must always redistribute the direct parent.
+local function changed(node, redistribute)
+  local child
+  while node do
+    if node.fits == nil then
+      if redistribute and node.parent then
+        node.parent.onlyChild = nil
+      end
+      if node.onlyChild ~= child then
+        node.onlyChild = nil
+      end
+      return
+    end
+    redistribute = redistribute or node.fits == HIDDEN
+    node.onlyChild = node.fits == true and child or nil
+    node.fits = nil
+    if redistribute then
+      child = nil
+      redistribute = false
+    else
+      child = node
+    end
+    node = node.parent
+  end
+end
+
+local function constraints(node, opts)
+  -- Validate both axes before changing either, even on an existing tree.
+  local minW, maxW, weightX = dimension(opts.width, opts.minWidth, opts.maxWidth, "width")
+  local minH, maxH, weightY = dimension(opts.height, opts.minHeight, opts.maxHeight, "height")
+  if
+    node.minWidth == minW
+    and node.maxWidth == maxW
+    and node.weightX == weightX
+    and node.minHeight == minH
+    and node.maxHeight == maxH
+    and node.weightY == weightY
+  then
+    return
+  end
+  node.minWidth, node.maxWidth, node.weightX = minW, maxW, weightX
+  node.minHeight, node.maxHeight, node.weightY = minH, maxH, weightY
+  changed(node, true)
+end
+
+function Node:setConstraints(options)
+  constraints(self, options)
+end
+
+local function invalidateSubtree(node)
+  node.fits, node.onlyChild = nil, nil
+  if node.children then
+    for _, child in ipairs(node.children) do
+      invalidateSubtree(child)
+    end
+  end
+end
+
+function Node:invalidate()
+  changed(self.parent)
+  invalidateSubtree(self)
+end
+
+local function create(kind, options)
+  local opts = options or {}
+  local node = setmetatable({
+    kind = kind,
+    bounds = Layout.rect(0, 0, 0, 0),
+    overflowX = 0,
+    overflowY = 0,
+    visible = opts.visible ~= false,
+    anchor = anchor(opts.anchor),
+    contentWidth = 0,
+    contentHeight = 0,
+    gap = edge(opts.gap, "gap"),
+  }, Node)
+  constraints(node, opts)
+  node.left, node.right, node.top, node.bottom = insets(opts.padding or 0)
+  if kind == "box" then
+    if opts.children then
+      error("Layout.box cannot have children", 3)
+    end
+    return node
+  end
+  node.align = anchor(opts.align) or anchors.topLeft
+  node.children = {}
+  -- Validate the whole list before taking ownership of any child.
+  if opts.children then
+    local seen = {}
+    for i, child in ipairs(opts.children) do
+      if getmetatable(child) ~= Node or child.parent or seen[child] then
+        error("Layout children must be distinct unattached nodes", 3)
+      end
+      seen[child] = true
+      node.children[i] = child
+    end
+    for _, child in ipairs(node.children) do
+      child.parent = node
+      child.fits, child.onlyChild = nil, nil
+    end
+  end
+  return node
+end
+
+function Layout.box(options)
+  return create("box", options)
+end
+
+function Layout.row(options)
+  return create("row", options)
+end
+
+function Layout.column(options)
+  return create("column", options)
+end
+
+function Layout.stack(options)
+  return create("stack", options)
+end
+
+function Node:setContentSize(width, height)
+  if self.children then
+    error("Only Layout.box accepts a content size", 2)
+  end
+  size(width, "content width")
+  size(height, "content height")
+  if self.contentWidth ~= width or self.contentHeight ~= height then
+    self.contentWidth, self.contentHeight = width, height
+    changed(self)
+  end
+end
+
+function Node:setVisible(visible)
+  if type(visible) ~= "boolean" then
+    error("Layout visibility must be boolean", 2)
+  end
+  if self.visible ~= visible then
+    self.visible = visible
+    changed(self, true)
+  end
+end
+
+function Node:remove(child)
+  if not self.children or getmetatable(child) ~= Node or child.parent ~= self then
+    error("Layout.remove expected a child of this group", 2)
+  end
+  for i, current in ipairs(self.children) do
+    if child == current then
+      table.remove(self.children, i)
+      child.parent = nil
+      child.fits, child.onlyChild = nil, nil
+      changed(self)
+      return
+    end
+  end
+end
+
+function Node:insert(child, index)
+  if not self.children or getmetatable(child) ~= Node then
+    error("Layout.insert requires a group and a child node", 2)
+  end
+  local parent = self
+  while parent do
+    if parent == child then
+      error("Layout cannot insert a node into its own subtree", 2)
+    end
+    parent = parent.parent
+  end
+  local last = #self.children + (child.parent == self and 0 or 1)
+  if index == nil then
+    index = last
+  elseif type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > last then
+    error("Layout insertion index out of range", 2)
+  end
+  if child.parent then
+    child.parent:remove(child)
+  end
+  table.insert(self.children, index, child)
+  child.parent = self
+  child.fits, child.onlyChild = nil, nil
+  changed(self)
+end
+
+local function preferred(content, low, high, weight)
+  if weight > 0 then
+    return low
+  end
+  return min(high, max(low, content))
+end
+
+-- Measure from leaves up. A fitted group sums its main axis, takes the
+-- largest cross axis, and only charges gaps between participating children.
+local function measure(node, stats)
+  if stats then
+    stats.measured = stats.measured + 1
+  end
+  local edited = node.onlyChild
+  if edited then
+    local oldW, oldH = edited.w, edited.h
+    measure(edited, stats)
+    if edited.w == oldW and edited.h == oldH then
+      return
+    end
+    node.onlyChild = nil
+  end
+  local width, height = node.contentWidth, node.contentHeight
+  if node.children then
+    local count = 0
+    for _, child in ipairs(node.children) do
+      if child.visible then
+        if child ~= edited and (child.fits == nil or child.fits == HIDDEN) then
+          measure(child, stats)
+        end
+        local gap = count > 0 and node.gap or 0
+        if node.kind == "row" then
+          width = width + gap + child.w
+        else
+          width = max(width, child.w)
+        end
+        if node.kind == "column" then
+          height = height + gap + child.h
+        else
+          height = max(height, child.h)
+        end
+        count = count + 1
+      end
+    end
+  end
+  node.requiredWidth = width + node.left + node.right
+  node.requiredHeight = height + node.top + node.bottom
+  node.w = preferred(node.requiredWidth, node.minWidth, node.maxWidth, node.weightX)
+  node.h = preferred(node.requiredHeight, node.minHeight, node.maxHeight, node.weightY)
+end
+
+-- Freeze children at their caps before giving out any fractional shares.
+-- The unallocated remainder is used for alignment once all children are full.
+local function distribute(children, spare, axis, weight, limit)
+  -- Keep preferred dimensions intact. Most rows have at most one
+  -- flexible slot, so handle them without extra passes for weights.
+  local first = true
+  repeat
+    local total, largest = 0, 0
+    local flexible, count = nil, 0
+    for _, child in ipairs(children) do
+      if child.visible then
+        if first then
+          child.share = child[axis]
+        end
+        if child[weight] > 0 and child.share < child[limit] then
+          total = total + child[weight]
+          largest = max(largest, child[weight])
+          flexible = child
+          count = count + 1
+        end
+      end
+    end
+    if spare <= 0 or count == 0 then
+      return max(0, spare)
+    end
+    if count == 1 then
+      local extra = min(spare, flexible[limit] - flexible.share)
+      flexible.share = flexible.share + extra
+      return spare - extra
+    end
+    first = false
+    local scale = 1
+    if total == huge then
+      scale = largest
+      total = 0
+      for _, child in ipairs(children) do
+        if child.visible and child.share < child[limit] then
+          total = total + child[weight] / scale
+        end
+      end
+    end
+
+    local capped = false
+    local available = spare
+    for _, child in ipairs(children) do
+      if child.visible and child[weight] > 0 and child.share < child[limit] then
+        local share = available * (child[weight] / scale / total)
+        local room = child[limit] - child.share
+        if room <= share then
+          child.share = child[limit]
+          spare = spare - room
+          capped = true
+        end
+      end
+    end
+    if not capped then
+      for _, child in ipairs(children) do
+        if child.visible and child[weight] > 0 and child.share < child[limit] then
+          child.share = child.share + spare * (child[weight] / scale / total)
+        end
+      end
+      return 0
+    end
+  until spare <= 0
+  return 0
+end
+
+local function stretch(base, weight, limit, available)
+  if weight > 0 then
+    return max(base, min(available, limit))
+  end
+  return base
+end
+
+local function clear(node, stats)
+  if stats then
+    stats.visited = stats.visited + 1
+  end
+  if node.fits == HIDDEN then
+    return
+  end
+  node.fits, node.onlyChild = HIDDEN, nil
+  write(node.bounds, 0, 0, 0, 0)
+  node.overflowX, node.overflowY = 0, 0
+  if node.children then
+    for _, child in ipairs(node.children) do
+      clear(child, stats)
+    end
+  end
+end
+
+local function arrange(node, x, y, w, h, stats)
+  if stats then
+    stats.visited = stats.visited + 1
+  end
+  local bounds = node.bounds
+  local edited = node.onlyChild
+  node.onlyChild = nil
+  if bounds.x == x and bounds.y == y and bounds.width == w and bounds.height == h then
+    if node.parent and node.fits ~= nil and node.fits ~= HIDDEN then
+      return node.fits
+    end
+    if edited then
+      -- The old fit result guarantees that no other branch overflowed.
+      node.fits = arrange(
+        edited,
+        edited.bounds.x,
+        edited.bounds.y,
+        edited.bounds.width,
+        edited.bounds.height,
+        stats
+      )
+      return node.fits
+    end
+  end
+  if stats then
+    stats.arranged = stats.arranged + 1
+  end
+  write(bounds, x, y, w, h)
+  node.overflowX = max(0, node.requiredWidth - w)
+  node.overflowY = max(0, node.requiredHeight - h)
+  local fits = node.overflowX == 0 and node.overflowY == 0
+  local children = node.children
+  if not children then
+    node.fits = fits
+    return fits
+  end
+
+  local dx, width = insetAxis(w, node.left, node.right)
+  local dy, height = insetAxis(h, node.top, node.bottom)
+  x, y = x + dx, y + dy
+  local row, column = node.kind == "row", node.kind == "column"
+  if row then
+    local spare = distribute(children, w - node.requiredWidth, "w", "weightX", "maxWidth")
+    x = x + spare * node.align[1]
+  elseif column then
+    local spare = distribute(children, h - node.requiredHeight, "h", "weightY", "maxHeight")
+    y = y + spare * node.align[2]
+  end
+
+  for _, child in ipairs(children) do
+    if child.visible then
+      local anchorPoint = child.anchor or node.align
+      local cx, cy = x, y
+      local cw = row and child.share or child.w
+      local ch = column and child.share or child.h
+      if not row then
+        cw = stretch(cw, child.weightX, child.maxWidth, width)
+        cx = cx + (width - cw) * anchorPoint[1]
+      end
+      if not column then
+        ch = stretch(ch, child.weightY, child.maxHeight, height)
+        cy = cy + (height - ch) * anchorPoint[2]
+      end
+      if not arrange(child, cx, cy, cw, ch, stats) then
+        fits = false
+      end
+      if row then
+        x = x + cw + node.gap
+      elseif column then
+        y = y + ch + node.gap
+      end
+    else
+      clear(child, stats)
+    end
+  end
+  node.fits = fits
+  return fits
+end
+
+function Node:arrange(viewport, stats)
+  if self.parent then
+    error("Layout.arrange requires the root of a tree", 2)
+  end
+  if stats then
+    stats.visited, stats.measured, stats.arranged = 0, 0, 0
+  end
+  if not self.visible then
+    clear(self, stats)
+    return true
+  end
+
+  -- Compare values, since a caller may reuse and overwrite the same viewport.
+  if self.fits == nil or self.fits == HIDDEN then
+    measure(self, stats)
+  elseif
+    self.viewX == viewport.x
+    and self.viewY == viewport.y
+    and self.viewWidth == viewport.width
+    and self.viewHeight == viewport.height
+  then
+    if stats then
+      stats.visited = 1
+    end
+    return self.fits
+  end
+  self.viewX, self.viewY = viewport.x, viewport.y
+  self.viewWidth, self.viewHeight = viewport.width, viewport.height
+  local w = stretch(self.w, self.weightX, self.maxWidth, viewport.width)
+  local h = stretch(self.h, self.weightY, self.maxHeight, viewport.height)
+  local point = self.anchor or anchors.topLeft
+  local x = viewport.x + (viewport.width - w) * point[1]
+  local y = viewport.y + (viewport.height - h) * point[2]
+  local fits = arrange(self, x, y, w, h, stats)
+  self.overflowX = max(self.overflowX, w - viewport.width)
+  self.overflowY = max(self.overflowY, h - viewport.height)
+  self.fits = fits and self.overflowX == 0 and self.overflowY == 0
+  return self.fits
 end
 
 return Layout

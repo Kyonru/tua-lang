@@ -429,7 +429,14 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   gap?, firstOut?, restOut?)` for two regions. Outputs are new unless you
   pass existing rectangles. `rect:unpack()` returns x, y, width and height.
   `rect:center()` returns x, y. `rect:contains(x, y)` excludes the right and
-  bottom edges. The optional `tualayout` module does no drawing.
+  bottom edges. For a tree use `Layout.row`, `Layout.column` or `Layout.stack`
+  with `children = { ... }` and `Layout.box` leaves. Choose numeric dimensions,
+  `Layout.fit` (leaf content from `box:setContentSize(w, h)`), `Layout.fill`
+  (default) or weighted `Layout.fill(2)`. Call `root:arrange(viewport)` after
+  changes. It updates each node's `bounds`, returns false on overflow and
+  reuses unchanged layouts. Use `node:setConstraints({...})` to replace both
+  axes' sizing rules. `node:invalidate()` marks a subtree for recalculation.
+  The optional `tualayout` module does no drawing.
 
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).
   `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way

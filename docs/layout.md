@@ -2,10 +2,10 @@
 icon: lucide/layout-dashboard
 ---
 
-# Layout rectangles
+# Layout
 
-Use `Layout` to position a panel, divide a viewport or check whether a
-pointer is inside a region. The same rectangle supplies the coordinates for
+Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar)
+or [anchor an overlay](#position-groups-and-overlays). The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
 
 Tua bundles `tualayout.lua` when you use `Layout`. In plain Lua, use
@@ -45,6 +45,174 @@ assert(body.x == 188 and body.y == 80)
 The first region takes up to the available length. The gap uses up to
 what remains. The second region can be empty. Points in the gap belong to
 neither region.
+
+## Arrange a toolbar
+
+Use a tree when one element's size affects its neighbors. A **box** holds a
+place for something you draw. A **group** positions its children. Build the
+tree once and keep the boxes you need for drawing or hit testing.
+
+```tua
+local portrait = Layout.box({ width = 64 })
+local name = Layout.box({ minWidth = 80 })
+local coins = Layout.box({ width = Layout.fit })
+coins:setContentSize(100, 20)
+
+local bar = Layout.row({
+  padding = 16,
+  gap = 12,
+  children = { portrait, name, coins },
+})
+local screen = Layout.rect(0, 0, 800, 96)
+assert(bar:arrange(screen))
+assert(name.bounds.width == 580)
+
+coins:setContentSize(140, 20)
+assert(bar:arrange(screen))
+assert(name.bounds.width == 540)
+```
+
+The row has 744 units left after padding and two gaps. At first, the
+portrait takes 64 and the coin label takes 100. The name fills the remaining
+580. A longer label takes 40 more units, so the name gets 40 fewer.
+
+For a real label, supply its measured width and height from the font you
+use to draw it. Layout does not load fonts or wrap text. Use
+`name.bounds:unpack()` to draw a background or `name.bounds:contains(x, y)`
+to check a pointer. Keep the same `bounds` reference across arrangements.
+Treat it as read-only and use your own rectangle for temporary calculations.
+
+See [the toolbar example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/layout.tua)
+and [Beacon Run's HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/hud_layout.tua).
+Beacon Run anchors two rows on its fixed canvas and arranges them once per
+level visit. For a resizable game, arrange again when the logical area changes.
+
+## Position groups and overlays
+
+| Constructor | Arrangement |
+| --- | --- |
+| `Layout.box(options?)` | One leaf. Use `box:setContentSize(width, height)` to supply its natural size |
+| `Layout.row(options?)` | Children run left to right |
+| `Layout.column(options?)` | Children run top to bottom |
+| `Layout.stack(options?)` | Each child uses the same inner region. Children can overlap |
+
+Groups take an ordered `children` array. `padding` works like `rect:inset`.
+A row or column adds `gap` between visible children. A stack has no gaps.
+
+```tua
+local status = Layout.box({ height = 24 })
+local hint = Layout.box({ height = 16 })
+local tray = Layout.column({
+  width = 160,
+  height = Layout.fit,
+  gap = 8,
+  anchor = "bottomRight",
+  children = { status, hint },
+})
+local hud = Layout.stack({ padding = 12, children = { tray } })
+local screen = Layout.rect(0, 0, 800, 480)
+assert(hud:arrange(screen))
+assert(tray.bounds.x == 628 and tray.bounds.y == 420)
+
+hint:setVisible(false)
+assert(hud:arrange(screen))
+assert(tray.bounds.y == 444)
+```
+
+Use the [nine anchor names](#rectangle-reference) for a group's `align`
+or a child's `anchor`. Both default to top left when the parent supplies
+no alignment. A stack aligns each child independently. A row uses `align`
+to position the whole run horizontally and each child vertically. A child's
+`anchor` overrides the vertical placement. Columns reverse those axes.
+A root's `anchor` positions it inside the viewport.
+
+### Choose dimensions
+
+Set `width` and `height` independently. All sizes use logical units.
+
+| Value | Behavior |
+| --- | --- |
+| A number | Keep that size, including padding |
+| `Layout.fit` | Fit the supplied content or the group's children, gaps and padding |
+| `Layout.fill` or omitted | Start at the minimum, then take one share of free space |
+| `Layout.fill(2)` | Take two shares of free space. The weight must be finite and positive |
+
+Set `minWidth`, `maxWidth`, `minHeight` or `maxHeight` to bound a dimension.
+A fixed size outside those limits is an error. Minimums default to zero.
+Maximums default to unbounded.
+
+A row reserves fixed sizes, fitted sizes and flexible minimums before dividing
+space by weight. If a child reaches its maximum, the row redistributes the
+surplus to the remaining flexible children. Columns do this vertically.
+Along the other axis and in a stack, each flexible dimension fills the
+available space up to its limit. A fitted parent counts only the minimum
+of a flexible child on the fitted axis, avoiding a circular calculation.
+
+### Update an existing tree
+
+| Operation | Effect on the next arrangement |
+| --- | --- |
+| `box:setContentSize(w, h)` | Replace the box's measured content size, initially zero |
+| `node:setConstraints(options)` | Replace the width, height and their minimum and maximum limits |
+| `node:invalidate()` | Recalculate a subtree using the latest supplied sizes |
+| `node:setVisible(false)` | Exclude the subtree and its gap, and clear its bounds to zero |
+| `group:insert(child, index?)` | Append or move to a one-based final position, detaching from the previous parent |
+| `group:remove(child)` | Detach a direct child. Keep its last bounds until arranged again |
+
+A node has one parent. Constructors require distinct, unattached children.
+Inserting an ancestor into its own subtree fails. Change the group using
+its methods, since it copies the original list during construction.
+
+Call `root:arrange(viewport)` after edits. The result is
+`true` when everything fits. On `false`, the new bounds are still usable.
+Inspect `overflowX` and `overflowY` on individual nodes for the local excess
+in each direction. A child can overflow while its parent fits. Layout keeps
+fixed sizes and minimums. The game decides whether to hide an optional item,
+use a compact arrangement, scroll or clip.
+
+### Reuse unchanged layouts
+
+Keep the tree across frames. Calling `root:arrange(viewport)` again with
+the same coordinates and no edits returns the cached fit result, including
+`false` for overflow. Reusing a viewport rectangle is safe. Layout compares
+its coordinates and dimensions each time.
+
+An edit marks the path to the root for measurement. When the edited branch
+still occupies the same space, Layout can skip its siblings. Resizing or
+moving the viewport updates positions while reusing measured sizes. Draw-only
+changes such as tint, opacity or animation offsets need no invalidation.
+
+```tua
+local icon = Layout.box({ width = 48 })
+local text = Layout.box()
+local header = Layout.row({ gap = 8, children = { icon, text } })
+local area = Layout.rect(0, 0, 320, 64)
+local stats: LayoutStats = { visited = 0, measured = 0, arranged = 0 }
+
+assert(header:arrange(area))
+assert(header:arrange(area, stats))
+assert(stats.measured == 0 and stats.arranged == 0)
+
+icon:setConstraints({ width = 32 })
+assert(header:arrange(area, stats))
+assert(text.bounds.x == 40)
+```
+
+`setConstraints` replaces the six dimension settings. Omitted dimensions
+return to fill and omitted limits return to their defaults. Padding, anchors,
+visibility and the children stay the same. If the new limits conflict, the
+previous settings remain in effect.
+
+Use `node:invalidate()` to force a fresh calculation of a branch and its
+dependent ancestors. A group invalidates all its descendants too. Layout
+has no access to the game's font cache. If glyph sizes change, supply the
+new measurements with `box:setContentSize`.
+
+The optional `LayoutStats` table is reset on each call. `visited` counts
+nodes checked for placement or clearing, including branches skipped at their
+root. `measured` counts nodes in the measurement pass and `arranged` counts
+nodes whose bounds were written by placement. A cache hit visits only the
+root. Omit the table when you don't need counters.
 
 ## Rectangle reference
 

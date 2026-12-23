@@ -49,6 +49,7 @@ local function new(number: number, view: library.View): Run
   -- Hold the HUD fonts before the loading visit relinquishes its view.
   local small = view.fonts.chakrasemibold(14)
   local large = view.fonts.chakrabold(26)
+  local drawHud = deck.createHud(small, large, WIDTH, HEIGHT)
   local state: State = {
     level = number,
     player = { x = 70, y = 252 },
@@ -145,7 +146,7 @@ local function new(number: number, view: library.View): Run
 
   local function draw()
     deck.draw(state, gate, heading)
-    deck.hud(state, charge, small, large)
+    drawHud(state, charge)
   end
 
   return {

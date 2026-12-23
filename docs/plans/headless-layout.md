@@ -6,8 +6,8 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-[F8.1 rectangles](../layout.md) are implemented on the feature branch.
-The remaining milestones, sizing rules and performance targets are proposals.
+[F8.1 rectangles, F8.2 groups and F8.3 caching](../layout.md) are implemented on the feature branch.
+Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
 The first useful result should be a centered pause panel that stays centered
@@ -26,10 +26,10 @@ worked examples and decisions to test. Track implementation and evidence here.
 | [Draw a large inventory](headless-layout-design.md#direct) | Ask for the visible range, then request each cell by index | Cell bounds without an object per inventory item |
 | [Animate a hand](headless-layout-design.md#animation) | Supply an ordered hand, an arc and the selected card | Target positions, rotations and pivots |
 
-Propose an opt-in `Layout` built-in with typed completion, hover and ordinary
-Lua imports. A single rectangle should need no scene, root object or update
-loop. A game that needs a tree should be able to compose it with ordinary
-functions and typed references, without string lookups or global registration.
+`Layout` is an opt-in built-in with typed completion, hover and an explicit
+Lua import. A single rectangle needs no scene, root object or update loop.
+Games can compose a tree with ordinary functions and typed references,
+without string lookups or global registration.
 
 Keep the core usable without graphics. The game owns drawing, fonts, input,
 selection, animation timing and resource lifetimes. Defer widgets, themes,
@@ -62,33 +62,42 @@ typing, emitted Lua, completion and hover.
 Use the [sizing rules and worked toolbar](headless-layout-design.md#sizing)
 to test fixed, measured and flexible children together.
 
-- [ ] Add rows, columns, anchored stacks, padding, gaps and alignment.
+- [x] Add rows, columns, anchored stacks, padding, gaps and alignment.
   Keep references stable when siblings are inserted, removed or reordered.
-- [ ] Start with fixed sizes, content fit and weighted fill, bounded by
+- [x] Start with fixed sizes, content fit and weighted fill, bounded by
   minimums and maximums. Resolve fixed and fitted content first, then divide
   the remaining space among flexible children. Redistribute unused shares
   when a child reaches its maximum.
-- [ ] Report overflow when minimums cannot fit. Never produce negative
+- [x] Report overflow when minimums cannot fit. Never produce negative
   dimensions. Test long labels, hidden children and narrow viewports.
   Evaluate percentages and aspect ratios separately, including a percentage
   inside a parent whose size depends on its children.
 
-Recreate the [Beacon Run HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/deck.tua)
-with a flexible middle area and anchored controls. Preserve the game's artwork.
-Compare the result with direct positioning at the original resolution.
+The [Beacon Run HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/hud_layout.tua)
+anchors two rows with flexible space between the controls. All 102 frames
+of the 800 × 480 native replay matched the original hand-positioned version
+byte for byte. The packaged smoke test also checks 960 × 540 and reports
+overflow at 640 × 360. The game's canvas remains fixed at 800 × 480.
+
+Use a child's `anchor` inside a stack and the parent's padding for offsets.
+Defer percentages and aspect ratios. The HUD uses fixed, fitted and flexible
+dimensions without either. A percentage of a parent sized by that same child
+would have no independent base. For a sprite with a known width, the game
+can calculate its height directly. Revisit these cases when a concrete
+example needs additional sizing rules.
 
 ### F8.3 · Reuse unchanged geometry {#f8-3}
 
-Check [which changes require new geometry](headless-layout-design.md#updates)
-before optimizing any individual container.
+See [cache behavior and counters](../layout.md#reuse-unchanged-layouts) and
+the [benchmark results](#f83-measurements).
 
-- [ ] Make arranging the same tree every frame cheap. Track changes to
+- [x] Make arranging the same tree every frame cheap. Track changes to
   children, constraints and measured content through typed updates. Provide
   explicit invalidation for external data such as a custom font cache.
-- [ ] Revisit dependent parents and siblings when a child's size changes.
+- [x] Revisit dependent parents and siblings when a child's size changes.
   Skip clean branches with unchanged constraints. A tint change or visual
   offset alone should cause no layout work.
-- [ ] Compare every incremental result with a fresh calculation through
+- [x] Compare every incremental result with a fresh calculation through
   scripted resizes, edits, reparenting and removal. Record the first
   [performance baseline](#performance) before adding more containers.
 
@@ -210,6 +219,47 @@ Stable heap size alone does not establish zero allocations.
 Aim for **zero repeat measurements, geometry recalculations and temporary
 layout allocations** on unchanged frames after warmup. Record any misses
 and their cost before deciding whether the added convenience is worth it.
+
+### F8.3 measurements {#f83-measurements}
+
+Run `luajit benchmarks/layout.lua` from the project root, or use `lua` for
+an interpreter run. The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout.lua)
+builds a column with 4 or 256 toolbars, each containing three boxes. It
+checks the same output against hand-positioned rectangles and direct
+`rect:split` calls. Both alternatives track input changes manually.
+
+Local run on Apple M3 Max, macOS arm64, LÖVE's LuaJIT 2.1.1700008891.
+JIT compilation was enabled for the workload and disabled for the driver
+loop to prevent hoisting repeated calls. Each cell shows **median / p95 CPU
+microseconds per update** over 51 batch averages after 200 warmup calls.
+Batches contained 1,000 updates for 17 nodes and 200 for 1,025 nodes.
+These timings include input updates and exclude rendering.
+
+| Approach | Size | Unchanged | One label | Width change |
+| --- | ---: | ---: | ---: | ---: |
+| F8.2 full calculation | 17 | 1.301 / 1.331 | 1.282 / 1.311 | 1.293 / 1.317 |
+| F8.3 cached tree | 17 | 0.115 / 0.116 | 0.521 / 0.564 | 0.703 / 0.721 |
+| F8.2 full calculation | 1,025 | 99.750 / 100.370 | 99.410 / 102.375 | 98.915 / 103.020 |
+| F8.3 cached tree | 1,025 | 0.110 / 0.115 | 0.515 / 0.520 | 43.055 / 43.580 |
+| Direct rectangle helpers | 256 rows | 0.030 / 0.035 | 0.210 / 0.215 | 8.525 / 8.565 |
+| Hand-positioned | 256 rows | 0.030 / 0.035 | 0.100 / 0.100 | 3.770 / 3.800 |
+
+An unchanged tree visited only the root. The label edit visited five nodes,
+measured three and arranged three at both sizes. Changing the width of all
+256 rows visited 1,025 nodes and placed 769 without remeasuring content.
+The warm heap check with collection stopped reported 0.00 bytes per update.
+Native allocation counts and lower-power hardware remain unmeasured.
+
+The large cached tree cost 875 µs to construct and 91 µs to arrange initially
+at the median, retaining about 1,088 KiB. The earlier tree took 638 µs and
+103 µs respectively, retaining about 1,090 KiB. Direct helpers took 80 µs
+and 9 µs, retaining 163 KiB. Build a tree once and keep it. Use direct
+geometry for repeated cells where the game already knows their dimensions.
+
+The permanent regression compares bounds, overflow and fit with fresh trees
+through 500 deterministic edit batches. A longer local run passed 50,000
+batches. The saved F8.2 and F8.3 runtime SHA-256 prefixes were `80955d0c8242`
+and `55edebafd9c9`. The benchmark prefix was `71609b092fa7`.
 
 ## Design references
 

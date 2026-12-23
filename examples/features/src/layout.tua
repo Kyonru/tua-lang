@@ -12,4 +12,31 @@ assert(not panel:contains(560, 150))
 pausePanel(240, 160, panel)
 assert(panel.width == 192 and panel.height == 112)
 
-return { pausePanel = pausePanel }
+-- The currency fits a measured label. The middle takes the remaining width.
+local portrait = Layout.box({ width = 64 })
+local name = Layout.box({ width = Layout.fill, minWidth = 80 })
+local currency = Layout.box({ width = Layout.fit })
+currency:setContentSize(100, 20)
+local toolbar = Layout.row({
+  padding = 16,
+  gap = 12,
+  children = { portrait, name, currency },
+})
+local viewport = Layout.rect(0, 0, 800, 96)
+assert(toolbar:arrange(viewport))
+assert(name.bounds.width == 580)
+currency:setContentSize(140, 20)
+assert(toolbar:arrange(viewport))
+assert(name.bounds.width == 540)
+
+-- Reuse the same tree and the optional counters across frames.
+local stats: LayoutStats = { visited = 0, measured = 0, arranged = 0 }
+assert(toolbar:arrange(viewport, stats))
+assert(stats.measured == 0 and stats.arranged == 0)
+portrait:setConstraints({ width = 48 })
+assert(toolbar:arrange(viewport, stats))
+assert(name.bounds.width == 556)
+name:invalidate()
+assert(toolbar:arrange(viewport))
+
+return { pausePanel = pausePanel, toolbar = toolbar }

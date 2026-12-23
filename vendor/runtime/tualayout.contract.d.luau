@@ -19,6 +19,71 @@ export type LayoutRect = {
   split: (self: LayoutRect, axis: "x" | "y", amount: number, gap: number?, firstOut: LayoutRect?, restOut: LayoutRect?) -> (LayoutRect, LayoutRect),
 }
 
+export type LayoutWeight = { read weight: number }
+export type LayoutSize = number | "fit" | LayoutWeight | ((weight: number) -> LayoutWeight)
+export type LayoutOptions = {
+  read width: LayoutSize?,
+  read height: LayoutSize?,
+  read minWidth: number?,
+  read maxWidth: number?,
+  read minHeight: number?,
+  read maxHeight: number?,
+  read padding: (number | LayoutInsets)?,
+  read anchor: LayoutAnchor?,
+  read visible: boolean?,
+}
+export type LayoutConstraints = {
+  read width: LayoutSize?,
+  read height: LayoutSize?,
+  read minWidth: number?,
+  read maxWidth: number?,
+  read minHeight: number?,
+  read maxHeight: number?,
+}
+export type LayoutStats = {
+  visited: number,
+  measured: number,
+  arranged: number,
+}
+export type LayoutNode = {
+  read bounds: LayoutRect,
+  read overflowX: number,
+  read overflowY: number,
+  read visible: boolean,
+  arrange: (self: LayoutNode, viewport: LayoutRect, stats: LayoutStats?) -> boolean,
+  setConstraints: (self: LayoutNode, constraints: LayoutConstraints) -> (),
+  invalidate: (self: LayoutNode) -> (),
+  setVisible: (self: LayoutNode, visible: boolean) -> (),
+}
+export type LayoutBox = LayoutNode & {
+  setContentSize: (self: LayoutNode, width: number, height: number) -> (),
+}
+export type LayoutGroup = LayoutNode & {
+  insert: (self: LayoutNode, child: LayoutNode, index: number?) -> (),
+  remove: (self: LayoutNode, child: LayoutNode) -> (),
+}
+-- A concrete table lets Luau contextually type mixed child arrays.
+export type LayoutGroupOptions = {
+  read width: LayoutSize?,
+  read height: LayoutSize?,
+  read minWidth: number?,
+  read maxWidth: number?,
+  read minHeight: number?,
+  read maxHeight: number?,
+  read padding: (number | LayoutInsets)?,
+  read anchor: LayoutAnchor?,
+  read visible: boolean?,
+  read children: { LayoutNode }?,
+  read gap: number?,
+  read align: LayoutAnchor?,
+}
+
 declare Layout: {
+  fit: "fit",
+  fill: (weight: number) -> LayoutWeight,
+  box: (options: LayoutOptions?) -> LayoutBox,
+  row: (options: LayoutGroupOptions?) -> LayoutGroup,
+  column: (options: LayoutGroupOptions?) -> LayoutGroup,
+  stack: (options: LayoutGroupOptions?) -> LayoutGroup,
   rect: (x: number, y: number, width: number, height: number, out: LayoutRect?) -> LayoutRect,
 }

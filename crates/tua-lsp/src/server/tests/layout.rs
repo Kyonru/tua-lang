@@ -7,14 +7,23 @@ fn layout_rectangles_complete_through_chained_calls() {
         "tua.toml",
         "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
     );
-    let source = "local panel = Layout.rect(0, 0, 800, 480):inset(24):align(320, 180)\nreturn panel:contains(10, 10)\n";
+    let source = r#"local panel = Layout.rect(0, 0, 800, 480):inset(24):align(320, 180)
+local coin = Layout.box({ width = Layout.fit })
+coin:setContentSize(20, 8)
+local hud = Layout.stack({ children = { coin } })
+hud:arrange(panel)
+return panel:contains(10, 10)
+"#;
     project.write("src/main.tua", source);
     let uri = project.uri_for("src/main.tua");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, project.uri()));
     server.send(did_open(&uri, source));
     server.send(completion_request(2, &uri, source, "Layout."));
-    assert!(completion_labels(server.output(), 2).contains(&"rect"));
+    let module = completion_labels(server.output(), 2);
+    for item in ["rect", "row", "column", "stack", "box", "fit", "fill"] {
+        assert!(module.contains(&item), "{module:?}");
+    }
     server.send(completion_request(3, &uri, source, "panel:"));
     let labels = completion_labels(server.output(), 3);
     for method in ["align", "center", "contains", "inset", "split", "unpack"] {
@@ -22,4 +31,23 @@ fn layout_rectangles_complete_through_chained_calls() {
     }
     server.send(hover_request(4, &uri, source, "contains"));
     assert_hover_contains(server.output(), 4, "boolean");
+    server.send(completion_request(5, &uri, source, "coin:"));
+    let leaf = completion_labels(server.output(), 5);
+    assert!(
+        leaf.contains(&"setContentSize") && !leaf.contains(&"insert"),
+        "{leaf:?}"
+    );
+    server.send(completion_request(6, &uri, source, "hud:"));
+    let group = completion_labels(server.output(), 6);
+    for method in [
+        "insert",
+        "remove",
+        "setVisible",
+        "arrange",
+        "invalidate",
+        "setConstraints",
+    ] {
+        assert!(group.contains(&method), "{group:?}");
+    }
+    assert!(!group.contains(&"setContentSize"));
 }

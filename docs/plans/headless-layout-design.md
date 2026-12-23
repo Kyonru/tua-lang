@@ -4,7 +4,7 @@ icon: lucide/drafting-compass
 
 # F8 · Layout design reference
 
-**Design proposal.** [Layout rectangles](../layout.md) are implemented on the
+**Design proposal.** [Rectangles, groups and incremental updates](../layout.md) are implemented on the
 feature branch. The remaining APIs and performance goals are illustrative.
 See the [F8 overview](headless-layout.md) for milestones and acceptance checks.
 
@@ -85,7 +85,7 @@ Centered inventory panel · column
 | `Layout.row` | Left to right | Toolbars, stats, action buttons | Essential |
 | `Layout.column` | Top to bottom | Menus, settings, dialogue choices | Essential |
 | `Layout.stack` | Children sharing a region | Badges, overlays, modal content | Essential |
-| `Layout.anchor` | Align to an edge, corner or center with an offset | HUD, floating panel | Essential |
+| `anchor` on a stack child | Align within the padded area to an edge, corner or center | HUD, floating panel | Essential |
 | `Layout.grid` | Repeated cells with gaps | Inventory, shop, character selection | Essential |
 | `Layout.wrap` | Start a new line when the next item cannot fit | Tags, abilities, variable-width items | High |
 | `Layout.fan` | Overlapping items with rotation and pivots | A hand of cards | High |

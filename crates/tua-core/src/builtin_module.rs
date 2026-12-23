@@ -195,8 +195,8 @@ pub(crate) const LAYOUT: BuiltinModule = BuiltinModule {
     name: "Layout",
     runtime: "tualayout",
     source: include_str!("../../../vendor/runtime/tualayout.lua"),
-    summary: "headless layout rectangles",
-    documentation: "Use `Layout.rect(x, y, width, height)` in logical coordinates. Inset, align or split a rectangle, then draw with `:unpack()` and test points with `:contains(x, y)`.",
+    summary: "headless rectangles, rows, columns and stacks",
+    documentation: "Use `Layout.rect(x, y, width, height)` in logical coordinates. Inset, align or split a rectangle, then draw with `:unpack()` and test points with `:contains(x, y)`. Arrange boxes with `Layout.row`, `Layout.column` or `Layout.stack` and read each node’s `bounds` after `root:arrange(viewport)`.",
 };
 
 pub(crate) const PRIORITY_QUEUE: BuiltinModule = BuiltinModule {

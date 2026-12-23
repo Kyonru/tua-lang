@@ -60,6 +60,17 @@ fn layout_is_typed_optional_and_runs_on_emitted_lua() {
         "return r:inset({ top = 'bad' })",
         "local value: string = r.width",
         "r.width = -1",
+        "return Layout.row({ gap = true })",
+        "return Layout.column({ children = { r } })",
+        "return Layout.box({ width = 'stretch' })",
+        "return Layout.stack({ align = 'middle' })",
+        "return Layout.fill('two')",
+        "Layout.box():insert(Layout.box())",
+        "Layout.column():setContentSize(10, 10)",
+        "Layout.row():arrange('screen')",
+        "Layout.box():setConstraints({ minWidth = true })",
+        "Layout.stack():arrange(r, 'stats')",
+        "Layout.row():invalidate(42)",
     ] {
         let result = run("check", &format!("{rect}{invalid}\n"));
         assert!(!result.status.success(), "accepted {invalid}");

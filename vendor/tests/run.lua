@@ -9,6 +9,7 @@ for _, name in ipairs({
   "sprite_test",
   "tween_test",
   "layout_test",
+  "layout_cache_test",
   "motion_test",
   "camera_test",
   "hotreload_test",
