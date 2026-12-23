@@ -31,7 +31,10 @@ local controls = input({
   controls = {
     left = { "key:left", "key:a" },
     right = { "key:right", "key:d" },
-    jump = { "key:space", "key:w", "key:up" },
+    up = { "key:w", "key:up" },
+    down = { "key:s", "key:down" },
+    jump = { "key:space", "key:z", "key:c" },
+    dash = { "key:x", "key:lshift", "key:rshift" },
     use = { "key:e" },
     restart = { "key:r" },
     inspect = { "key:tab" },
@@ -40,9 +43,20 @@ local controls = input({
 local clock = FixedStep.new(120)
 local run = Game.new()
 local inspecting = false
+local aim = { x = 0, y = 0 }
+local trail: { { x: number, y: number, time: number } } = {}
 
-local function tick(dt: number, _, axis: number)
-  Game.step(run, dt, axis, clock:pressed("jump"), clock:pressed("use"))
+local function tick(dt: number, tickIndex: number, axis: number)
+  local dash = if clock:pressed("dash") then aim else nil
+  local motion = run.character.state
+  if (dash and motion.ready) or (motion.remaining > 0 and tickIndex % 3 == 0) then
+    local player = run.player
+    table.insert(trail, { x = player.x, y = player.y, time = run.time })
+  end
+  Game.step(run, dt, axis, clock:pressed("jump"), clock:pressed("use"), dash)
+  while trail[1] and run.time - trail[1].time >= 0.12 do
+    table.remove(trail, 1)
+  end
 end
 
 function love.load()
@@ -56,16 +70,28 @@ function love.load()
   walls = makeBatch(image "generated/tiles/walls.png", layers.walls)
 end
 
+-- A direction and dash can both be pressed and released between two polls.
+local function heldOrTapped(action: "left" | "right" | "up" | "down"): number
+  return if controls:down(action) or controls:pressed(action) then 1 else 0
+end
+
 function love.update(dt: number)
   controls:update()
   inspecting = controls:down("inspect")
   if controls:pressed("restart") then
     run.world:close()
     run = Game.new()
+    trail = {}
     clock:reset()
   end
-  if inspecting then
+  if inspecting or run.won or run.life <= 0 then
     return
+  end
+  local axis = controls:get("right") - controls:get("left")
+  if controls:pressed("dash") then
+    aim.x = heldOrTapped("right") - heldOrTapped("left")
+    aim.y = heldOrTapped("down") - heldOrTapped("up")
+    clock:queuePress("dash")
   end
   if controls:pressed("jump") then
     clock:queuePress("jump")
@@ -73,7 +99,7 @@ function love.update(dt: number)
   if controls:pressed("use") then
     clock:queuePress("use")
   end
-  clock:update(dt, tick, controls:get("right") - controls:get("left"))
+  clock:update(dt, tick, axis)
 end
 
 local function drawCollisions()
@@ -202,13 +228,24 @@ end
 
 local function drawPlayer()
   local player = run.player
-  local stride = if not run.character.grounded
+  local motion = run.character.state
+  for _, echo in ipairs(trail) do
+    local fade = 1 - (run.time - echo.time) / 0.12
+    g.setColor(0.19, 0.94, 0.88, 0.55 * fade)
+    g.rectangle("fill", math.floor(echo.x), math.floor(echo.y), 10, 12, 3)
+  end
+  local stride = if not motion.grounded
     then 2
-    elseif run.moving then math.floor(run.time * 12) % 2
+    elseif motion.vx ~= 0 then math.floor(run.time * 12) % 2
     else 0
   g.push()
   g.translate(math.floor(player.x + player.width / 2), math.floor(player.y + player.height))
-  g.scale(run.facing, 1)
+  g.scale(motion.facing, 1)
+  if motion.sliding then
+    g.setColor(1, 0.79, 0.35)
+    g.rectangle("fill", 3, -16 + math.floor(run.time * 48) % 6, 2, 2)
+    g.rectangle("fill", 2, -3, 3, 2)
+  end
   g.setColor(0.15, 0.64, 0.59)
   g.rectangle("fill", -4 - stride, -3, 3, 3)
   g.rectangle("fill", 1 + stride, -3 - stride, 3, 3)
@@ -222,7 +259,13 @@ local function drawPlayer()
   g.rectangle("fill", -5, -11, 11, 5)
   g.setColor(0.04, 0.09, 0.15)
   g.rectangle("fill", -1, -10, 6, 3)
-  g.setColor(1, 0.85, 0.36)
+  if motion.remaining > 0 then
+    g.setColor(1, 1, 1)
+  elseif motion.ready then
+    g.setColor(1, 0.85, 0.36)
+  else
+    g.setColor(0.45, 0.56, 0.74)
+  end
   g.rectangle("fill", -5, -6, 10, 2)
   g.rectangle("fill", -8 - stride, -5, 4 + stride, 2)
   g.pop()
@@ -251,12 +294,20 @@ local function drawPlay()
 
   g.setColor(0.4, 1, 0.84)
   g.print("INCA ESCAPE", 24, -35)
+  local motion = run.character.state
+  if motion.ready then
+    g.setColor(1, 0.85, 0.36)
+    g.print("Dash ready", 374, -35)
+  else
+    g.setColor(0.7, 0.79, 0.92)
+    g.print("Dash spent", 374, -35)
+  end
   g.setColor(0.96, 0.98, 1)
   g.print("Life   " .. run.life, 540, -35)
   drawMarker("item", 646, -26)
   g.print("Treasure   " .. run.treasures .. " / " .. run.total, 668, -35)
   local gem = placed.item[1]
-  local goal = "Collect the gem and both chests. Avoid the red guards."
+  local goal = "Collect the gem and both chests. Land to recharge your dash."
   if run.won then
     goal = "You escaped with all the treasure! Press R to play again."
     g.setColor(0.4, 1, 0.84)
@@ -269,13 +320,17 @@ local function drawPlay()
       else "Press E to teleport. Find all the treasure to escape."
   elseif run.treasures == run.total then
     goal = "Take the purple portal on the left to escape."
+  elseif motion.sliding then
+    goal = "Jump now to kick off the wall."
   elseif run.treasures == 1 and gem and not run.collected[gem.id] then
-    goal = "Jump up the shaft left of the gem, then steer right."
+    goal = "Dash up the shaft left of the gem, then steer right."
+  elseif gem and run.collected[gem.id] then
+    goal = "Check both right passages. Jump and dash up-right for the top chest."
   end
   g.print(goal, 24, height + 15)
   g.setColor(0.7, 0.79, 0.92)
   g.print(
-    "A/D or arrows   Move      Space   Jump      E   Portal      R   Restart      Hold Tab   Inspect LDtk",
+    "WASD / arrows   Move & aim    Space   Jump    X / Shift   Dash    E   Portal    R   Reset    Tab   Inspect",
     24,
     height + 43
   )

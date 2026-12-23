@@ -1,4 +1,5 @@
 local level = require("generated.entities.level")
+local Movement = require("movement")
 local placed = level.placed
 local cell = level.unitsPerCell
 local spawn = placed.player[1]
@@ -16,6 +17,7 @@ local settings: CollisionOptions<Layer, string> = {
   layers = { "wall", "player", "enemy", "treasure", "portal" },
   cellSize = cell * 2,
 }
+local solids: CollisionFilter<Layer, string> = { layers = { "wall" } }
 local interactions: CollisionFilter<Layer, string> = {
   layers = { "enemy", "treasure", "portal" },
 }
@@ -63,14 +65,7 @@ local function new()
     height = 12,
     collidesWith = { "wall" },
   })
-  local character = world:character(player, {
-    speed = 192,
-    gravity = 960,
-    jumpSpeed = 480,
-    maxFallSpeed = 460,
-    coyoteTime = 0.08,
-    jumpBuffer = 0.10,
-  })
+  local character = Movement.new(world, player, solids)
 
   local function sensor(layer: Layer, entity: level.Placement, size: number): Body
     return world:add({
@@ -125,8 +120,6 @@ local function new()
     atPortal = false,
     won = false,
     time = 0,
-    facing = 1,
-    moving = false,
   }
 end
 
@@ -154,7 +147,14 @@ local function patrol(run: Run, enemy: Patrol, dt: number)
   end
 end
 
-local function step(run: Run, dt: number, axis: number, jump: boolean, use: boolean)
+local function step(
+  run: Run,
+  dt: number,
+  axis: number,
+  jump: boolean,
+  use: boolean,
+  dash: Movement.Aim?
+)
   if run.life <= 0 or run.won then
     return
   end
@@ -165,13 +165,7 @@ local function step(run: Run, dt: number, axis: number, jump: boolean, use: bool
   end
 
   local player = run.player
-  local previousX = player.x
-  run.character:step(dt, axis, jump)
-  run.moving = player.x ~= previousX
-  if axis ~= 0 then
-    run.facing = axis
-  end
-
+  run.character.step(dt, axis, jump, dash)
   run.atPortal = false
   run.world:queryRect(player.x, player.y, player.width, player.height, interactions, run.nearby)
   for _, body in ipairs(run.nearby) do
@@ -187,6 +181,7 @@ local function step(run: Run, dt: number, axis: number, jump: boolean, use: bool
       if use then
         local target = destination(portals[body.owner])
         run.world:update(player, target.x - player.width / 2, target.z - player.height)
+        run.character = Movement.new(run.world, player, solids)
         run.won = run.treasures == run.total
       end
     end

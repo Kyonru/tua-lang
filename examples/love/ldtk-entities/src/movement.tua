@@ -1,0 +1,146 @@
+-- Velocities are pixels per second. The game calls step at 120 Hz.
+local runSpeed = 176
+local jumpSpeed = 310
+local dashSpeed = 640
+local dashDuration = 0.15
+local gravity = 1080
+
+local function approach(value: number, target: number, change: number): number
+  return value + math.clamp(target - value, -change, change)
+end
+
+-- A direction is captured on the dash press, even on a frame without a tick.
+export type Aim = { x: number, y: number }
+
+local function new<L, O>(
+  world: CollisionWorld<L, O>,
+  body: CollisionCollider<L, O>,
+  solids: CollisionFilter<L, O>
+)
+  local hits: { CollisionHit<L, O> } = {}
+  local probes: { CollisionCollider<L, O> } = {}
+
+  local function supported()
+    return #world:queryRect(body.x, body.y + body.height, body.width, 0.01, solids, probes) > 0
+  end
+
+  -- Ignore the feet and head so a tile corner doesn't count as a wall.
+  local function wallSide(reach: number): number
+    local top, height = body.y + 1, body.height - 2
+    if #world:queryRect(body.x - reach, top, reach, height, solids, probes) > 0 then
+      return -1
+    end
+    if #world:queryRect(body.x + body.width, top, reach, height, solids, probes) > 0 then
+      return 1
+    end
+    return 0
+  end
+
+  local motion = {
+    vx = 0,
+    vy = 0,
+    facing = 1,
+    grounded = supported(),
+    sliding = false,
+    ready = true,
+    remaining = 0,
+  }
+  local grace, buffered, kick = 0, 0, 0
+
+  local function launch(aim: Aim)
+    local dx, dy = aim.x, aim.y
+    if dx == 0 and dy == 0 then
+      dx = motion.facing
+    end
+    local speed = dashSpeed / math.sqrt(dx * dx + dy * dy)
+    motion.vx, motion.vy = dx * speed, dy * speed
+    if dx ~= 0 then
+      motion.facing = dx
+    end
+    motion.remaining = dashDuration
+    motion.ready = false
+    motion.sliding = false
+    grace, buffered, kick = 0, 0, 0
+  end
+
+  local function steer(dt: number, axis: number)
+    if motion.grounded then
+      grace = 0.1
+    end
+    if kick <= 0 then
+      local acceleration = if motion.grounded then 2800 else 1800
+      motion.vx = approach(motion.vx, axis * runSpeed, acceleration * dt)
+      if axis ~= 0 then
+        motion.facing = axis
+      end
+    end
+
+    if buffered > 0 then
+      local wall = if grace > 0 then 0 else wallSide(4)
+      if grace > 0 or wall ~= 0 then
+        motion.vy = -jumpSpeed
+        grace, buffered = 0, 0
+        if wall ~= 0 then
+          motion.vx = -wall * 255
+          motion.facing = -wall
+          kick = 0.08
+        end
+      end
+    end
+
+    motion.sliding = not motion.grounded and motion.vy > 0 and axis ~= 0 and wallSide(1) == axis
+    local fallLimit = if motion.sliding then 60 else 340
+    local pull = if math.abs(motion.vy) < 40 then gravity * 0.5 else gravity
+    motion.vy = math.min(fallLimit, motion.vy + pull * dt)
+  end
+
+  local function step(dt: number, axis: number, jump: boolean, dash: Aim?)
+    grace = math.max(0, grace - dt)
+    kick = math.max(0, kick - dt)
+    buffered = if jump then 0.12 else math.max(0, buffered - dt)
+    if dash and motion.ready then
+      launch(dash)
+    end
+
+    local dashing = motion.remaining > 0
+    if dashing then
+      motion.remaining -= dt
+      if motion.remaining < dt / 2 then
+        motion.remaining = 0
+      end
+    else
+      steer(dt, axis)
+    end
+
+    world:move(body, body.x + motion.vx * dt, body.y + motion.vy * dt, nil, hits)
+    for _, hit in ipairs(hits) do
+      if hit.normalX ~= 0 then
+        motion.vx = 0
+      end
+      if hit.normalY ~= 0 then
+        motion.vy = 0
+      end
+    end
+    if motion.vx == 0 and motion.vy == 0 then
+      motion.remaining = 0
+    end
+    -- Ease out of the burst, preserving the direction left after wall impacts.
+    if dashing and motion.remaining < dashDuration / 2 then
+      local speed = math.sqrt(motion.vx * motion.vx + motion.vy * motion.vy)
+      local limit = 210 + (dashSpeed - 210) * motion.remaining / (dashDuration / 2)
+      if speed > limit then
+        motion.vx *= limit / speed
+        motion.vy *= limit / speed
+      end
+    end
+    motion.grounded = motion.vy >= 0 and supported()
+    if motion.grounded and motion.remaining == 0 then
+      motion.ready = true
+      motion.sliding = false
+    end
+  end
+
+  return { state = motion, step = step }
+end
+
+return { new = new }
