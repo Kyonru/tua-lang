@@ -209,7 +209,12 @@ impl LuauProjectAnalysis {
                 }
                 LuauDiagnosticOrigin::Target => DiagnosticCode::EMIT_UNSUPPORTED_SYNTAX,
                 LuauDiagnosticOrigin::Definition => DiagnosticCode::CONFIG_PARSE,
-                LuauDiagnosticOrigin::Type => DiagnosticCode::TYPE_UPSTREAM_LUAU,
+                LuauDiagnosticOrigin::Type => {
+                    if let Some(hinted) = super::luau_type_hints::with_suggestion(&message) {
+                        message = hinted.into();
+                    }
+                    DiagnosticCode::TYPE_UPSTREAM_LUAU
+                }
                 LuauDiagnosticOrigin::Lint => super::luau_diagnostic_policy::lint_code(
                     diagnostic.code.as_deref().unwrap_or("Unknown"),
                 ),

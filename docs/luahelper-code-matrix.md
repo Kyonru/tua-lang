@@ -59,7 +59,7 @@ valid unless it is listed below.
 | Code | Meaning | Control |
 | --- | --- | --- |
 | `TL1013` | An imported Lua module cannot be checked through its source or a qualified interface. | Applicable to checked imports. See [Lua Interop](lua-interop.md#troubleshooting). |
-| `TL1100` | The upstream Luau checker reports a type error. The message describes the failing expression or contract. | Project strictness, Luau source directives, and the exact-code Tua diagnostic policy. |
+| `TL1100` | The upstream Luau checker reports a type error. The message describes the failing expression or contract. When it lists the valid table keys or string literals, such as input action names or level prefab keys, Tua adds the closest one as `Did you mean`. | Project strictness, Luau source directives, and the exact-code Tua diagnostic policy. |
 
 ### Historical type codes
 

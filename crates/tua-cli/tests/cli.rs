@@ -10817,6 +10817,186 @@ fn a_png_height_map_ships_beside_the_level_module() {
     }
 }
 
+// Each prefab key the manifest maps to is a field of `level.placed`, placed or
+// not, so a misspelled key fails the type check and names the closest key.
+// `placements` still takes keys known only at run time.
+#[test]
+fn prefab_keys_are_typed_fields_of_placed() {
+    let dir = TempDir::new("typed-prefab-keys");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='isle'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/isle'\n")).unwrap();
+    fs::write(
+        root.join("maps/isle.json"),
+        r##"{"version":1,"width":2,"height":1,"unitsPerCell":1,
+        "markers":[{"id":"a","prefab":"tree","column":0,"row":0},{"id":"b","prefab":"sea-glass","column":1,"row":0}],
+        "cover":{"source":"cover.png","palette":{"#2F9058":{"prefab":"reed"}}}}"##,
+    )
+    .unwrap();
+    let file = fs::File::create(root.join("maps/cover.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 2, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[0; 8])
+        .unwrap();
+    let main = "local isle = require('generated.isle.level')\nlocal trees = isle.placed.tree\nassert(#trees == 1 and trees[1].id == 'a' and trees == isle:placements('tree'))\nassert(isle.placed['sea-glass'][1].x == 0.5)\nassert(#isle.placed.reed == 0)\nlocal key: string = 'tree'\nassert(isle:placements(key) == trees and #isle:placements('missing') == 0)\nprint('typed keys ok')\n";
+    fs::write(
+        root.join("src/main.tua"),
+        main.replace("placed.reed", "placed.reeds"),
+    )
+    .unwrap();
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success()
+            && stderr.contains("Key 'reeds' not found")
+            && stderr.contains("Did you mean 'reed'?"),
+        "{stderr}"
+    );
+
+    fs::write(root.join("src/main.tua"), main).unwrap();
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if let Some(lua) = working_lua_runtime() {
+        let run = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stdout).contains("typed keys ok"));
+    }
+}
+
+// A hot reload keeps the data already in a module's tables and replaces its
+// functions. `placed` reads through a function, so after a level edit both
+// lookups serve the new placements to code that kept the module.
+#[test]
+fn a_hot_reloaded_level_serves_the_new_placements() {
+    let Some(lua) = working_lua_runtime() else {
+        return;
+    };
+    let dir = TempDir::new("level-hot-reload");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='isle'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/isle'\n")).unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local isle = require('generated.isle.level')\nprint(#isle.placed.tree)\n",
+    )
+    .unwrap();
+    let mut modules = Vec::new();
+    for columns in [&[0][..], &[1, 2]] {
+        let markers: Vec<String> = columns
+            .iter()
+            .map(|column| {
+                format!(r#"{{"id":"t{column}","prefab":"tree","column":{column},"row":0}}"#)
+            })
+            .collect();
+        fs::write(
+            root.join("maps/isle.json"),
+            format!(
+                r#"{{"version":1,"width":3,"height":1,"unitsPerCell":1,"markers":[{}]}}"#,
+                markers.join(",")
+            ),
+        )
+        .unwrap();
+        let result = tua().arg("build").current_dir(root).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        modules.push(fs::read_to_string(root.join("build/generated/isle/level.lua")).unwrap());
+    }
+    let harness = dir.path().join("harness");
+    fs::create_dir_all(&harness).unwrap();
+    fs::write(harness.join("old.lua"), &modules[0]).unwrap();
+    fs::write(harness.join("new.lua"), &modules[1]).unwrap();
+    fs::write(
+        harness.join("tuahotreload.lua"),
+        include_str!("../../../vendor/runtime/tuahotreload.lua"),
+    )
+    .unwrap();
+    fs::write(
+        harness.join("reload.lua"),
+        r#"
+local function slurp(path)
+  local file = assert(io.open(path, "rb"))
+  local text = file:read("*a")
+  file:close()
+  return text
+end
+-- A stub LOVE filesystem whose files change between polls.
+local files = { ["generated/isle/level.lua"] = slurp("old.lua"), [".tuahotreload"] = "1\n" }
+_G.loadstring = _G.loadstring or load
+_G.love = {
+  filesystem = {
+    getInfo = function(path) return files[path] and { type = "file" } or nil end,
+    read = function(path) return files[path] end,
+  },
+  event = { quit = function() end },
+}
+local name = "generated.isle.level"
+package.loaded[name] = assert(loadstring(files["generated/isle/level.lua"]))(name)
+local level = package.loaded[name]
+assert(#level.placed.tree == 1 and level.placed.tree[1].x == -1)
+function love.update() end
+dofile("tuahotreload.lua").install()
+love.update(0.25)
+files["generated/isle/level.lua"] = slurp("new.lua")
+files[".tuahotreload"] = "2\n"
+love.update(0.25)
+assert(package.loaded[name] == level, "the module keeps its identity")
+local trees = level.placed.tree
+assert(#trees == 2 and trees[1].id == "t1" and trees[1].x == 0, "placed serves the new placements")
+assert(level:placements("tree") == trees, "and so does placements")
+print("reloaded placements ok")
+"#,
+    )
+    .unwrap();
+    let run = Command::new(lua)
+        .arg("reload.lua")
+        .current_dir(&harness)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert!(String::from_utf8_lossy(&run.stdout).contains("reloaded placements ok"));
+}
+
+// Luau lists the actions in its error; Tua names the closest one.
+#[test]
+fn a_misspelled_input_action_names_the_closest_action() {
+    let dir = TempDir::new("input-action-suggestion");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local controls = input({\n  controls = {\n    jump = { \"key:space\" },\n    left = { \"key:left\" },\n  },\n})\nfunction love.update(_dt: number)\n  controls:update()\n  if controls:pressed(\"jmup\") then\n    print(\"jump\")\n  end\nend\n",
+    )
+    .unwrap();
+    let result = tua().arg("check").current_dir(root).output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success()
+            && stderr.contains(r#"Type '"jmup"' could not be converted into '"jump" | "left"'.  Did you mean "jump"?"#),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn authored_paths_sample_world_distance_and_skip_duplicate_points() {
     let temp = TempDir::new("authored-paths");

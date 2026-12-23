@@ -15,6 +15,11 @@ impl Layer {
     pub(super) fn owns(&self, prefab: &str) -> bool {
         self.palette.values().any(|rule| rule.prefab == prefab)
     }
+
+    /// The prefab keys the palette maps to, placed or not.
+    pub(super) fn prefabs(&self) -> impl Iterator<Item = &str> {
+        self.palette.values().map(|rule| rule.prefab.as_str())
+    }
 }
 
 #[derive(Deserialize)]

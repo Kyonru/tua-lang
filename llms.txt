@@ -96,8 +96,10 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   the source root and declares regular-file outputs through a version-1 JSON
   manifest. Generated `.tua`, `.d.tua`, Lua, and assets then join the normal
   project flow.
-- The optional `builtin = "level"` importer bakes `level:placements(key)`.
-  LDtk entity IDs are stable across moves. Map Int/Float fields with
+- The optional `builtin = "level"` importer bakes `level.placed.<key>`, one
+  typed field per mapped prefab key, placed or not; use
+  `level:placements(key)` only for keys known at run time. LDtk entity IDs are
+  stable across moves. Map Int/Float fields with
   `"numbers": ["Health"]` and same-layer EntityRef fields with
   `"refs": ["Door"]`. Read `placement.numbers` and `placement.refs` when
   mapped. Guard keys that are not common to every mapping emitting that table.

@@ -233,6 +233,15 @@ impl Entity {
     }
 }
 impl Source {
+    /// The prefab keys the entity and cover rules map to, placed or not.
+    pub(super) fn prefabs(&self) -> impl Iterator<Item = &str> {
+        let entities = self.entities.iter().flat_map(|e| e.prefabs.values());
+        let cover = self.cover.iter().flat_map(|c| c.values.values());
+        entities
+            .map(|rule| rule.prefab.as_str())
+            .chain(cover.map(|rule| rule.prefab.as_str()))
+    }
+
     // Derive the type from the manifest even when no instances are placed.
     // A present table guarantees only the keys common to every rule emitting it.
     pub(super) fn placement_fields(&self) -> String {
@@ -512,6 +521,9 @@ mod tests {
             }
         }))
         .unwrap();
+        let mut prefabs: Vec<_> = source.prefabs().collect();
+        prefabs.sort_unstable();
+        assert_eq!(prefabs, ["alarm", "gate", "plate"], "placed or not");
         let fields = source.placement_fields();
         assert!(fields.contains(r#"["Door"]: string,"#));
         assert!(fields.contains(r#"["Bell"]: string?"#));

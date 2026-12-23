@@ -138,7 +138,12 @@ own commit.
   same rules as `Scene3D.groundMesh`.)
 - Prefab keys become a typed union generated from the manifest and the LDtk
   entity definitions, so `level:placements("tre")` is a compile error with a
-  suggestion, and the editor completes the names.
+  suggestion, and the editor completes the names. (Implemented as fields:
+  1.0 documents `placements(prefab: string)`, and narrowing it would break
+  callers that pass a string variable. `level.placed.tree` has one field per
+  mapped key, placed or not, and `placements` keeps serving keys known only at
+  run time. Type errors that list the valid keys or literals now name the
+  closest one, which also covers input action names.)
 - The island's trees, rocks, cabin, keeper, sea glass, mooring and start point
   move to `maps/island.ldtk`. Placed objects take their height from the
   terrain.

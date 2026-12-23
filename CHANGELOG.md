@@ -128,6 +128,13 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   facet in the color the game gives it, with water tinted by depth, at the
   LDtk level's size for use as its background. A mismatched LDtk level size
   now gets an error naming the size to set.
+- A generated level module has a `placed` record with one field for each
+  prefab key the manifest maps to, placed or not. `level.placed.tree` fails
+  the type check when the key is misspelled, and the editor completes the
+  keys. `level:placements(key)` still serves keys known only at run time.
+- When a type error lists the valid table keys or string literals, such as
+  input action names, it ends with the closest one, as in
+  `Did you mean "jump"?`.
 - Add `pond:setTerrain(field)`, which has a water surface measure its depths,
   foam and ripples over another heightfield. Under `tua dev`, saving the
   island example's height or paint image now reshapes the running island in

@@ -278,12 +278,13 @@ samples its terrain at that world position.
 ## Query placements, corners and paths
 
 The generated module exposes `version`, `width`, `height`, `origin`,
-`unitsPerCell`, and these methods. In the table, **XZ** denotes a record with
-numeric `x` and `z` fields.
+`unitsPerCell`, and these fields and methods. In the table, **XZ** denotes a
+record with numeric `x` and `z` fields.
 
 | Call | Result | Boundary behavior |
 | --- | --- | --- |
-| `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
+| `level.placed.<prefab>` | For each prefab key the manifest maps to, an array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | A key with nothing placed has an empty array. A misspelled key fails the type check, which names the closest key, and the editor completes the keys. Write keys that are not Lua names in brackets, such as `level.placed["sea-glass"]`. Treat the shared records and arrays as read-only. Use the ID to persist game state. After a [hot reload](hot-reload.md), `placed` and `placements` serve the new arrays; arrays the game kept from before stay as they were. |
+| `level:placements(prefab: string)` | The same array as `level.placed`, for a key known only at run time. | An unknown prefab yields an empty array. |
 | `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error, and so does a level whose heights are a PNG. |
 | `level.heightMap` | With a PNG height map, a record with the image's `image` path and its `low` and `high` world heights; otherwise nil. | Load the image with `Scene3D.heightmap`. |
 | `level.ground` | With a `ground` style, a style for `Scene3D.groundMesh`; otherwise nil. | Colors are RGB numbers from 0 to 1 and `cliffAngle` is in radians. |
@@ -298,11 +299,11 @@ distance by speed in world units per second times elapsed seconds.
 ```tua
 local harbor = require("generated.harbor.level")
 
-local post = harbor:placements("post")[1]
+local post = harbor.placed.post[1]
 assert(post.id == "props:2:1" and post.x == 2 and post.z == 14)
-assert(#harbor:placements("reed") == 3)
+assert(#harbor.placed.reed == 3)
 
-local beacon = harbor:placements("beacon")[1]
+local beacon = harbor.placed.beacon[1]
 assert(beacon.x == -2 and beacon.z == 12 and beacon.headingDegrees == 30)
 local bends = assert(beacon.points)
 assert(#bends == 3 and bends[1].x == -1.75 and bends[1].z == 11.875)

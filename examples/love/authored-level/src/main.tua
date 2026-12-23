@@ -1,10 +1,10 @@
 local harbor = require("generated.harbor.level")
 
-local post = harbor:placements("post")[1]
+local post = harbor.placed.post[1]
 assert(post.id == "props:2:1" and post.x == 2 and post.z == 14)
-assert(#harbor:placements("reed") == 3)
+assert(#harbor.placed.reed == 3)
 
-local beacon = harbor:placements("beacon")[1]
+local beacon = harbor.placed.beacon[1]
 assert(beacon.x == -2 and beacon.z == 12 and beacon.headingDegrees == 30)
 local bends = assert(beacon.points)
 assert(#bends == 3 and bends[1].x == -1.75 and bends[1].z == 11.875)

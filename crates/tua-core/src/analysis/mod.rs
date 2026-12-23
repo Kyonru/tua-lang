@@ -40,6 +40,7 @@ pub mod luau_sprite;
 pub(crate) mod luau_sprite_schema;
 pub mod luau_standalone;
 pub mod luau_test_discovery;
+mod luau_type_hints;
 mod stock_lua_navigation;
 pub use stock_lua_navigation::StockLuaLiteralBinding;
 

@@ -34,14 +34,14 @@ local function load(parent: Scope, space: fixtures.World, world: EcsWorld, stenc
     local plates: { Plate } = {}
     local enemies: { Drone } = {}
     local linked: { [string]: boolean } = {}
-    for _, p in ipairs(map:placements("crate")) do
+    for _, p in ipairs(map.placed.crate) do
       table.insert(places, { id = p.id, x = p.x, y = p.z })
     end
     local scenery = fixtures.crates(level, space, places, stencil)
-    for _, p in ipairs(map:placements("door")) do
+    for _, p in ipairs(map.placed.door) do
       doors[p.id] = fixtures.door(level, space, { id = p.id, x = p.x, y = p.z })
     end
-    for _, p in ipairs(map:placements("plate")) do
+    for _, p in ipairs(map.placed.plate) do
       local plate = fixtures.plate(level, space, { id = p.id, x = p.x, y = p.z })
       table.insert(plates, plate)
       local id = assert(p.refs).Door
@@ -50,7 +50,7 @@ local function load(parent: Scope, space: fixtures.World, world: EcsWorld, stenc
       linked[id] = true
       connect(level, plate, target)
     end
-    for _, p in ipairs(map:placements("enemy")) do
+    for _, p in ipairs(map.placed.enemy) do
       local stats = assert(p.numbers)
       table.insert(
         enemies,

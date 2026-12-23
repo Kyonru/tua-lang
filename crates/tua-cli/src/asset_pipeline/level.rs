@@ -88,6 +88,26 @@ struct Marker {
     points: Option<Vec<[f64; 2]>>,
 }
 
+/// A key as a table field: bare when it is a Lua name, else quoted.
+fn field_name(key: &str) -> String {
+    // Lua 5.1's reserved words, and LuaJIT's `goto`.
+    const RESERVED: [&str; 22] = [
+        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if",
+        "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
+    ];
+    let mut chars = key.chars();
+    let name = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !RESERVED.contains(&key);
+    if name {
+        key.to_owned()
+    } else {
+        format!("[\"{key}\"]")
+    }
+}
+
 // Restrict fixture keys to portable authoring identifiers, also safe as quoted Lua strings.
 fn key(value: &str) -> bool {
     !value.is_empty()
@@ -186,6 +206,15 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         source.describe(&mut report);
         source.validate_owners(&level)?;
     }
+    // Every key the manifest maps to, so a prefab with nothing placed yet
+    // still has its field in `placed`.
+    let mut declared: BTreeSet<String> = [&level.props, &level.cover]
+        .into_iter()
+        .flatten()
+        .flat_map(paint::Layer::prefabs)
+        .chain(ldtk.iter().flat_map(ldtk::Source::prefabs))
+        .map(str::to_owned)
+        .collect();
     let legend = paint::read(&mut level, root, inputs)?;
     let fields = ldtk.as_ref().map(ldtk::Source::placement_fields);
     if let Some(source) = ldtk {
@@ -271,6 +300,10 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         }
         groups.entry(&marker.prefab).or_default().push(marker);
     }
+    declared.extend(groups.keys().map(|key| (*key).to_owned()));
+    for prefab in &declared {
+        groups.entry(prefab).or_default();
+    }
     let mut module = String::from(
         "type Placement = { id: string, x: number, z: number, headingDegrees: number?, points: { { x: number, z: number } }?",
     );
@@ -318,7 +351,20 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         }
         module.push_str("  },\n");
     }
-    module.push_str("}\nlocal heights: { number } = {\n");
+    // `placed` has one field per prefab key, so a misspelled key fails to
+    // type-check and the editor completes the keys. It reads through to
+    // `groups` instead of holding the arrays: a hot reload keeps the data
+    // already in a module's tables and replaces its functions, so a function
+    // serves the new placements.
+    module.push_str("}\nlocal placed: {");
+    for (index, prefab) in declared.iter().enumerate() {
+        let separator = if index == 0 { " " } else { ", " };
+        write!(module, "{separator}{}: Placements", field_name(prefab)).unwrap();
+    }
+    module.push_str(if declared.is_empty() { "}" } else { " }" });
+    module.push_str(
+        " = setmetatable({}, {\n  __index = function(_, prefab: string)\n    return groups[prefab]\n  end,\n}) :: any\nlocal heights: { number } = {\n",
+    );
     for row in level.corner_heights.unwrap_or_default() {
         for value in row {
             write!(module, "{value}, ").unwrap();
@@ -497,6 +543,39 @@ mod tests {
             .unwrap_err();
             assert!(err.contains(message), "{err}");
         }
+    }
+
+    #[test]
+    fn each_prefab_key_is_a_field_of_placed() {
+        let markers: Vec<_> = ["tree", "sea-glass", "end", "2d", "tree"]
+            .iter()
+            .enumerate()
+            .map(|(i, prefab)| json!({"id": format!("m{i}"), "prefab": prefab, "column": i, "row": 0}))
+            .collect();
+        let source =
+            json!({"version":1, "width":5, "height":1, "unitsPerCell":1, "markers": markers});
+        let (module, _, _, _) = bake(
+            &serde_json::to_vec(&source).unwrap(),
+            std::path::Path::new("."),
+            &[],
+        )
+        .unwrap();
+        assert!(
+            module.contains(r#"local placed: { ["2d"]: Placements, ["end"]: Placements, ["sea-glass"]: Placements, tree: Placements } = setmetatable"#),
+            "{module}"
+        );
+        assert!(module.contains("  [\"tree\"] = {\n") && module.contains("__index = function"));
+        let source = json!({"version":1, "width":1, "height":1, "unitsPerCell":1});
+        let (module, _, _, _) = bake(
+            &serde_json::to_vec(&source).unwrap(),
+            std::path::Path::new("."),
+            &[],
+        )
+        .unwrap();
+        assert!(
+            module.contains("local placed: {} = setmetatable"),
+            "{module}"
+        );
     }
 
     /// Write a grayscale PNG of `columns` pixels per row.
