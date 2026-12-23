@@ -128,26 +128,36 @@ local function waveTextures()
   if waveNoise then
     return waveNoise, wavePull
   end
-  local size = 128
   local tau = 2 * math.pi
   local noise = love.math.noise
-  -- Sampling 4D noise on two circles makes the texture wrap in both directions.
-  -- A frequency gives the number of features across one tile.
-  local function tiled(col, row, frequency, seed)
-    local a, b = col / size * tau, row / size * tau
-    local r = frequency / tau
-    return noise(seed + r * math.cos(a), r * math.sin(a), seed + r * math.cos(b), r * math.sin(b))
+  -- Sampling 4D noise on two circles makes the texture wrap in both
+  -- directions. The frequencies give the number of features across and
+  -- down one tile.
+  local function tiled(width, height, col, row, across, down, seed)
+    local a, b = col / width * tau, row / height * tau
+    local ra, rb = across / tau, down / tau
+    return noise(
+      seed + ra * math.cos(a),
+      ra * math.sin(a),
+      seed + rb * math.cos(b),
+      rb * math.sin(b)
+    )
   end
-  local pattern = love.image.newImageData(size, size)
+  -- The wave pattern runs across the wind along its width and downwind along
+  -- its height. Its features are three times longer across the wind, so the
+  -- crests come out as dashes, but one tile still covers a square of water.
+  -- A tile any shorter downwind repeats often enough that copies of a crest
+  -- line up toward the horizon.
+  local pattern = love.image.newImageData(128, 512)
   pattern:mapPixel(function(col, row)
-    local value = 0.6 * tiled(col, row, 5, 3)
-      + 0.3 * tiled(col, row, 10, 17)
-      + 0.1 * tiled(col, row, 20, 41)
+    local value = 0.6 * tiled(128, 512, col, row, 10, 30, 3)
+      + 0.3 * tiled(128, 512, col, row, 20, 60, 17)
+      + 0.1 * tiled(128, 512, col, row, 40, 120, 41)
     return value, value, value, 1
   end)
-  local pull = love.image.newImageData(size, size)
+  local pull = love.image.newImageData(128, 128)
   pull:mapPixel(function(col, row)
-    return tiled(col, row, 3, 59), tiled(col, row, 3, 83), 0, 1
+    return tiled(128, 128, col, row, 3, 3, 59), tiled(128, 128, col, row, 3, 3, 83), 0, 1
   end)
   waveNoise, wavePull = love.graphics.newImage(pattern), love.graphics.newImage(pull)
   pattern:release()
@@ -395,8 +405,9 @@ local function create(spec, indexedMesh)
       washTime = (washTime + dt) % shore.period
       rise = shore.rise * washLevel(washTime / shore.period)
       center.y = level + rise
-      -- Waves drift downwind, faster in a stronger wind.
-      waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength)) % 1
+      -- Waves drift downwind, faster in a stronger wind: 0.27 to 1.9 units a
+      -- second over a tile 13.3 units long.
+      waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength) / 6) % 1
       pullX, pullZ = (pullX + dt * 0.013) % 1, (pullZ + dt * 0.007) % 1
       -- Calm and choppy patches move downwind, slower than the crests.
       local patchSpeed = dt * (0.002 + 0.004 * windStrength)

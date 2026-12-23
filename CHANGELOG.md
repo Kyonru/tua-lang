@@ -88,8 +88,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   `pond:level(x, z)` returns their height at a point. The island's sea uses
   both, and its swimmer rides the swells. `pond:setShore(settings)` changes
   the shore settings while the game runs, and `pond:getShore()` returns
-  them. Two crossing copies of the crest pattern, and calmer and choppier
-  stretches, keep open water from showing a repeating tile.
+  them. A crest pattern that repeats only every 13 units, a second copy
+  crossing it, and calmer and choppier stretches keep open water from
+  showing repeating lines.
 - Add `character:place(feet, filter?)` to Scene3D. It teleports a character's
   capsule, for example out of a vehicle, and refuses a spot where the
   capsule would overlap a solid.
