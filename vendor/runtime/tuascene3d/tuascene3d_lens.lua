@@ -68,19 +68,26 @@ function Lens.depthOfField(spec)
   }
 end
 
+-- OpenGL ES pixel shaders default to medium precision, which mobile GPUs
+-- run as 16-bit floats. That cannot hold one minus a far depth or a texel
+-- position on a wide canvas, so depth and texture positions ask for high
+-- precision where the GPU has it. LÖVE's GLSL 1 Texel is a function with
+-- default-precision parameters, so lensTexel calls the built-in sampler,
+-- after removing LÖVE's alias that reserves the name texture. Both are
+-- defined for every pass.
 local cocSource = [[
 uniform vec4 tiltBand;
 uniform vec2 tiltAxis;
 uniform float aspect;
-uniform vec4 focusBand;
-uniform vec2 depthScale;
+uniform LENS_HIGHP vec4 focusBand;
+uniform LENS_HIGHP vec2 depthScale;
 uniform float nearBlur;
 uniform float cocScale;
-uniform Image depthMap;
+uniform LENS_HIGHP Image depthMap;
 
 // Signed blur radius as a share of the largest radius. Negative values lie
 // in front of the focus band and may spread over sharper pixels.
-float lensCoc(vec2 uv) {
+float lensCoc(LENS_HIGHP vec2 uv) {
   float coc = 0.0;
 #ifdef LENS_TILT
   vec2 p = vec2((uv.x - 0.5) * aspect, uv.y - tiltBand.x);
@@ -88,9 +95,9 @@ float lensCoc(vec2 uv) {
   coc = tiltBand.w * clamp((distance - tiltBand.y) * tiltBand.z, 0.0, 1.0);
 #endif
 #ifdef LENS_DEPTH
-  float d = Texel(depthMap, uv).r;
-  float z = depthScale.y > 0.5 ? depthScale.x / max(1.0 - d, 1e-7) : depthScale.x * d;
-  float delta = z - focusBand.x;
+  LENS_HIGHP float d = lensTexel(depthMap, uv).r;
+  LENS_HIGHP float z = depthScale.y > 0.5 ? depthScale.x / max(1.0 - d, 1e-7) : depthScale.x * d;
+  LENS_HIGHP float delta = z - focusBand.x;
   float amount = focusBand.w * clamp((abs(delta) - focusBand.y) * focusBand.z, 0.0, 1.0);
   if (delta < 0.0) amount *= -nearBlur;
   if (abs(amount) > coc) coc = amount;
@@ -104,17 +111,17 @@ local prepareSource = [[
 uniform Image MainTex;
 // Half a blur pixel in scene texture units. Each bilinear tap averages
 // four scene pixels, so four taps cover a 4x4 block.
-uniform vec2 sampleOffset;
+uniform LENS_HIGHP vec2 sampleOffset;
 
 void effect() {
-  vec2 uv = VaryingTexCoord.xy;
+  LENS_HIGHP vec2 uv = VaryingTexCoord.xy;
 #ifdef LENS_DOWNSAMPLE
-  vec2 o = sampleOffset;
-  vec2 a = uv + vec2(-o.x, -o.y);
-  vec2 b = uv + vec2(o.x, -o.y);
-  vec2 c = uv + vec2(-o.x, o.y);
-  vec2 d = uv + vec2(o.x, o.y);
-  vec4 color = 0.25 * (Texel(MainTex, a) + Texel(MainTex, b) + Texel(MainTex, c) + Texel(MainTex, d));
+  LENS_HIGHP vec2 o = sampleOffset;
+  LENS_HIGHP vec2 a = uv + vec2(-o.x, -o.y);
+  LENS_HIGHP vec2 b = uv + vec2(o.x, -o.y);
+  LENS_HIGHP vec2 c = uv + vec2(-o.x, o.y);
+  LENS_HIGHP vec2 d = uv + vec2(o.x, o.y);
+  vec4 color = 0.25 * (lensTexel(MainTex, a) + lensTexel(MainTex, b) + lensTexel(MainTex, c) + lensTexel(MainTex, d));
   float ka = lensCoc(a);
   float kb = lensCoc(b);
   float kc = lensCoc(c);
@@ -123,7 +130,7 @@ void effect() {
   float low = min(min(ka, kb), min(kc, kd));
   float coc = high >= -low ? high : low;
 #else
-  vec4 color = Texel(MainTex, uv);
+  vec4 color = lensTexel(MainTex, uv);
   float coc = lensCoc(uv);
 #endif
   love_Canvases[0] = color;
@@ -131,11 +138,14 @@ void effect() {
 }
 ]]
 
+-- The disc offsets come from a uniform array filled once per shader, so
+-- the loop does no trigonometry. Small GPUs spend most of the pass there.
 local bokehSource = [[
-#define SAMPLES 48
+uniform vec3 kernel[SAMPLES];
 uniform Image MainTex;
 uniform Image cocMap;
-uniform vec2 blurTexel;
+// The largest radius in texture units, and in blur pixels.
+uniform LENS_HIGHP vec2 reach;
 uniform float radius;
 
 float weigh(float coc, float r) {
@@ -150,20 +160,19 @@ float spread(float coc, float r) {
 }
 
 void effect() {
-  vec2 uv = VaryingTexCoord.xy;
-  float center = (Texel(cocMap, uv).r * 2.0 - 1.0) * radius;
-  vec4 centerColor = Texel(MainTex, uv);
+  LENS_HIGHP vec2 uv = VaryingTexCoord.xy;
+  float center = (lensTexel(cocMap, uv).r * 2.0 - 1.0) * radius;
+  vec4 centerColor = lensTexel(MainTex, uv);
   float backgroundWeight = weigh(max(0.0, center), 0.0);
   float foregroundWeight = spread(center, 0.0);
   vec4 background = centerColor * backgroundWeight;
   vec4 foreground = centerColor * foregroundWeight;
   for (int i = 0; i < SAMPLES; i++) {
-    float fi = float(i);
-    float r = sqrt((fi + 0.5) / float(SAMPLES)) * radius;
-    float angle = fi * 2.39996323;
-    vec2 at = uv + vec2(cos(angle), sin(angle)) * r * blurTexel;
-    vec4 color = Texel(MainTex, at);
-    float coc = (Texel(cocMap, at).r * 2.0 - 1.0) * radius;
+    vec3 k = kernel[i];
+    float r = k.z * radius;
+    LENS_HIGHP vec2 at = uv + k.xy * reach;
+    vec4 color = lensTexel(MainTex, at);
+    float coc = (lensTexel(cocMap, at).r * 2.0 - 1.0) * radius;
     float bw = weigh(max(0.0, min(center, coc)), r);
     float fw = spread(coc, r);
     background += color * bw;
@@ -182,22 +191,23 @@ void effect() {
 local compositeSource = [[
 uniform Image blurMap;
 uniform Image coverageMap;
-uniform vec2 sceneSize;
-uniform vec2 blurTexel;
+uniform LENS_HIGHP vec2 sceneSize;
+uniform LENS_HIGHP vec2 blurTexel;
 uniform float scenePixels;
 uniform float snap;
 
-vec4 effect(vec4 tint, Image scene, vec2 uv, vec2 screen) {
+vec4 effect(vec4 tint, Image scene, vec2 position, vec2 screen) {
+  LENS_HIGHP vec2 uv = VaryingTexCoord.xy;
   if (snap > 0.5) uv = (floor(uv * sceneSize) + 0.5) / sceneSize;
-  vec4 sharp = Texel(scene, uv);
+  vec4 sharp = lensTexel(scene, uv);
   float strength = smoothstep(0.1, 1.0, abs(lensCoc(uv)) * scenePixels);
-  vec2 o = blurTexel * 0.5;
-  vec4 blurred = 0.25 * (Texel(blurMap, uv + vec2(-o.x, -o.y)) + Texel(blurMap, uv + vec2(o.x, -o.y))
-    + Texel(blurMap, uv + vec2(-o.x, o.y)) + Texel(blurMap, uv + vec2(o.x, o.y)));
-  float coverage = 0.25 * (Texel(coverageMap, uv + vec2(-o.x, -o.y)).r
-    + Texel(coverageMap, uv + vec2(o.x, -o.y)).r
-    + Texel(coverageMap, uv + vec2(-o.x, o.y)).r
-    + Texel(coverageMap, uv + vec2(o.x, o.y)).r);
+  LENS_HIGHP vec2 o = blurTexel * 0.5;
+  vec4 blurred = 0.25 * (lensTexel(blurMap, uv + vec2(-o.x, -o.y)) + lensTexel(blurMap, uv + vec2(o.x, -o.y))
+    + lensTexel(blurMap, uv + vec2(-o.x, o.y)) + lensTexel(blurMap, uv + vec2(o.x, o.y)));
+  float coverage = 0.25 * (lensTexel(coverageMap, uv + vec2(-o.x, -o.y)).r
+    + lensTexel(coverageMap, uv + vec2(o.x, -o.y)).r
+    + lensTexel(coverageMap, uv + vec2(-o.x, o.y)).r
+    + lensTexel(coverageMap, uv + vec2(o.x, o.y)).r);
   float t = strength + coverage - strength * coverage;
   return mix(sharp, blurred, t) * tint;
 }
@@ -205,13 +215,29 @@ vec4 effect(vec4 tint, Image scene, vec2 uv, vec2 screen) {
 
 local shaders = {}
 
-local function shader(kind, tilt, depth, downsample)
-  local key = kind .. (tilt and "t" or "") .. (depth and "d" or "") .. (downsample and "s" or "")
+-- Points of a Vogel spiral filling the unit disc: offset and distance.
+local function vogel(count)
+  local points = {}
+  for i = 0, count - 1 do
+    local distance = math.sqrt((i + 0.5) / count)
+    local angle = i * 2.39996323
+    points[i + 1] = { math.cos(angle) * distance, math.sin(angle) * distance, distance }
+  end
+  return points
+end
+
+local function shader(kind, tilt, depth, downsample, samples)
+  local key = kind
+    .. (tilt and "t" or "")
+    .. (depth and "d" or "")
+    .. (downsample and "s" or "")
+    .. (samples or "")
   local compiled = shaders[key]
   if compiled then
     return compiled
   end
-  local defines = ""
+  local defines = "#define LENS_HIGHP LOVE_HIGHP_OR_MEDIUMP\n"
+    .. "#if __VERSION__ >= 130\n#undef texture\n#define lensTexel texture\n#else\n#define lensTexel texture2D\n#endif\n"
   if tilt then
     defines = defines .. "#define LENS_TILT\n"
   end
@@ -220,6 +246,9 @@ local function shader(kind, tilt, depth, downsample)
   end
   if downsample then
     defines = defines .. "#define LENS_DOWNSAMPLE\n"
+  end
+  if samples then
+    defines = defines .. "#define SAMPLES " .. samples .. "\n"
   end
   local body
   if kind == "prepare" then
@@ -230,6 +259,9 @@ local function shader(kind, tilt, depth, downsample)
     body = cocSource .. compositeSource
   end
   compiled = love.graphics.newShader(defines .. body)
+  if samples then
+    compiled:send("kernel", unpack(vogel(samples)))
+  end
   shaders[key] = compiled
   return compiled
 end
@@ -362,10 +394,13 @@ local function render(world, camera, renderSolid, items, paint, background, foli
     prepare:send("sampleOffset", { spread / width, spread / height })
   end
   pass(scene, color, coc, prepare, blurWidth / width, blurHeight / height)
-  local bokeh = shader("bokeh")
+  -- Keep the spiral's sample spacing near or under two blur pixels.
+  local radius = plan.largest * height / divisor
+  local samples = radius <= 2 and 12 or radius <= 4 and 24 or 48
+  local bokeh = shader("bokeh", nil, nil, nil, samples)
   bokeh:send("cocMap", coc)
-  bokeh:send("blurTexel", { 1 / blurWidth, 1 / blurHeight })
-  bokeh:send("radius", plan.largest * height / divisor)
+  bokeh:send("reach", { radius / blurWidth, radius / blurHeight })
+  bokeh:send("radius", radius)
   pass(color, blurred, coverage, bokeh, 1, 1)
 end
 

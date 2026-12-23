@@ -171,17 +171,33 @@ canvas's size and contents belong to you.
   releases them.
 - The blur runs at a resolution where its largest radius is at most eight
   pixels: the scene's own resolution for small blurs, or a half, quarter or
-  smaller copy for larger ones. Each pixel takes 48 samples.
+  smaller copy for larger ones. Each pixel takes 12, 24 or 48 samples,
+  depending on that radius.
 - Depth of field reads the scene's depth. LÖVE 11 cannot read a multisampled
   depth buffer, so the scene renders without multisampling while depth of
   field is on.
 - Tilt-shift and depth of field need a GPU that can draw to two canvases at
-  once, and depth of field needs a readable depth format. Desktop OpenGL 3 has
-  both. Without them, the scene draws sharp.
-- On an Apple M3 Max, the island at 1280×720 with vsync off took 1.6 to 2.4 ms
-  per frame in every lens mode across three passes. The differences between
-  modes were within the variation between passes. Expect a larger share on
-  integrated or mobile GPUs.
+  once, and depth of field needs a readable depth format. Desktop OpenGL 3 and
+  OpenGL ES 3 have both. Without them, the scene draws sharp.
+
+The lens checks pass on an Apple M3 Max and on an RG35XX Plus handheld with a
+Mali-G31 GPU under OpenGL ES 3.2. Frame times for the island, with the hiker
+in focus:
+
+| Mode | Apple M3 Max, 1280×720 | RG35XX Plus, 640×480 |
+| --- | --- | --- |
+| Full resolution | 1.6–1.9 ms | 21 ms |
+| Pixel view, 240 lines | 1.7 ms | 16.7 ms |
+| Pixel view with tilt-shift and depth of field | 1.7–2.7 ms | 16.7 ms |
+| Full resolution with tilt-shift | 1.7–1.8 ms | 48 ms |
+| Full resolution with depth of field | 1.8–1.9 ms | 71 ms |
+
+Each value is the mean of 180 or 300 timed frames with vsync requested off. On
+the Mac, the range covers three passes, and the differences between modes were
+within the variation between passes. The handheld still presented at 60 Hz,
+so its values step in whole display frames of 16.7 ms. On a small GPU, pair
+tilt-shift and depth of field with the pixel view. The blur then covers far
+fewer pixels, and the island kept 60 frames per second.
 
 The blur follows the design in Jasper Flick's
 [Depth of Field](https://catlikecoding.com/unity/tutorials/advanced-rendering/depth-of-field/)
