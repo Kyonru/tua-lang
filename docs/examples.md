@@ -21,7 +21,7 @@ Projects are grouped by the workflow they teach.
 
 | Folder under `examples/` | What you will find |
 | --- | --- |
-| [`framework/`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework) | Starter, plain Lua helpers, screens, resources, timers, fixed-step, collision, physics, [motion and IK](motion/index.md), [prefabs](levels/prefabs.md) and pause/input examples. |
+| [`framework/`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework) | Starter, plain Lua helpers, screens, resources, timers, fixed-step, collision, physics, [motion and IK](motion/index.md), [prefabs](levels/prefabs.md), [inventory layout](layout.md#scroll-an-inventory) and pause/input examples. |
 | [`games/`](https://github.com/Kyonru/tua-lang/tree/main/examples/games) | Beacon Run, Starfall, the Love Tua bullet hell, Hex Scout and Grid Tactics. |
 | [`love/`](https://github.com/Kyonru/tua-lang/tree/main/examples/love) | Minimal and mixed Lua projects, saves, audio, authored levels and virtual resolution. |
 | [`3d/`](https://github.com/Kyonru/tua-lang/tree/main/examples/3d) | Experimental rendering, models, animation, movement, courtyard tutorial and playable 3D games. |

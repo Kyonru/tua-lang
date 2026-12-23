@@ -267,14 +267,14 @@ function Node:invalidate()
   invalidateSubtree(self)
 end
 
--- Track measured branches across moves, even while hidden. Ordinary
+-- Track branches that need allocated widths across moves, even while hidden. Ordinary
 -- layouts never need the width pass for wrapped content.
 local function track(node, count)
   if count == 0 then
     return
   end
   while node do
-    node.callbacks = node.callbacks + count
+    node.widthDependents = node.widthDependents + count
     node = node.parent
   end
 end
@@ -288,7 +288,7 @@ local function create(kind, options)
     overflowY = 0,
     visible = opts.visible ~= false,
     anchor = anchor(opts.anchor),
-    callbacks = 0,
+    widthDependents = (kind == "wrap" or kind == "grid") and 1 or 0,
     contentWidth = 0,
     contentHeight = 0,
     gap = edge(opts.gap, "gap"),
@@ -300,7 +300,7 @@ local function create(kind, options)
       error("Layout measure must be a function on a box", 3)
     end
     node.callback = opts.measure
-    node.callbacks = 1
+    node.widthDependents = 1
   end
   if kind == "box" then
     if opts.children then
@@ -321,7 +321,7 @@ local function create(kind, options)
       node.children[i] = child
     end
     for _, child in ipairs(node.children) do
-      node.callbacks = node.callbacks + child.callbacks
+      node.widthDependents = node.widthDependents + child.widthDependents
       child.parent = node
       child.fits, child.onlyChild = nil, nil
     end
@@ -343,6 +343,156 @@ end
 
 function Layout.stack(options)
   return create("stack", options)
+end
+
+function Layout.wrap(options)
+  return create("wrap", options)
+end
+
+-- Vertical scrolling is a query. The game owns the offset and clip.
+function Rect:scrollLimit(contentHeight)
+  return max(0, size(contentHeight, "content height") - self.height)
+end
+
+local function offset(scroll, limit)
+  return min(limit, max(0, scroll == nil and 0 or finite(scroll, "scroll")))
+end
+
+local function reveal(top, height, viewportHeight, limit, scroll)
+  -- An oversized item cannot fit. Keep its beginning readable.
+  local target = min(top, max(offset(scroll, limit), top + height - viewportHeight))
+  return min(limit, max(0, target))
+end
+
+function Rect:reveal(item, contentHeight, scroll)
+  return reveal(item.y - self.y, item.height, self.height, self:scrollLimit(contentHeight), scroll)
+end
+
+local floor, ceil = math.floor, math.ceil
+
+local function itemCount(count)
+  if size(count, "item count") % 1 ~= 0 then
+    error("Layout item count must be an integer", 3)
+  end
+  return count
+end
+
+function Layout.grid(options)
+  local width = size(options.cellWidth, "cell width")
+  local height = size(options.cellHeight, "cell height")
+  if width == 0 or height == 0 then
+    error("Layout grid cell dimensions must be positive", 2)
+  end
+  local virtual = options.count ~= nil
+  if virtual and options.children ~= nil then
+    error("Layout.grid accepts either count or children", 2)
+  end
+  local count = virtual and itemCount(options.count) or 0
+  local grid = create("grid", options)
+  grid.cellWidth, grid.cellHeight = width, height
+  grid.pitchX, grid.pitchY = width + grid.gap, height + grid.gap
+  grid.virtual, grid.count = virtual, count
+  grid.columns, grid.rows = 0, 0
+  grid.viewport = Layout.rect(0, 0, 0, 0)
+  return grid
+end
+
+function Node:setCount(count)
+  if not self.virtual then
+    error("Layout.setCount requires a grid created with count", 2)
+  end
+  if self.count ~= itemCount(count) then
+    self.count = count
+    changed(self)
+  end
+end
+
+local function checkIndex(grid, index)
+  if
+    grid.columns == 0
+    or type(index) ~= "number"
+    or index % 1 ~= 0
+    or index < 1
+    or index > grid.count
+  then
+    error("Layout cell index outside the arranged grid", 3)
+  end
+end
+
+local function cellOrigin(grid, index, scroll)
+  local view = grid.viewport
+  local i = index - 1
+  return view.x + (i % grid.columns) * grid.pitchX,
+    view.y + (floor(i / grid.columns) * grid.pitchY - scroll)
+end
+
+function Node:scrollLimit()
+  return self.viewport:scrollLimit(self.contentHeight)
+end
+
+function Node:cell(index, scroll, out)
+  checkIndex(self, index)
+  local x, y = cellOrigin(self, index, offset(scroll, self:scrollLimit()))
+  return write(output(out), x, y, self.cellWidth, self.cellHeight)
+end
+
+function Node:reveal(index, scroll)
+  checkIndex(self, index)
+  local top = floor((index - 1) / self.columns) * self.pitchY
+  return reveal(top, self.cellHeight, self.viewport.height, self:scrollLimit(), scroll)
+end
+
+-- Division locates the candidate. At a fractional boundary, rounding can
+-- put it one slot off. Compare with the same origins used to draw the cells.
+local function axisIndex(point, origin, pitch, scroll)
+  local index = floor((point - origin + scroll) / pitch)
+  if point < origin + (index * pitch - scroll) then
+    return index - 1
+  end
+  if point >= origin + ((index + 1) * pitch - scroll) then
+    return index + 1
+  end
+  return index
+end
+
+function Node:indexAt(x, y, scroll)
+  local view = self.viewport
+  if self.columns == 0 or not view:contains(x, y) then
+    return nil
+  end
+  local top = offset(scroll, self:scrollLimit())
+  local col = axisIndex(x, view.x, self.pitchX, 0)
+  local row = axisIndex(y, view.y, self.pitchY, top)
+  local index = row * self.columns + col + 1
+  if col >= self.columns or index > self.count then
+    return nil
+  end
+  local left, start = cellOrigin(self, index, top)
+  if x < left + self.cellWidth and y < start + self.cellHeight then
+    return index
+  end
+  return nil
+end
+
+function Node:visibleRange(scroll)
+  local view = self.viewport
+  if self.columns == 0 or self.count == 0 or view.width == 0 or view.height == 0 then
+    return 1, 0
+  end
+  local top = offset(scroll, self:scrollLimit())
+  local first = axisIndex(view.y, view.y, self.pitchY, top)
+  if view.y + (first * self.pitchY - top) + self.cellHeight <= view.y then
+    first = first + 1
+  end
+  local bottom = view.y + view.height
+  local last = axisIndex(bottom, view.y, self.pitchY, top)
+  if view.y + (last * self.pitchY - top) < bottom then
+    last = last + 1
+  end
+  if first >= last or first >= self.rows then
+    return 1, 0
+  end
+  return first * self.columns + 1, min(self.count, last * self.columns)
 end
 
 function Node:setContentSize(width, height)
@@ -374,7 +524,7 @@ function Node:remove(child)
   for i, current in ipairs(self.children) do
     if child == current then
       table.remove(self.children, i)
-      track(self, -child.callbacks)
+      track(self, -child.widthDependents)
       child.parent = nil
       child.fits, child.onlyChild = nil, nil
       changed(self)
@@ -384,7 +534,7 @@ function Node:remove(child)
 end
 
 function Node:insert(child, index)
-  if not self.children or getmetatable(child) ~= Node then
+  if self.virtual or not self.children or getmetatable(child) ~= Node then
     error("Layout.insert requires a group and a child node", 2)
   end
   local parent = self
@@ -404,7 +554,7 @@ function Node:insert(child, index)
     child.parent:remove(child)
   end
   table.insert(self.children, index, child)
-  track(self, child.callbacks)
+  track(self, child.widthDependents)
   child.parent = self
   child.fits, child.onlyChild = nil, nil
   changed(self)
@@ -433,68 +583,18 @@ local function measureContent(node, w, h)
   return resized
 end
 
--- Measure from leaves up. A fitted group sums its main axis, takes the
--- largest cross axis, and only charges gaps between participating children.
-local function measure(node, stats)
-  if stats then
-    stats.measured = stats.measured + 1
-  end
-  local edited = node.onlyChild
-  if edited then
-    local oldW, oldH = edited.w, edited.h
-    measure(edited, stats)
-    if edited.w == oldW and edited.h == oldH then
-      return
-    end
-    node.onlyChild = nil
-  end
-  -- Fit widths must be known before a row can divide the remaining space.
-  if
-    node.callback
-    and node.weightX == 0
-    and (node.weightY == 0 or node.minWidth ~= node.maxWidth)
-  then
-    measureContent(node, node.maxWidth, node.maxHeight)
-  end
-  local width, height = node.contentWidth, node.contentHeight
-  if node.children then
-    local count = 0
-    for _, child in ipairs(node.children) do
-      if child.visible then
-        if child ~= edited and (child.fits == nil or child.fits == HIDDEN) then
-          measure(child, stats)
-        end
-        local gap = count > 0 and node.gap or 0
-        if node.kind == "row" then
-          width = width + gap + child.w
-        else
-          width = max(width, child.w)
-        end
-        if node.kind == "column" then
-          height = height + gap + child.h
-        else
-          height = max(height, child.h)
-        end
-        count = count + 1
-      end
-    end
-  end
-  node.requiredWidth = width + node.left + node.right
-  node.requiredHeight = height + node.top + node.bottom
-  node.w = preferred(node.requiredWidth, node.minWidth, node.maxWidth, node.weightX)
-  node.h = preferred(node.requiredHeight, node.minHeight, node.maxHeight, node.weightY)
-end
-
 -- Freeze children at their caps before giving out any fractional shares.
 -- The unallocated remainder is used for alignment once all children are full.
-local function distribute(children, spare, axis, weight, limit)
+local function distribute(children, spare, axis, weight, limit, start, finish)
+  start, finish = start or 1, finish or #children
   -- Keep preferred dimensions intact. Most rows have at most one
   -- flexible slot, so handle them without extra passes for weights.
   local first = true
   repeat
     local total, largest = 0, 0
     local flexible, count = nil, 0
-    for _, child in ipairs(children) do
+    for i = start, finish do
+      local child = children[i]
       if child.visible then
         if first then
           child.share = child[axis]
@@ -520,7 +620,8 @@ local function distribute(children, spare, axis, weight, limit)
     if total == huge then
       scale = largest
       total = 0
-      for _, child in ipairs(children) do
+      for i = start, finish do
+        local child = children[i]
         if child.visible and child.share < child[limit] then
           total = total + child[weight] / scale
         end
@@ -529,7 +630,8 @@ local function distribute(children, spare, axis, weight, limit)
 
     local capped = false
     local available = spare
-    for _, child in ipairs(children) do
+    for i = start, finish do
+      local child = children[i]
       if child.visible and child[weight] > 0 and child.share < child[limit] then
         local share = available * (child[weight] / scale / total)
         local room = child[limit] - child.share
@@ -541,7 +643,8 @@ local function distribute(children, spare, axis, weight, limit)
       end
     end
     if not capped then
-      for _, child in ipairs(children) do
+      for i = start, finish do
+        local child = children[i]
         if child.visible and child[weight] > 0 and child.share < child[limit] then
           child.share = child.share + spare * (child[weight] / scale / total)
         end
@@ -550,6 +653,128 @@ local function distribute(children, spare, axis, weight, limit)
     end
   until spare <= 0
   return 0
+end
+
+local function extent(count, pitch, cell)
+  return count > 0 and (count - 1) * pitch + cell or 0
+end
+
+local function gridSize(node, width)
+  local columns = max(1, floor((width + node.gap) / node.pitchX))
+  if columns > 1 and extent(columns, node.pitchX, node.cellWidth) > width then
+    columns = columns - 1
+  elseif extent(columns + 1, node.pitchX, node.cellWidth) <= width then
+    columns = columns + 1
+  end
+  local rows = ceil(node.count / columns)
+  node.columns, node.rows = columns, rows
+  return extent(min(columns, node.count), node.pitchX, node.cellWidth),
+    extent(rows, node.pitchY, node.cellHeight)
+end
+
+-- Pack preferred widths first. Each line distributes its own spare space
+-- exactly like a row. Store placement on the children, without line tables.
+local function wrapLines(node, width)
+  local children = node.children
+  local widest, height = 0, 0
+  local start, used, tallest = nil, 0, 0
+  for index = 1, #children + 1 do
+    local child = children[index]
+    if not child or child.visible then
+      if start and (not child or used + node.gap + child.w > width) then
+        local spare =
+          distribute(children, width - used, "w", "weightX", "maxWidth", start, index - 1)
+        local x = 0
+        for i = start, index - 1 do
+          local item = children[i]
+          if item.visible then
+            item.lineX = x + spare * node.align[1]
+            item.lineY, item.lineHeight = height, tallest
+            x = x + item.share + node.gap
+          end
+        end
+        widest = max(widest, x - node.gap)
+        height = height + tallest
+        start, used, tallest = nil, 0, 0
+        if child then
+          height = height + node.gap
+        end
+      end
+      if child then
+        used = used + (start and node.gap or 0) + child.w
+        start = start or index
+        tallest = max(tallest, child.h)
+      end
+    end
+  end
+  return widest, height
+end
+
+-- Measure from leaves up. A fitted group sums its main axis, takes the
+-- largest cross axis, and only charges gaps between participating children.
+local function measure(node, stats)
+  if stats then
+    stats.measured = stats.measured + 1
+  end
+  local edited = node.onlyChild
+  if edited then
+    local oldW, oldH = edited.w, edited.h
+    measure(edited, stats)
+    if edited.w == oldW and edited.h == oldH then
+      return
+    end
+    node.onlyChild = nil
+  end
+  -- Fit widths must be known before a row can divide the remaining space.
+  if
+    node.callback
+    and node.weightX == 0
+    and (node.weightY == 0 or node.minWidth ~= node.maxWidth)
+  then
+    measureContent(node, node.maxWidth, node.maxHeight)
+  end
+  local width, height = node.contentWidth, node.contentHeight
+  if node.children then
+    width, height = 0, 0
+    local count = 0
+    for _, child in ipairs(node.children) do
+      if child.visible then
+        if child ~= edited and (child.fits == nil or child.fits == HIDDEN) then
+          measure(child, stats)
+        end
+        local gap = count > 0 and node.gap or 0
+        if node.kind == "row" or node.kind == "wrap" then
+          width = width + gap + child.w
+        else
+          width = max(width, child.w)
+        end
+        if node.kind == "column" then
+          height = height + gap + child.h
+        else
+          height = max(height, child.h)
+        end
+        count = count + 1
+      end
+    end
+    if node.kind == "grid" then
+      if not node.virtual then
+        node.count = count
+      end
+      width = extent(node.count, node.pitchX, node.cellWidth)
+    end
+  end
+  -- Fit width uses a single unbroken row. A resolved width can change
+  -- the height and overflow, never the preferred width used by ancestors.
+  node.w = preferred(width + node.left + node.right, node.minWidth, node.maxWidth, node.weightX)
+  if node.kind == "grid" then
+    width, height = gridSize(node, node.flowWidth or width)
+  elseif node.kind == "wrap" then
+    width, height = wrapLines(node, node.flowWidth or width)
+  end
+  node.contentWidth, node.contentHeight = width, height
+  node.requiredWidth = width + node.left + node.right
+  node.requiredHeight = height + node.top + node.bottom
+  node.h = preferred(node.requiredHeight, node.minHeight, node.maxHeight, node.weightY)
 end
 
 local function stretch(base, weight, limit, available)
@@ -561,14 +786,14 @@ end
 
 -- Width is independent of wrapped height. Use the same row shares and
 -- caps as placement, then propagate changed heights before laying out columns.
-local function wrap(node, w)
+local function resolveWidths(node, w)
   if node.fits ~= nil and node.fits ~= HIDDEN and node.bounds.width == w then
     return false
   end
   -- A single edit with unchanged preferred sizes keeps its previous slot.
   local edited = node.onlyChild
   if edited and node.bounds.width == w then
-    return edited.callbacks > 0 and wrap(edited, edited.bounds.width)
+    return edited.widthDependents > 0 and resolveWidths(edited, edited.bounds.width)
   end
   if node.callback then
     if node.weightX > 0 and node.weightY == 0 and measureContent(node, w, node.maxHeight) then
@@ -583,10 +808,22 @@ local function wrap(node, w)
   end
   local _, width = insetAxis(w, node.left, node.right)
   local resized = false
+  if (node.kind == "grid" or node.kind == "wrap") and node.flowWidth ~= width then
+    node.flowWidth = width
+    changed(node)
+    resized = true
+    if node.kind == "wrap" and node.widthDependents > 1 then
+      wrapLines(node, width)
+    end
+  end
+  if node.kind == "grid" then
+    width = node.cellWidth
+  end
   for _, child in ipairs(node.children) do
-    if child.visible and child.callbacks > 0 then
-      local cw = row and child.share or stretch(child.w, child.weightX, child.maxWidth, width)
-      if wrap(child, cw) then
+    if child.visible and child.widthDependents > 0 then
+      local cw = (row or node.kind == "wrap") and child.share
+        or stretch(child.w, child.weightX, child.maxWidth, width)
+      if resolveWidths(child, cw) then
         resized = true
       end
     end
@@ -603,6 +840,11 @@ local function clear(node, stats)
   end
   node.fits, node.onlyChild = HIDDEN, nil
   write(node.bounds, 0, 0, 0, 0)
+  if node.kind == "grid" then
+    write(node.viewport, 0, 0, 0, 0)
+    node.rows, node.columns = 0, 0
+    node.contentWidth, node.contentHeight = 0, 0
+  end
   node.overflowX, node.overflowY = 0, 0
   if node.children then
     for _, child in ipairs(node.children) do
@@ -640,7 +882,7 @@ local function arrange(node, x, y, w, h, stats)
   end
   -- A callback may throw partway through placement. Never let a retry
   -- reuse a partially updated branch as if it still held its previous bounds.
-  if node.callbacks > 0 then
+  if node.widthDependents > 0 then
     node.fits = nil
   end
   -- With fill height and a fixed or flexible width, only overflow depends
@@ -667,6 +909,43 @@ local function arrange(node, x, y, w, h, stats)
   local dx, width = insetAxis(w, node.left, node.right)
   local dy, height = insetAxis(h, node.top, node.bottom)
   x, y = x + dx, y + dy
+  if node.kind == "grid" or node.kind == "wrap" then
+    local grid = node.kind == "grid"
+    if grid then
+      write(node.viewport, x, y, width, height)
+    else
+      y = y + max(0, height - node.contentHeight) * node.align[2]
+    end
+    local index = 0
+    for _, child in ipairs(children) do
+      if child.visible then
+        index = index + 1
+        local point = child.anchor or node.align
+        local cx, cy, cw, slotHeight
+        if grid then
+          cx, cy = cellOrigin(node, index, 0)
+          cw = stretch(child.w, child.weightX, child.maxWidth, node.cellWidth)
+          cx = cx + (node.cellWidth - cw) * point[1]
+          slotHeight = node.cellHeight
+          if cw > node.cellWidth or child.h > slotHeight then
+            fits = false
+          end
+        else
+          cx, cy = x + child.lineX, y + child.lineY
+          cw, slotHeight = child.share, child.lineHeight
+        end
+        local ch = stretch(child.h, child.weightY, child.maxHeight, slotHeight)
+        cy = cy + (slotHeight - ch) * point[2]
+        if not arrange(child, cx, cy, cw, ch, stats) then
+          fits = false
+        end
+      else
+        clear(child, stats)
+      end
+    end
+    node.fits = fits
+    return fits
+  end
   local row, column = node.kind == "row", node.kind == "column"
   if row then
     local spare = distribute(children, w - node.requiredWidth, "w", "weightX", "maxWidth")
@@ -733,7 +1012,7 @@ function Node:arrange(viewport, stats)
     return self.fits
   end
   local w = stretch(self.w, self.weightX, self.maxWidth, viewport.width)
-  if self.callbacks > 0 and wrap(self, w) then
+  if self.widthDependents > 0 and resolveWidths(self, w) then
     measure(self, stats)
   end
   local h = stretch(self.h, self.weightY, self.maxHeight, viewport.height)

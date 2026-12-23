@@ -107,6 +107,10 @@ draw(1, 2)
 assert(printed.Partir and not printed.Leave and widths == 6 and wraps == 8)
 draw(2, 2)
 assert(widths == 6 and wraps == 8)
+-- The narrow, disabled first choice is taller than this viewport.
+screenWidth, screenHeight = 640, 420
+local tallLimit, tallScroll = draw(3, 1, 90)
+assert(tallLimit > 0 and tallScroll == 32, "show the start of an oversized choice")
 presenter.dispose()
 
 -- A history snapshot can be a new table on every draw. Only text and

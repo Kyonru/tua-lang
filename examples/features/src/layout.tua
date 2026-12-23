@@ -57,4 +57,40 @@ reply:invalidate()
 assert(choice:arrange(Layout.rect(0, 0, 180, 80)))
 assert(choice.bounds.height == 20)
 
+-- Slots are computed by index. A single rectangle can draw every visible item.
+local inventory = Layout.grid({ count = 10000, cellWidth = 40, cellHeight = 40, gap = 4 })
+inventory:arrange(Layout.rect(8, 8, 172, 84))
+local scroll = inventory:reveal(10000)
+local first, last = inventory:visibleRange(scroll)
+assert(first == 9993 and last == 10000)
+local slot = Layout.rect(0, 0, 0, 0)
+for index = first, last do
+  inventory:cell(index, scroll, slot)
+  local x, y = slot:center()
+  assert(inventory:indexAt(x, y, scroll) == index)
+end
+assert(inventory:indexAt(49, 8, scroll) == nil)
+
+-- Small grids can own their children. Fixed icons align inside their slots.
+local emblem = Layout.box({ width = 20, height = 20, anchor = "center" })
+local badges = Layout.grid({
+  cellWidth = 40,
+  cellHeight = 40,
+  children = { emblem, Layout.stack() },
+})
+assert(badges:arrange(Layout.rect(0, 0, 80, 40)))
+assert(emblem.bounds.x == 10 and badges:cell(2).x == 40)
+
+-- Variable-width labels wrap at the available width.
+local tags = Layout.wrap({
+  height = Layout.fit,
+  gap = 4,
+  children = {
+    Layout.box({ width = 52, height = 20 }),
+    Layout.box({ width = 80, height = 20 }),
+  },
+})
+assert(tags:arrange(Layout.rect(0, 0, 120, 64)))
+assert(tags.contentHeight == 44)
+
 return { pausePanel = pausePanel, toolbar = toolbar }

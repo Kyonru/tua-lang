@@ -6,7 +6,7 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.4](../layout.md), from rectangles to measured text.
+The feature branch implements [F8.1–F8.5](../layout.md), from rectangles to scrolling inventories.
 Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
@@ -121,12 +121,16 @@ The rich replay resizes and switches to French mid-line.
 
 ### F8.5 · Lay out only the inventory cells in view {#f8-5}
 
-- [ ] Add uniform grids, wrapping groups, content extents, scroll limits
+See the [grid and wrapping guide](../layout.md#scroll-an-inventory),
+[playable mineral cabinet](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/inventory)
+and [scroll measurements](#f85-measurements).
+
+- [x] Add uniform grids, wrapping groups, content extents, scroll limits
   and a query for the smallest offset that reveals a chosen item.
   The game decides when and how to scroll.
-- [ ] Provide constant-time index-to-cell and point-to-index queries for a
+- [x] Provide constant-time index-to-cell and point-to-index queries for a
   uniform grid. Gaps and empty cells in a partial final row must return no item.
-- [ ] Compare direct and retained cell bounds. Exercise 10,000 items with
+- [x] Compare direct and retained cell bounds. Exercise 10,000 items with
   only visible cells materialized. Verify first and last rows, a changing
   column count and a focused dialogue choice taller than its viewport.
 
@@ -263,6 +267,29 @@ The permanent regression compares bounds, overflow and fit with fresh trees
 through 500 deterministic edit batches. A longer local run passed 50,000
 batches. The saved F8.2 and F8.3 runtime SHA-256 prefixes were `80955d0c8242`
 and `55edebafd9c9`. The benchmark prefix was `71609b092fa7`.
+
+### F8.5 measurements {#f85-measurements}
+
+Run `luajit benchmarks/layout-grid.lua` from the repository root. The
+[benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout-grid.lua)
+uses a 648 × 510 viewport, seven columns, 84 × 86 cells and a gap of 10.
+Each scroll computes the visible range, writes each visible cell into one
+reused rectangle and queries a pointer. No draw calls run. All three sizes
+visited at most 49 cells.
+
+| Items | Median / p95 CPU per scroll | Approximate Lua heap per grid |
+| ---: | ---: | ---: |
+| 100 | 0.686 / 0.766 µs | 2.41 KiB |
+| 10,000 | 0.688 / 0.730 µs | 1.95 KiB |
+| 1,000,000 | 0.698 / 0.720 µs | 1.95 KiB |
+
+Local Apple M3 Max, macOS arm64, LÖVE LuaJIT 2.1.1700008891. JIT enabled
+except for the driver loop. Each result uses 51 batches of 500 scrolls after
+200 warmup calls. Heap estimates average 128 grids with collection before
+and after construction. Warm heap growth with collection stopped measured
+0.00 bytes per scroll. This excludes native allocations, rendering and
+lower-power devices. Runtime and benchmark SHA-256 prefixes were
+`d420769d357f` and `e364897627e3`.
 
 ## Design references
 

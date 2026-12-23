@@ -13,6 +13,8 @@ export type LayoutRect = {
   read height: number,
   unpack: (self: LayoutRect) -> (number, number, number, number),
   center: (self: LayoutRect) -> (number, number),
+  scrollLimit: (self: LayoutRect, contentHeight: number) -> number,
+  reveal: (self: LayoutRect, item: LayoutRect, contentHeight: number, scroll: number?) -> number,
   contains: (self: LayoutRect, x: number, y: number) -> boolean,
   inset: (self: LayoutRect, padding: number | LayoutInsets, out: LayoutRect?) -> LayoutRect,
   align: (self: LayoutRect, width: number, height: number, anchor: LayoutAnchor?, out: LayoutRect?) -> LayoutRect,
@@ -54,6 +56,8 @@ export type LayoutStats = {
 }
 export type LayoutNode = {
   read bounds: LayoutRect,
+  read contentWidth: number,
+  read contentHeight: number,
   read overflowX: number,
   read overflowY: number,
   read visible: boolean,
@@ -85,6 +89,26 @@ export type LayoutGroupOptions = {
   read align: LayoutAnchor?,
 }
 
+export type LayoutGridOptions = LayoutGroupOptions & {
+  read cellWidth: number,
+  read cellHeight: number,
+  read count: number?,
+}
+export type LayoutGrid = LayoutGroup & {
+  read viewport: LayoutRect,
+  read count: number,
+  read columns: number,
+  read rows: number,
+  read cellWidth: number,
+  read cellHeight: number,
+  setCount: (self: LayoutGrid, count: number) -> (),
+  cell: (self: LayoutGrid, index: number, scroll: number?, out: LayoutRect?) -> LayoutRect,
+  indexAt: (self: LayoutGrid, x: number, y: number, scroll: number?) -> number?,
+  visibleRange: (self: LayoutGrid, scroll: number?) -> (number, number),
+  scrollLimit: (self: LayoutGrid) -> number,
+  reveal: (self: LayoutGrid, index: number, scroll: number?) -> number,
+}
+
 declare Layout: {
   fit: "fit",
   measureText: <F>(font: F & LayoutFont<F>, text: string, width: number?, lineHeight: number?) -> (number, number),
@@ -92,6 +116,8 @@ declare Layout: {
   box: (options: LayoutOptions?) -> LayoutBox,
   row: (options: LayoutGroupOptions?) -> LayoutGroup,
   column: (options: LayoutGroupOptions?) -> LayoutGroup,
+  grid: (options: LayoutGridOptions) -> LayoutGrid,
+  wrap: (options: LayoutGroupOptions?) -> LayoutGroup,
   stack: (options: LayoutGroupOptions?) -> LayoutGroup,
   rect: (x: number, y: number, width: number, height: number, out: LayoutRect?) -> LayoutRect,
 }

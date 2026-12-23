@@ -440,7 +440,13 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   The callback receives inner width and height limits (nil if unbounded) and
   returns content width and height. In LÖVE it can return
   `Layout.measureText(font, text, width, lineHeight?)`. Invalidate when the
-  content or font changes. The optional `tualayout` module does no drawing.
+  content or font changes. `Layout.wrap` breaks variable-width children into
+  rows. Use `Layout.grid({ count = n, cellWidth = w, cellHeight = h, gap = g })`
+  for a virtual grid, or supply children instead of count. After arrangement,
+  `grid:visibleRange(scroll)` returns inclusive one-based indices. Use
+  `grid:cell(index, scroll, out?)` and `grid:indexAt(x, y, scroll)` in the
+  same coordinates. The game applies offsets from `grid:reveal(index, scroll)`
+  and clips to `grid.viewport`. The optional `tualayout` module does no drawing.
 
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).
   `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way

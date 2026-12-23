@@ -5,7 +5,7 @@ icon: lucide/layout-dashboard
 # Layout
 
 Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar),
-[wrap dialogue](#measure-wrapped-text) or [anchor an overlay](#position-groups-and-overlays).
+[wrap dialogue](#measure-wrapped-text), [scroll an inventory](#scroll-an-inventory) or [anchor an overlay](#position-groups-and-overlays).
 The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
 
@@ -169,6 +169,114 @@ for explicit line breaks only. The optional fourth argument is the advance
 per line in logical units. It defaults to `font:getHeight() * font:getLineHeight()`.
 Layout never loads or releases fonts.
 
+## Scroll an inventory
+
+[The mineral cabinet](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/inventory)
+lets you select any of 10,000 stones. It keeps one grid and reuses one rectangle
+to draw the visible cells. Try **End** to reach the last row, then resize the window.
+
+![A seven-column inventory with the selected aquamarine enlarged at right](assets/examples/mineral-cabinet.png)
+
+Give `Layout.grid` a count for a large collection. Cell dimensions are
+positive numbers. Columns fill from left to right, then top to bottom.
+The available width determines how many columns fit.
+
+```tua
+local grid = Layout.grid({ count = 10000, cellWidth = 40, cellHeight = 40, gap = 4 })
+local window = Layout.rect(8, 8, 172, 84)
+grid:arrange(window)
+local scroll = grid:reveal(10000)
+local first, last = grid:visibleRange(scroll)
+assert(first == 9993 and last == 10000)
+
+local slot = Layout.rect(0, 0, 0, 0)
+for index = first, last do
+  grid:cell(index, scroll, slot)
+  -- Draw this item here, before the next iteration overwrites slot.
+  local x, y = slot:center()
+  assert(grid:indexAt(x, y, scroll) == index)
+end
+```
+
+The grid fits four columns and two rows on screen. Its content overflows
+vertically, so `arrange` returns `false` as expected. Layout keeps the full
+extent and leaves clipping, input and scrolling to the game. In LÖVE, use
+`love.graphics.setScissor(grid.viewport:unpack())` before the loop and restore
+the previous clip afterwards. See [the running example](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/inventory/src/main.tua).
+
+### Grid reference
+
+After arrangement, `grid.viewport` is the inner rectangle after padding.
+`columns` is the number of slots per row, with at least one column even if
+a cell is wider than the viewport. `rows` and `count` describe all items.
+`contentWidth` and `contentHeight` exclude padding and trailing gaps.
+Indices start at one. All grid queries below take constant time.
+
+| Query | Result |
+| --- | --- |
+| `grid:visibleRange(scroll?)` | First and last indices, inclusive. Includes partially visible rows. Returns `1, 0` for an empty range |
+| `grid:cell(index, scroll?, out?)` | Full slot in screen coordinates. An invalid index is an error |
+| `grid:indexAt(x, y, scroll?)` | Index or `nil` outside the clip, in a gap or beyond the last item |
+| `grid:scrollLimit()` | Largest vertical offset, or zero when everything fits |
+| `grid:reveal(index, scroll?)` | Closest offset that shows the whole cell. A cell taller than the viewport aligns at the top |
+| `grid:setCount(n)` | Replace the nonnegative integer count of a count-based grid. Arrange again before querying |
+
+Offsets default to zero and clamp to the scroll range. Use **the same offset**
+for drawing and picking. Keep the returned offset in game state. Scrolling
+alone requires no new arrangement.
+
+For a small collection, pass `children` instead of `count`. Each visible child
+occupies one cell. Fixed-size children can use an `anchor` inside the cell.
+Hidden children leave no gap in the sequence. Retained bounds stay at the
+unscrolled positions, so subtract the offset once when drawing. A retained
+grid visits its children during layout. A count-based grid needs no child per
+item and cannot accept `insert`.
+
+### Reveal a variable-height choice
+
+For a list of measured rows, use the same queries on its clipping rectangle.
+Supply the **unscrolled** item bounds and the full content height. If the
+selected row is taller than the viewport, show its beginning. Let the player
+scroll the rest by hand.
+
+```tua
+local clip = Layout.rect(50, 100, 300, 60)
+local choice = Layout.rect(50, 140, 300, 90)
+assert(clip:scrollLimit(200) == 140)
+assert(clip:reveal(choice, 200, 80) == 40)
+```
+
+Call `reveal` when focus or geometry changes. Calling it every frame would
+override manual scrolling. The [dialogue presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+uses this pattern for replies with a disabled reason.
+
+## Wrap variable-width items
+
+Use `Layout.wrap` for labels or abilities that need different widths.
+Children keep their order. A new line starts when the next preferred width
+and gap would exceed the inner width. Each line divides its spare space
+among fill children like a row. Give a flexible item a minimum width if it
+should force a break.
+
+```tua
+local first = Layout.box({ width = 52, height = 20 })
+local second = Layout.box({ width = 80, height = 20 })
+local tags = Layout.wrap({
+  height = Layout.fit,
+  gap = 4,
+  children = { first, second },
+})
+assert(tags:arrange(Layout.rect(0, 0, 120, 64)))
+assert(second.bounds.y == 24 and tags.contentHeight == 44)
+assert(tags:arrange(Layout.rect(0, 0, 136, 64)))
+assert(second.bounds.y == 0 and tags.contentHeight == 20)
+```
+
+The tallest preferred child sets each line's height. The same gap separates
+lines and items. A single oversized item keeps its width and reports overflow.
+An uncapped fit width requests one unbroken line. Use a fill width or set
+`maxWidth` to let the available width control wrapping.
+
 ## Position groups and overlays
 
 | Constructor | Arrangement |
@@ -177,6 +285,8 @@ Layout never loads or releases fonts.
 | `Layout.row(options?)` | Children run left to right |
 | `Layout.column(options?)` | Children run top to bottom |
 | `Layout.stack(options?)` | Each child uses the same inner region. Children can overlap |
+| [`Layout.grid(options)`](#scroll-an-inventory) | Equal cells in rows, with either a count or children |
+| [`Layout.wrap(options?)`](#wrap-variable-width-items) | Variable-width children in as many rows as needed |
 
 Groups take an ordered `children` array. `padding` works like `rect:inset`.
 A row or column adds `gap` between visible children. A stack has no gaps.

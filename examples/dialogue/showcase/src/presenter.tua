@@ -157,12 +157,10 @@ local function new()
     if not namedFrame then
       love.graphics.print(speaker, layout.nameplate.x, layout.nameplate.y)
     end
-    local maxScroll = math.max(0, layout.content.height - viewport)
+    local maxScroll = layout.viewport:scrollLimit(layout.content.height)
     local focus = rows[selected]
     if focus and (reflow or lastWidth ~= tw or lastHeight ~= viewport) then
-      local bounds = focus.group.bounds
-      local top = bounds.y - ty
-      scroll = math.min(top, math.max(scroll, top + bounds.height - viewport))
+      scroll = layout.viewport:reveal(focus.group.bounds, layout.content.height, scroll)
     end
     if not announcement then
       lastWidth, lastHeight = tw, viewport

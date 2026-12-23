@@ -12,6 +12,8 @@ local coin = Layout.box({ width = Layout.fit })
 coin:setContentSize(20, 8)
 local hud = Layout.stack({ children = { coin } })
 hud:arrange(panel)
+local slots = Layout.grid({ count = 20, cellWidth = 20, cellHeight = 20 })
+slots:arrange(panel)
 return panel:contains(10, 10)
 "#;
     project.write("src/main.tua", source);
@@ -26,6 +28,8 @@ return panel:contains(10, 10)
         "row",
         "column",
         "stack",
+        "wrap",
+        "grid",
         "box",
         "fit",
         "fill",
@@ -35,7 +39,16 @@ return panel:contains(10, 10)
     }
     server.send(completion_request(3, &uri, source, "panel:"));
     let labels = completion_labels(server.output(), 3);
-    for method in ["align", "center", "contains", "inset", "split", "unpack"] {
+    for method in [
+        "align",
+        "center",
+        "contains",
+        "inset",
+        "split",
+        "unpack",
+        "scrollLimit",
+        "reveal",
+    ] {
         assert!(labels.contains(&method), "{labels:?}");
     }
     server.send(hover_request(4, &uri, source, "contains"));
@@ -59,4 +72,16 @@ return panel:contains(10, 10)
         assert!(group.contains(&method), "{group:?}");
     }
     assert!(!group.contains(&"setContentSize"));
+    server.send(completion_request(7, &uri, source, "slots:"));
+    let grid = completion_labels(server.output(), 7);
+    for method in [
+        "cell",
+        "indexAt",
+        "visibleRange",
+        "reveal",
+        "scrollLimit",
+        "setCount",
+    ] {
+        assert!(grid.contains(&method), "{grid:?}");
+    }
 }

@@ -62,7 +62,7 @@ local function new()
     local total = history.bounds.height
     local x, y, w, h = panel:unpack()
     local top = viewport.y
-    local maximum = math.max(0, total - viewport.height)
+    local maximum = viewport:scrollLimit(total)
     scroll = math.max(0, math.min(scroll, maximum))
     love.graphics.setColor(0.035, 0.055, 0.065, 0.82)
     love.graphics.rectangle("fill", screen:unpack())
