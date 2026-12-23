@@ -39,9 +39,9 @@ path to preview and take a diagonal route, plan a route beyond the movement
 range, wait, and move another unit part of the way.
 
 ```sh
-python3 scripts/love_replay.py --project examples/grid-tactics \
+python3 scripts/love_replay.py --project examples/games/grid-tactics \
   --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/grid-tactics/tests/replay.lua \
+  --scenario examples/games/grid-tactics/tests/replay.lua \
   --frames 230 --fps 60 --output /tmp/tua-grid-tactics-replay
 ```
 

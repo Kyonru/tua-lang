@@ -35,7 +35,7 @@ guides cannot silently omit an example.
   finds a movement range and a route, aims and mirrors a shape, finds the
   cells in sight, keys a river edge and lists the cells on screen. See the
   [Hex grids guide](../../docs/hex-grids.md) and the playable
-  `examples/hex-scout`.
+  `examples/games/hex-scout`.
 
 - `src/grid.tua` finds an eight-way movement range and route on a square map
   with walls and rubble, collects the route, compares four-way movement and
@@ -43,7 +43,7 @@ guides cannot silently omit an example.
   `src/priority_queue.tua` orders unit turns by time with `PriorityQueue`.
   See the [Square grids guide](../../docs/square-grids.md), the
   [Priority queues guide](../../docs/priority-queues.md) and the playable
-  `examples/grid-tactics`.
+  `examples/games/grid-tactics`.
 
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
   See the [Resources guide](../../docs/resources.md) and playable `examples/framework/resources`.

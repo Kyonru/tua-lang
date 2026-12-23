@@ -42,6 +42,8 @@ and controls. Headless examples have their own test or execution instructions.
 | [Beacon Run](games/beacon-run) | Scenes, loading, dialogue, combat, saves and packaging |
 | [Starfall](games/starfall) | Camera, input, pooled objects and high scores |
 | [Love Tua](games/love-tua) | Bullet hell combining typed systems with plain Lua libraries |
+| [Hex Scout](games/hex-scout) | Hex movement ranges, route previews, field of view and fog of war |
+| [Grid Tactics](games/grid-tactics) | Square-grid movement ranges, eight-way routes and turn order |
 
 ## LÖVE workflows
 

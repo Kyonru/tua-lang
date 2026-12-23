@@ -55,9 +55,9 @@ scout saw appear where it landed, plan a route beyond the movement range, show
 the flow toward it, end the turn and walk part of the way.
 
 ```sh
-python3 scripts/love_replay.py --project examples/hex-scout \
+python3 scripts/love_replay.py --project examples/games/hex-scout \
   --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario examples/hex-scout/tests/replay.lua \
+  --scenario examples/games/hex-scout/tests/replay.lua \
   --frames 350 --fps 60 --output /tmp/tua-hex-scout-replay
 ```
 

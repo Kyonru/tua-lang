@@ -67,8 +67,8 @@ def render_figures(love, output, figure, work):
 def record_example(love, tua, output, work):
     replay = work / "replay"
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts/love_replay.py"), "--project", str(ROOT / "examples/hex-scout"),
-         "--tua", tua, "--love", love, "--scenario", str(ROOT / "examples/hex-scout/tests/replay.lua"),
+        [sys.executable, str(ROOT / "scripts/love_replay.py"), "--project", str(ROOT / "examples/games/hex-scout"),
+         "--tua", tua, "--love", love, "--scenario", str(ROOT / "examples/games/hex-scout/tests/replay.lua"),
          "--frames", "350", "--fps", "60", "--capture", "--output", str(replay)],
         check=True, timeout=600,
     )

@@ -116,7 +116,7 @@ fn fixed_step_example_packages_and_optionally_runs_with_love() {
 #[test]
 fn hex_scout_example_packages_and_optionally_runs_with_love() {
     let project = TempDir::new("hex-scout-example");
-    let example = example_root("hex-scout");
+    let example = example_root("games/hex-scout");
     fs::create_dir_all(project.path().join("src")).unwrap();
     for file in [
         "tua.toml",
@@ -161,7 +161,7 @@ fn hex_scout_example_packages_and_optionally_runs_with_love() {
 #[test]
 fn grid_tactics_example_packages_and_optionally_runs_with_love() {
     let project = TempDir::new("grid-tactics-example");
-    let example = example_root("grid-tactics");
+    let example = example_root("games/grid-tactics");
     fs::create_dir_all(project.path().join("src")).unwrap();
     for file in [
         "tua.toml",

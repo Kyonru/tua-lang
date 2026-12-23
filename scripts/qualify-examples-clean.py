@@ -10,7 +10,7 @@ REPO = Path(__file__).resolve().parents[1]
 EXAMPLES = ("framework/pause-input", "love/love-minimal", "love/love-full", "love/love-save",
             "games/love-tua", "love/audio-system", "features", "tooling/logging",
             "tooling/project-model", "games/starfall", "framework/resources", "framework/fixed-step",
-            "hex-scout", "grid-tactics")
+            "games/hex-scout", "games/grid-tactics")
 
 
 def copy_project(name, destination):

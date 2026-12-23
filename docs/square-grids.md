@@ -327,7 +327,7 @@ the cheapest route, including routes beyond this turn's moves.
 *Captured by the example's automated replay.*
 
 ```sh
-cd examples/grid-tactics
+cd examples/games/grid-tactics
 tua build
 love build
 ```

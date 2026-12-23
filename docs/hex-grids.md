@@ -617,7 +617,7 @@ by `Hex.distance`.
 *Both captured by the example's automated replay.*
 
 ```sh
-cd examples/hex-scout
+cd examples/games/hex-scout
 tua build
 love build
 ```

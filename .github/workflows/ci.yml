@@ -179,10 +179,10 @@ jobs:
         run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/framework/fixed-step --tua target/debug/tua --love /usr/bin/love --scenario examples/framework/fixed-step/tests/replay.lua --frames 120 --fps 144 --output target/native-fixed-step-replay
       - name: Replay the hex scout example
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/hex-scout --tua target/debug/tua --love /usr/bin/love --scenario examples/hex-scout/tests/replay.lua --frames 350 --fps 60 --output target/native-hex-scout-replay
+        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/games/hex-scout --tua target/debug/tua --love /usr/bin/love --scenario examples/games/hex-scout/tests/replay.lua --frames 350 --fps 60 --output target/native-hex-scout-replay
       - name: Replay the grid tactics example
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/grid-tactics --tua target/debug/tua --love /usr/bin/love --scenario examples/grid-tactics/tests/replay.lua --frames 230 --fps 60 --output target/native-grid-tactics-replay
+        run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/games/grid-tactics --tua target/debug/tua --love /usr/bin/love --scenario examples/games/grid-tactics/tests/replay.lua --frames 230 --fps 60 --output target/native-grid-tactics-replay
       - name: Test native Busted example
         if: runner.os == 'Linux'
         working-directory: examples/tooling/unit-testing
