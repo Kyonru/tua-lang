@@ -24,8 +24,11 @@ STILL_WIDTH = 960
 PIXEL_GIF = {"fps": 15, "width": 640, "colors": 128, "crop": None}
 SHORE_GIF = {"fps": 15, "width": 480, "colors": 48, "crop": "crop=900:420:0:200"}
 # The README tour pans across the whole island, so nearly every pixel changes
-# each frame; a smaller, slower GIF with fewer colors keeps it near 3 MB.
-TOUR_GIF = {"fps": 12, "width": 480, "colors": 64, "crop": None}
+# each frame. It is recorded at 50 fps and keeps every second frame: GIF
+# delays count hundredths of a second, so 25 fps plays at the recorded pace.
+# A small width and fewer colors keep it near 3 MB, and area scaling keeps
+# the full-resolution foam from shimmering.
+TOUR_GIF = {"fps": 25, "width": 320, "colors": 64, "crop": None, "flags": "area"}
 
 # Frame numbers come from each timeline. Pixel-view frames scale with
 # nearest sampling: a 180-line scene becomes 3x3 blocks at 960 pixels wide
@@ -56,13 +59,14 @@ TIMELINES = {
         },
     },
     "tour-figure.lua": {
-        "frames": 560,
+        "frames": 450,
+        "fps": 50,
         "folder": "island",
         "stills": {},
         "gifs": {
             # Eight seconds of the hiker walking to the beach while the
             # camera swings around the island, for the README.
-            "island-tour.gif": (range(60, 540, 5), TOUR_GIF),
+            "island-tour.gif": (range(50, 450, 2), TOUR_GIF),
         },
     },
 }
@@ -93,7 +97,7 @@ def gif(ffmpeg, frames, numbers, settings, target, work):
     width, colors, crop = settings["width"], settings["colors"], settings["crop"]
     palette = (f"split[a][b];[a]palettegen=max_colors={colors}:stats_mode=full[p];"
                "[b][p]paletteuse=dither=none")
-    scale = f"scale={width}:-1:flags=neighbor,"
+    scale = f"scale={width}:-1:flags={settings.get('flags', 'neighbor')},"
     if crop:
         scale = f"{crop},scale={width}:-1:flags=lanczos,"
     subprocess.run(
@@ -124,7 +128,8 @@ def main():
             subprocess.run(
                 [sys.executable, str(ROOT / "scripts/love_replay.py"), "--project", str(PROJECT),
                  "--tua", args.tua, "--love", love, "--scenario", str(PROJECT / "tests" / timeline),
-                 "--frames", str(plan["frames"]), "--fps", "60", "--capture", "--output", str(replay)],
+                 "--frames", str(plan["frames"]), "--fps", str(plan.get("fps", 60)), "--capture",
+                 "--output", str(replay)],
                 check=True,
             )
             frames = replay / "frames"
