@@ -489,6 +489,9 @@ function love.load()
   aim()
   focusDepth = camera:project(target).depth
   lens.apply(camera, settings, focusDepth, love.graphics.getHeight())
+  -- Catch taps shorter than a frame, such as a quick page turn on a slow
+  -- handheld. The mouse and wheel callbacks below still run.
+  controls:attach()
 end
 
 function love.joystickadded()
