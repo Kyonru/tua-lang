@@ -147,7 +147,6 @@ local actor = world:add({
   width = 16,
   height = 16,
 })
-local riders = { actor }
 local crossings: { CollisionPlatformCrossing<Layer, string> } = {}
 local character = world:character(actor, {
   speed = 205,
@@ -159,7 +158,7 @@ local character = world:character(actor, {
 })
 
 local function tick(dt: number, axisX: number, jump: boolean, drop: boolean)
-  world:movePlatform(lift, lift.x + 40 * dt, lift.y, riders, crossings)
+  world:movePlatform(lift, lift.x + 40 * dt, lift.y, nil, crossings)
   character:step(dt, axisX, jump, drop)
 end
 
@@ -170,10 +169,14 @@ assert(not character.grounded)
 ```
 
 Call `tick` from your [fixed-step simulation](../fixed-step.md). Move
-platforms first, step each character once, then poll sensors. Keep the
-rider list across ticks and remove destroyed actors from it. The platform
-checks which candidates are standing on it. If a rider would hit a ceiling
-or wall, the platform and all riders stop together.
+platforms first, step each character once, then poll sensors. If a rider
+would hit a ceiling or wall, the platform and all riders stop together.
+
+`world:movePlatform(lift, x, y)` finds nearby characters automatically.
+For cargo, set `rider = true` when adding its collider. To restrict a lift
+to specific passengers, pass a [rider list](reference.md#moving-platforms)
+as the fourth argument. The example passes `nil` to keep automatic discovery
+while collecting crossings.
 
 The optional `crossings` array records sensors touched during the ride.
 Check `crossing.body` to distinguish the lift from a rider. This catches
@@ -247,7 +250,9 @@ and sensor histories for reuse; `world:close()` ends the world.
 
 `world:inspect()` reports live colliders, occupied grid cells and unusually
 large bounds. Call `world:drawDebug()` inside LÖVE's draw callback to see solid
-and sensor outlines.
+and sensor outlines. If a busy area slows down, sample
+[`world:inspectSpatial(true)`](reference.md#spatial-diagnostics) once a second
+to locate crowded cells and measure lookup work over each interval.
 
 Source: [collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision).
 See the [API reference](reference.md) for all signatures.

@@ -145,6 +145,42 @@ local function clearArray(array, first)
   end
 end
 
+-- Reuse records across empty frames, but only with the original output
+-- array. Weak keys let the caller discard a buffer without unregistering it.
+local weakKeys = { __mode = "k" }
+local outputRecord = {}
+local function takeRecord(world, out, index)
+  local spare = world.spareOutputs[out]
+  if spare and spare[index] then
+    local record = spare[index]
+    spare[index] = nil
+    return record
+  end
+  return setmetatable({}, outputRecord)
+end
+
+local function trimRecords(world, out, count)
+  if #out <= count then
+    return
+  end
+  local spare = world.spareOutputs[out]
+  for i = #out, count + 1, -1 do
+    if i <= 8 and getmetatable(out[i]) == outputRecord then
+      if not spare then
+        spare = {}
+        world.spareOutputs[out] = spare
+      end
+      local record = out[i]
+      -- Do not keep removed colliders or their owners alive.
+      for field in pairs(record) do
+        record[field] = nil
+      end
+      spare[i] = record
+    end
+    out[i] = nil
+  end
+end
+
 local function appendCandidates(world, bucket, stamp)
   local candidates = world.candidates
   for collider in pairs(bucket) do
@@ -163,6 +199,7 @@ local function candidates(world, x, y, right, bottom)
   local x1, y1, x2, y2 = gridRange(world, x, y, right, bottom, max(32, world.count * 2))
   -- A wide query can be cheaper as a walk over existing colliders.
   if not x1 then
+    world.fallbackQueries = world.fallbackQueries + 1
     appendCandidates(world, world.items, stamp)
   else
     for ix = x1, x2 do
@@ -176,6 +213,31 @@ local function candidates(world, x, y, right, bottom)
       end
     end
     appendCandidates(world, world.large, stamp)
+  end
+  -- Most cells hold only a few objects. In crowds, reject distant
+  -- neighbours before testing masks, support or swept contacts. Leave
+  -- room for touching faces rounded in opposite directions.
+  if #result > 8 then
+    local margin = world.gridMargin
+    x, y, right, bottom = x - margin, y - margin, right + margin, bottom + margin
+    local n = 0
+    for i = 1, #result do
+      local body = result[i]
+      if
+        body.x <= right
+        and body.x + body.width >= x
+        and body.y <= bottom
+        and body.y + body.height >= y
+      then
+        n = n + 1
+        result[n] = body
+      end
+    end
+    clearArray(result, n + 1)
+  end
+  world.candidateCount = world.candidateCount + #result
+  if #result > world.maxCandidates then
+    world.maxCandidates = #result
   end
   return result
 end
@@ -341,12 +403,20 @@ function Collision.new(options)
   local world = setmetatable({
     layerSet = layerSet,
     cellSize = size,
+    -- Cover roundoff across a grid-indexed body's span (up to 256 cells).
+    gridMargin = size * 1e-12,
     items = {},
     grid = {},
     large = {},
     sensorHistory = {},
     candidates = {},
     sweepHits = {},
+    spareHits = {},
+    spareOutputs = setmetatable({}, weakKeys),
+    candidateCount = 0,
+    maxCandidates = 0,
+    fallbackQueries = 0,
+    firstStamp = 0,
     count = 0,
     cellCount = 0,
     largeCount = 0,
@@ -369,6 +439,8 @@ function World:add(spec)
   assert(self.layerSet[spec.layer], "unknown collision layer: " .. tostring(spec.layer))
   assert(spec.owner ~= nil, "collision owner is required")
   assert(spec.sensor == nil or type(spec.sensor) == "boolean", "sensor must be a boolean")
+  assert(spec.rider == nil or type(spec.rider) == "boolean", "rider must be a boolean")
+  assert(not (spec.sensor and spec.rider), "a sensor cannot ride a platform")
   assert(spec.oneWay == nil or type(spec.oneWay) == "boolean", "oneWay must be a boolean")
   assert(not (spec.sensor and spec.oneWay), "a sensor cannot be a one-way platform")
   assert(
@@ -394,6 +466,7 @@ function World:add(spec)
     layer = spec.layer,
     owner = spec.owner,
     sensor = spec.sensor == true,
+    rider = spec.rider == true,
     oneWay = spec.oneWay == true,
     group = spec.group,
     _mask = mask,
@@ -531,15 +604,16 @@ end
 -- A new corner pickup rises with the lift while it slides under the rider.
 local edgeRide = {}
 
-local function findSweeps(world, collider, x, y, dx, dy, options, carried)
+local function findSweeps(world, collider, x, y, dx, dy, options, carried, shared)
   local width, height = collider.width, collider.height
-  local found = candidates(
-    world,
-    min(x, x + dx),
-    min(y, y + dy),
-    max(x + width, x + dx + width),
-    max(y + height, y + dy + height)
-  )
+  local found = shared
+    or candidates(
+      world,
+      min(x, x + dx),
+      min(y, y + dy),
+      max(x + width, x + dx + width),
+      max(y + height, y + dy + height)
+    )
   local hits = world.sweepHits
   local count = 0
   for _, other in ipairs(found) do
@@ -561,7 +635,11 @@ local function findSweeps(world, collider, x, y, dx, dy, options, carried)
         end
         if time then
           count = count + 1
-          local hit = hits[count] or {}
+          local hit = hits[count]
+          if not hit then
+            hit = world.spareHits[count] or {}
+            world.spareHits[count] = nil
+          end
           hit.collider, hit.time, hit.normalX, hit.normalY = other, time, nx, ny
           hit.cornerY, hit.overlap, hit.response = cornerY, overlapping, response
           hits[count] = hit
@@ -569,8 +647,17 @@ local function findSweeps(world, collider, x, y, dx, dy, options, carried)
       end
     end
   end
-  clearArray(found)
-  clearArray(hits, count + 1)
+  if not shared then
+    clearArray(found)
+  end
+  -- Quiet sweeps between a ride and a landing should not discard the
+  -- previous step's records. Retain only a bounded set of empty slots.
+  for i = #hits, count + 1, -1 do
+    if i <= 32 then
+      world.spareHits[i] = hits[i]
+    end
+    hits[i] = nil
+  end
   if count > 1 then
     table.sort(hits, compareHits)
   end
@@ -642,7 +729,7 @@ function World:move(collider, goalX, goalY, options, out)
       if hit.collider._reported ~= stamp then
         hit.collider._reported = stamp
         count = count + 1
-        local contact = out[count] or {}
+        local contact = out[count] or takeRecord(self, out, count)
         contact.collider, contact.time = hit.collider, elapsed + remaining * hit.time
         if hit.cornerY and not faceX and faceY and hit.response ~= "cross" then
           contact.normalX, contact.normalY = 0, hit.cornerY
@@ -690,7 +777,7 @@ function World:move(collider, goalX, goalY, options, out)
       break
     end
   end
-  clearArray(out, count + 1)
+  trimRecords(self, out, count)
   if count > 1 then
     table.sort(out, compareHits)
   end
@@ -788,14 +875,14 @@ end
 
 -- Store the final platform coordinates, not offsets from its old position.
 -- Reconstructing the top from a long displacement can lose the contact.
-local function travelLimit(world, platform, body, dx, dy, members, travel, crossings)
+local function travelLimit(world, platform, body, dx, dy, members, travel, crossings, shared)
   local filter = not crossings and platformFilter or nil
-  local hits = findSweeps(world, body, body.x, body.y, dx, dy, filter, members)
+  local hits = findSweeps(world, body, body.x, body.y, dx, dy, filter, members, shared)
   for _, hit in ipairs(hits) do
     local other = hit.collider
     if other.sensor then
       travel.count = travel.count + 1
-      local event = crossings[travel.count] or {}
+      local event = crossings[travel.count] or takeRecord(world, crossings, travel.count)
       event.body, event.sensor, event.time = body, other, hit.time
       crossings[travel.count] = event
     elseif hit.time <= travel.time then
@@ -825,6 +912,59 @@ local function travelLimit(world, platform, body, dx, dy, members, travel, cross
   end
 end
 
+-- Use the inclusive grid lookup: an actor standing exactly on the top
+-- has no positive-area overlap with a horizontal or descending lift.
+local function nearbyRiders(world, platform, goalX, goalY)
+  local margin = world.gridMargin
+  local found = candidates(
+    world,
+    min(platform.x, goalX) - margin,
+    min(platform.y, goalY) - margin,
+    max(platform.x, goalX) + platform.width + margin,
+    max(platform.y, goalY) + platform.height
+  )
+  local count = 0
+  for _, body in ipairs(found) do
+    if body.rider and body ~= platform then
+      count = count + 1
+      found[count] = body
+    end
+  end
+  clearArray(found, count + 1)
+  return found
+end
+
+-- Co-moving riders cannot block one another. Query the swept envelope
+-- once and keep only external obstacles. A rider at a corner has relative
+-- motion, which cornerLimit checks separately.
+local function groupObstacles(world, platform, members, dx, dy)
+  local left, top = platform.x, platform.y
+  local right, bottom = left + platform.width, top + platform.height
+  for body, carried in pairs(members) do
+    if carried ~= platform then
+      left, top = min(left, body.x), min(top, body.y)
+      right, bottom = max(right, body.x + body.width), max(bottom, body.y + body.height)
+    end
+  end
+  local found =
+    candidates(world, left + min(0, dx), top + min(0, dy), right + max(0, dx), bottom + max(0, dy))
+  local n = 0
+  for _, other in ipairs(found) do
+    if not members[other] or members[other] == platform then
+      n = n + 1
+      found[n] = other
+    end
+  end
+  -- Very wide decks may span unrelated areas. Keep individual grid
+  -- queries when a shared list would test many distant obstacles.
+  if n > 16 then
+    clearArray(found)
+    return nil
+  end
+  clearArray(found, n + 1)
+  return found
+end
+
 -- Sweep the entire group before changing any bounds. A ceiling over a
 -- rider shortens the same displacement for everyone, preventing crushing.
 function World:movePlatform(platform, goalX, goalY, riders, crossings)
@@ -833,6 +973,10 @@ function World:movePlatform(platform, goalX, goalY, riders, crossings)
   rect(goalX, goalY, platform.width, platform.height)
   local dx, dy = goalX - platform.x, goalY - platform.y
   point(dx, dy)
+  local automatic = riders == nil
+  if automatic then
+    riders = nearbyRiders(self, platform, goalX, goalY)
+  end
   for _, rider in ipairs(riders) do
     requireCollider(self, rider)
     assert(rider ~= platform and not rider.sensor, "expected a solid rider")
@@ -863,6 +1007,10 @@ function World:movePlatform(platform, goalX, goalY, riders, crossings)
       end
     end
   end
+  if automatic then
+    clearArray(riders)
+  end
+  local shared = count >= 4 and groupObstacles(self, platform, members, dx, dy) or nil
   for body, carried in pairs(members) do
     if carried == true or carried == edgeRide then
       if carried == edgeRide then
@@ -876,21 +1024,23 @@ function World:movePlatform(platform, goalX, goalY, riders, crossings)
         dy,
         members,
         travel,
-        crossings
+        crossings,
+        shared
       )
     end
   end
+  if shared then
+    clearArray(shared)
+  end
   if crossings then
-    clearArray(crossings, travel.count + 1)
+    trimRecords(self, crossings, travel.count)
     if travel.count > 1 then
       table.sort(crossings, compareCrossings)
     end
-    for i = travel.count, 1, -1 do
-      if crossings[i].time <= travel.time then
-        break
-      end
-      crossings[i] = nil
+    while travel.count > 0 and crossings[travel.count].time > travel.time do
+      travel.count = travel.count - 1
     end
+    trimRecords(self, crossings, travel.count)
   end
   local x = travel.x or (travel.time == 1 and goalX or platform.x + dx * travel.time)
   local y = travel.y or (travel.time == 1 and goalY or platform.y + dy * travel.time)
@@ -922,7 +1072,10 @@ local function support(world, actor, fromX)
   local bottom = actor.y + actor.height
   fromX = fromX or actor.x
   local left, right = min(fromX, actor.x), max(fromX, actor.x) + actor.width
-  local found = candidates(world, left, bottom, right, bottom)
+  -- Reconstructing feet from (surface.y - height) + height can round
+  -- into the previous cell. Only expand the lookup. canSupport still
+  -- requires exact face alignment.
+  local found = candidates(world, left, bottom, right, bottom + world.gridMargin)
   local ground, lastEdge
   for _, other in ipairs(found) do
     if canSupport(actor, other) then
@@ -957,6 +1110,7 @@ function World:character(actor, options)
     options.maxFallSpeed == nil or (finite(options.maxFallSpeed) and options.maxFallSpeed > 0),
     "maxFallSpeed must be positive"
   )
+  actor.rider = true
   actor._dropId, actor._rising = nil, nil
   local ground = support(self, actor)
   return setmetatable({
@@ -1102,7 +1256,7 @@ function World:sensorEvents(collider, filter, out)
     then
       if not previous[other] then
         count = count + 1
-        local event = out[count] or {}
+        local event = out[count] or takeRecord(self, out, count)
         event.sensor, event.kind = other, "enter"
         out[count] = event
       end
@@ -1114,12 +1268,12 @@ function World:sensorEvents(collider, filter, out)
     if stamp ~= currentStamp then
       previous[sensor] = nil
       count = count + 1
-      local event = out[count] or {}
+      local event = out[count] or takeRecord(self, out, count)
       event.sensor, event.kind = sensor, "exit"
       out[count] = event
     end
   end
-  clearArray(out, count + 1)
+  trimRecords(self, out, count)
   if count > 1 then
     table.sort(out, compareSensorEvents)
   end
@@ -1128,6 +1282,42 @@ end
 
 function World:inspect()
   return { colliders = self.count, cells = self.cellCount, large = self.largeCount }
+end
+
+local function resetSpatialStats(world)
+  world.firstStamp = world.stamp
+  world.candidateCount, world.maxCandidates, world.fallbackQueries = 0, 0, 0
+end
+
+-- Occupancy is sampled on demand. Keep the normal inspect() constant-time.
+function World:inspectSpatial(reset)
+  local entries, peak, cellX, cellY = 0, 0
+  for x, column in pairs(self.grid) do
+    for y, bucket in pairs(column) do
+      local size = 0
+      for _ in pairs(bucket) do
+        size = size + 1
+      end
+      entries = entries + size
+      if size > peak or (size == peak and (x < cellX or (x == cellX and y < cellY))) then
+        peak, cellX, cellY = size, x, y
+      end
+    end
+  end
+  local result = {
+    cellEntries = entries,
+    maxCellOccupancy = peak,
+    busiestCellX = cellX,
+    busiestCellY = cellY,
+    queries = self.stamp - self.firstStamp,
+    candidates = self.candidateCount,
+    maxCandidates = self.maxCandidates,
+    fallbackQueries = self.fallbackQueries,
+  }
+  if reset then
+    resetSpatialStats(self)
+  end
+  return result
 end
 
 function World:drawDebug()
@@ -1156,6 +1346,9 @@ function World:clear()
   self.items, self.grid, self.large, self.sensorHistory = {}, {}, {}, {}
   clearArray(self.candidates)
   clearArray(self.sweepHits)
+  self.spareHits = {}
+  self.spareOutputs = setmetatable({}, weakKeys)
+  resetSpatialStats(self)
   self.count, self.cellCount, self.largeCount = 0, 0, 0
 end
 

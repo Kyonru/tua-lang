@@ -351,8 +351,15 @@ INLINE_EVAL_SMOKE_EXPECTED := benchmarks/inline-eval/smoke/expected.json
 INLINE_EVAL := $(CARGO) run --quiet --release --package tua-core --features test-fixture --example inline_eval --
 INLINE_EVAL_DEBUG := $(CARGO) run --quiet --package tua-core --features test-fixture --example inline_eval --
 
+.PHONY: collision-stress-smoke collision-stress
+collision-stress-smoke: ## Check platform contacts and spatial work bounds without timing gates.
+	$(LUA) benchmarks/collision-platforms.lua smoke
+
+collision-stress: ## Measure platform scaling, sensor allocations and a million-tick ride.
+	$(LUA) benchmarks/collision-platforms.lua
+
 .PHONY: runtime-test
-runtime-test: ## Run plain-Lua tests for bundled runtimes (LUA=lua by default).
+runtime-test: collision-stress-smoke ## Run plain-Lua tests for bundled runtimes (LUA=lua by default).
 	$(LUA) vendor/tests/run.lua vendor/runtime vendor/tests
 
 .PHONY: inline-eval
