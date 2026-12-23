@@ -1390,6 +1390,41 @@ local function verifyShoreWater()
     moved = moved or lowCrests[i] ~= highCrests[i]
   end
   assert(highCount > 0 and moved, "the waves drift")
+  -- The crest scroll wraps at one tile without a visible jump. In full wind
+  -- it advances 0.14 / 6 of a tile a second and has covered 0.028 so far,
+  -- so 41.655 seconds leave it 0.00005 short of wrapping and 0.01 more
+  -- wrap it. Across the wrap the image changes no more than over the next
+  -- 0.01 seconds.
+  local function changed(a, b)
+    local count = 0
+    for y = 0, a:getHeight() - 1 do
+      for x = 0, a:getWidth() - 1 do
+        local r1, g1, b1 = a:getPixel(x, y)
+        local r2, g2, b2 = b:getPixel(x, y)
+        if math.max(math.abs(r1 - r2), math.abs(g1 - g2), math.abs(b1 - b2)) > 0.1 then
+          count = count + 1
+        end
+      end
+    end
+    return count
+  end
+  pond:update(41.655, wind)
+  local beforeWrap = capture(camera, true)
+  pond:update(0.01, wind)
+  local afterWrap = capture(camera, true)
+  pond:update(0.01, wind)
+  local later = capture(camera, true)
+  local acrossWrap, ordinary = changed(beforeWrap, afterWrap), changed(afterWrap, later)
+  assert(
+    acrossWrap <= ordinary + 4,
+    ("crests jump when the scroll wraps: %d pixels changed, %d over a plain step"):format(
+      acrossWrap,
+      ordinary
+    )
+  )
+  beforeWrap:release()
+  afterWrap:release()
+  later:release()
   local coveredR, coveredG, coveredB = at(high, 0.5, 0)
   local sandR2, sandG2, sandB2 = at(bare, 0.5, 0)
   assert(

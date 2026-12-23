@@ -2349,6 +2349,7 @@ extern LOVE_HIGHP_OR_MEDIUMP vec2 depthScale, sceneSize;
 extern vec3 shoreFoam; // foam depth on flat ground, clear depth, daylight
 extern vec4 waveFlow; // wind direction on X/Z, wave scroll, wind strength
 extern vec4 waveDrift; // drift of the bending pull, then of the calm and choppy patches
+extern float crossScroll; // scroll of the slanted crest layer, wrapped at its own tile
 extern Image waveNoise, wavePull;
 // Height of the swell at this point, from -1 in a trough to 1 on a crest.
 varying float waveLift;
@@ -2412,7 +2413,7 @@ vec4 shadeWater(vec4 water, vec2 screen) {
   // units along it.
   vec2 bend = (Texel(wavePull, fract(p * 0.1 + waveDrift.xy)).xy * 2.0 - 1.0) * vec2(0.1, 0.05);
   highp vec2 waveAt = fract(lane * 0.075 + vec2(bend.x, bend.y - waveFlow.z));
-  highp vec2 crossAt = fract(slantLane * 0.1 - vec2(bend.x, bend.y + waveFlow.z) * 1.25);
+  highp vec2 crossAt = fract(slantLane * 0.1 - vec2(bend.x, bend.y) * 1.25 - vec2(0.0, crossScroll));
   // The pattern averages 0.506 with a spread of 0.089. The blend maps that
   // to an average of 0.513 and a spread of 0.076, which the crest thresholds
   // below were tuned for.

@@ -392,8 +392,11 @@ local function create(spec, indexedMesh)
     return { move = move }
   end
   local dirty = true
-  -- Each drift wraps at one texture tile, so it never jumps on screen.
-  local washTime, waveScroll, pullX, pullZ, patchX, patchZ = 0, 0, 0, 0, 0, 0
+  -- Each drift wraps at one texture tile, so it never jumps on screen. The
+  -- slanted crest layer scrolls 1.25 times as fast, so it keeps its own
+  -- scroll: wrapping a shared one would move it a quarter tile at once.
+  local washTime, waveScroll, crossScroll = 0, 0, 0
+  local pullX, pullZ, patchX, patchZ = 0, 0, 0, 0
   local function update(_, dt, wind)
     assert(live and finite(dt) and dt >= 0, "expected a live surface and nonnegative dt")
     local wx, wz = 0, 0
@@ -413,7 +416,9 @@ local function create(spec, indexedMesh)
       center.y = level + rise
       -- Waves drift downwind, faster in a stronger wind: 0.27 to 1.9 units a
       -- second over a tile 13.3 units long.
-      waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength) / 6) % 1
+      local scroll = dt * (0.04 + 0.1 * windStrength) / 6
+      waveScroll = (waveScroll + scroll) % 1
+      crossScroll = (crossScroll + 1.25 * scroll) % 1
       pullX, pullZ = (pullX + dt * 0.013) % 1, (pullZ + dt * 0.007) % 1
       -- Calm and choppy patches move downwind, slower than the crests.
       local patchSpeed = dt * (0.002 + 0.004 * windStrength)
@@ -515,6 +520,7 @@ local function create(spec, indexedMesh)
     target:send("shoreFoam", foamSettings)
     target:send("waveFlow", flow)
     target:send("waveDrift", drift)
+    target:send("crossScroll", crossScroll)
     target:send("waveNoise", pattern)
     target:send("wavePull", pull)
     local peak = 0
