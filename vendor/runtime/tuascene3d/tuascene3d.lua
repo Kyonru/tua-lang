@@ -295,6 +295,12 @@
 ---@field period? number Seconds per wash. Defaults to 5.
 ---@field foam? number Water thickness along the view over which foam builds up toward flat ground, in world units. Steep faces use 3.5 times as much. Defaults to 0.12.
 ---@field clarity? number Water thickness along the view at which the water reaches its deep color and becomes opaque, in world units. Defaults to 0.6.
+---@field waves? SceneWaterWaves Raise swells that travel downwind and move the waterline along the shore.
+
+---@class SceneWaterWaves
+---@field height number Height from trough to crest in world units at full wind strength. The wind passed to `update` scales it and sets the direction.
+---@field length? number Distance between crests of the longest swell in world units. Defaults to 4.
+---@field period? number Seconds between crests of the longest swell passing a point. Defaults to 3.
 
 ---@class SceneWaterSpec
 ---@field center ScenePoint center of the water plane
@@ -312,7 +318,7 @@
 
 ---@class SceneWaterSurface
 ---@field depthAt fun(self: SceneWaterSurface, x: number, z: number): number
----@field level fun(self: SceneWaterSurface): number Current height of the surface.
+---@field level fun(self: SceneWaterSurface, x?: number, z?: number): number Current height of the surface; with a point, including the waves there.
 ---@field disturb fun(self: SceneWaterSurface, x: number, z: number, options: SceneWaterImpulse): boolean
 ---@field wakeEmitter fun(self: SceneWaterSurface): SceneWakeEmitter
 ---@field update fun(self: SceneWaterSurface, dt: number, wind?: SceneWaterWind)
@@ -2052,6 +2058,13 @@ attribute vec2 BillboardLocalUV;
 extern vec2 swayLean;
 extern vec3 swayWave;
 extern vec4 stackOriginHeight, stackBasis;
+#ifdef SCENE_WATER
+// Three swells: directions on X/Z, then the water center; each swell's
+// height, then their sum; wave numbers; phases.
+extern vec4 swellA, swellB, swellAmp;
+extern vec3 swellK, swellPhase;
+varying float waveLift;
+#endif
 vec4 position(mat4 transformProjection, vec4 vertex) {
   spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : BillboardLocalUV;
   edgeDistances = FaceEdges;
@@ -2099,6 +2112,13 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
     rampView = mix(-forwardAxis, eye - position3d, perspective);
 #endif
   }
+#ifdef SCENE_WATER
+  vec2 fromCenter = position3d.xz - swellB.zw;
+  vec3 along = vec3(dot(fromCenter, swellA.xy), dot(fromCenter, swellA.zw), dot(fromCenter, swellB.xy));
+  float lift = dot(sin(swellK * along - swellPhase), swellAmp.xyz);
+  position3d.y += lift;
+  waveLift = swellAmp.w > 0.0 ? lift / swellAmp.w : 0.0;
+#endif
 #ifdef SCENE_FOLIAGE
   if (foliageEnabled) position3d = placeLeaf(vertex.xyz, VertexTexCoord.xy, position3d,
     meshRowX, meshRowY, meshRowZ, rightAxis, upAxis, forwardAxis);
@@ -2308,6 +2328,9 @@ extern LOVE_HIGHP_OR_MEDIUMP vec2 depthScale, sceneSize;
 extern vec4 shoreFoam; // foam depth on flat ground, clear depth, clock, daylight
 extern vec4 waveFlow; // wind direction on X/Z, wave scroll, wind strength
 extern Image waveNoise, wavePull;
+// Height of the swell at this point, from -1 in a trough to 1 on a crest.
+varying float waveLift;
+extern bool waterDepthOnly;
 // LOVE's GLSL 1 Texel has default-precision parameters, which cannot hold a
 // far depth on OpenGL ES. Call the built-in sampler, then restore the alias
 // that lets effect() name its sampler texture.
@@ -2326,6 +2349,8 @@ LOVE_HIGHP_OR_MEDIUMP float sceneDepthAt(LOVE_HIGHP_OR_MEDIUMP vec2 at) {
 #define texture love_texture
 #endif
 vec4 shadeWater(vec4 water, vec2 screen) {
+  // The depth pass writes the moving surface without reading the scene.
+  if (waterDepthOnly) return vec4(0.0);
   LOVE_HIGHP_OR_MEDIUMP float d = sceneDepthAt(screen / sceneSize);
   LOVE_HIGHP_OR_MEDIUMP float behind =
     depthScale.y > 0.5 ? depthScale.x / max(1.0 - d, 1e-7) : depthScale.x * d;
@@ -2347,6 +2372,8 @@ vec4 shadeWater(vec4 water, vec2 screen) {
   float foamDepth = mix(shoreFoam.x * 3.5, shoreFoam.x, groundFacing);
   float shade = smoothstep(0.0, max(shoreFoam.y, 1e-4), thickness);
   vec3 rgb = mix(vec3(0.30, 0.78, 0.74), water.rgb, shade);
+  // Swell crests catch more light and troughs fall darker, in flat steps.
+  rgb *= 1.0 + 0.1 * step(0.4, waveLift) - 0.07 * step(waveLift, -0.5);
   // Waves: a noise pattern stretched across the wind, drifting downwind and
   // bent by a slower pull. Coordinates wrap before sampling so that
   // medium-precision texture lookups stay exact far from the origin.
@@ -2359,7 +2386,8 @@ vec4 shadeWater(vec4 water, vec2 screen) {
   float wave = Texel(waveNoise, waveAt).r;
   // Open water shows only the highest crests. As the water thins toward the
   // ground the threshold falls, so the crests merge into solid foam.
-  float crest = mix(0.7, 0.66, waveFlow.w) * clamp(thickness / foamDepth, 0.0, 1.0);
+  float crest = (mix(0.7, 0.66, waveFlow.w) - 0.05 * max(waveLift - 0.5, 0.0))
+    * clamp(thickness / foamDepth, 0.0, 1.0);
   float foam = smoothstep(crest - 0.015, crest + 0.015, wave);
   vec3 froth = vec3(0.97, 0.97, 0.9) * (0.6 + 0.4 * clamp(shoreFoam.w, 0.0, 1.0));
   rgb = mix(rgb, froth, foam);
@@ -3395,12 +3423,24 @@ local function drawShore(world, camera, target, waters, depth, far, fog, shader)
     water:send("meshRowZ", item[3])
     g.draw(item.mesh.buffer)
   end
+  -- Write the surface depth with the same waves. The depth canvas is now a
+  -- target, so the pass binds the water's own texture in its place.
   g.setCanvas({ target, depthstencil = depth })
-  g.setShader(shader)
   g.setColorMask(false, false, false, false)
   g.setDepthMode("less", true)
   g.setBlendMode("replace")
-  drawSprites(world, waters, shader)
+  water:send("waterDepthOnly", true)
+  for _, item in ipairs(waters) do
+    item.shore:_bindShore(water)
+    water:send("sceneDepth", item.mesh.buffer:getTexture())
+    water:send("meshRowX", item[1])
+    water:send("meshRowY", item[2])
+    water:send("meshRowZ", item[3])
+    g.draw(item.mesh.buffer)
+  end
+  water:send("waterDepthOnly", false)
+  water:send("meshEnabled", false)
+  g.setShader(shader)
   g.setColorMask(true, true, true, true)
 end
 

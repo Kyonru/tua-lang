@@ -249,7 +249,7 @@ local sea = Scene3D.waterSurface({
 })
 ```
 
-![Waves drift past the island while the water washes up the beach and draws foam at the sand, the dock posts and a stone](../assets/experimental-3d/water/water-shore.gif)
+![Swells roll past the island and wave caps drift with them, while the waterline climbs the beach and falls back unevenly and foam rings the sand, the dock posts and a stone](../assets/experimental-3d/water/water-shore.gif)
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -281,7 +281,56 @@ returns the current water height. `depthAt` and wakes measure from that height.
 Reading the scene depth needs a readable depth canvas without multisampling. In a world with
 `msaa`, in a direct draw into a multisampled canvas or a depth target that cannot be read,
 and on a system without readable depth formats, the surface draws as opaque water in its
-deep color. It still rises and falls, but draws no waves or foam.
+deep color. It still rises and falls, but draws no waves, swells or foam.
+
+### Roll swells onto a shore
+
+A wash lifts the whole surface at once. Add `waves` to the shore settings to raise swells
+that travel across the water instead. Where a crest reaches the ground, the foam line climbs
+the beach, and it falls back in the trough behind it, so the waterline moves unevenly along
+the shore.
+
+```tua
+local sea = Scene3D.waterSurface({
+  center = { x = 0, y = 0, z = 0 },
+  size = { x = 90, z = 90 },
+  terrain = field,
+  shore = {
+    rise = 0.06,
+    period = 7,
+    waves = {
+      height = 0.35,
+      length = 5,
+      period = 3,
+    },
+  },
+})
+
+-- Each update:
+sea:update(dt, { x = 1.8, z = 0.9 })
+local swimmerLevel = sea:level(player.x, player.z)
+```
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `height` | Required | Height from trough to crest in world units at full wind strength. |
+| `length` | 4 | Distance between crests of the longest swell in world units. |
+| `period` | 3 | Seconds between crests of the longest swell passing a point. |
+
+The wind passed to `update` drives the swells. They travel in its direction, and their
+height grows with its speed up to the full `height` at 2.5 units per second. Without wind
+the water is flat. Three swells add up: the longest runs straight downwind, and two shorter
+ones cross it at an angle so that the crests break into a pattern instead of straight
+lines. A shorter swell travels more slowly, as on deep water. Crests catch more light
+and troughs fall darker in flat steps, and the highest crests carry more of the drifting
+wave caps.
+
+With a point, `pond:level(x, z)` returns the height of the swells there, so a swimmer can
+ride them. `depthAt` and wakes include the swells. The depth that the pass writes for later
+layers and the lens holds the moving surface.
+
+A surface with swells is a grid of about five vertices per shortest swell, up to 128 by 128
+cells across the whole water. Longer swells need fewer cells.
 
 ## Draw foliage with a cutout material
 

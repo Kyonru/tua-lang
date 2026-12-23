@@ -1,8 +1,8 @@
 -- Drive the island for the shore figure. scripts/render-island-figures.py
--- keeps frames 300 to 600 of this timeline: one five-second wash from its
--- lowest point. Tab hides the HUD, two pixel-view taps reach full
--- resolution, T turns tilt-shift off, and a scroll pushes the camera in. The
--- hiker walks down to the beach beside the dock and waits there.
+-- keeps frames 300 to 600 of this timeline: five seconds of swells. Tab
+-- hides the HUD, two pixel-view taps reach full resolution, T turns
+-- tilt-shift off, and a scroll pushes the camera in. The hiker walks down to
+-- the beach beside the dock and waits there.
 --
 -- Input polls once per update, so each tap holds its key for one frame, and
 -- repeated taps leave a frame between them.

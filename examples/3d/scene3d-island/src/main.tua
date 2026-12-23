@@ -3,14 +3,15 @@
 -- it while falling to glide. Push into a steep face to climb it, and walk into
 -- deep water to swim. Turn the camera around the hiker with Q and E or L2 and
 -- R2. Hold both and use the arrows or D-pad to tilt the camera.
--- Change the lens with its keys, or hold L1 and press a face button; L1 and
--- the D-pad zoom and set how much stays in focus. Change the lighting profile
--- with L or Start, and its settings with 1 to 4 or R1 and a face button. Hold
--- Shift or R1 and use the arrows or D-pad to move the sun.
+-- On a gamepad, L1 and R1 turn between play and pages of lens, light and
+-- view settings, where the D-pad picks and changes a setting. The keyboard
+-- changes each setting with its own key, and Page Up and Page Down open the
+-- same pages.
 local island = require("island").create()
 local lens = require("lens")
 local Hiker = require("hiker")
 local Hud = require("hud")
+local Menu = require("menu")
 local SeaGlass = require("seaglass")
 local Lighting = require("lighting")
 local Sunlight = require("sunlight")
@@ -65,8 +66,12 @@ local controls = input({
     jump = { "key:space", "button:a" },
     turnLeft = { "key:q", "axis:triggerleft+" },
     turnRight = { "key:e", "axis:triggerright+" },
-    lensModifier = { "button:leftshoulder" },
-    lightModifier = { "key:lshift", "key:rshift", "button:rightshoulder" },
+    previousPage = { "key:pageup", "button:leftshoulder" },
+    nextPage = { "key:pagedown", "button:rightshoulder" },
+    openMenu = { "button:start" },
+    accept = { "key:return", "key:kpenter", "button:a" },
+    cancel = { "key:backspace", "button:b" },
+    sunModifier = { "key:lshift", "key:rshift" },
     pixels = { "key:p" },
     narrower = { "key:[" },
     wider = { "key:]" },
@@ -79,12 +84,9 @@ local controls = input({
     resolution = { "key:2" },
     edges = { "key:3" },
     hikerShadow = { "key:4" },
-    faceLeft = { "button:x" },
-    faceTop = { "button:y" },
-    faceRight = { "button:b" },
-    faceBottom = { "button:a" },
+    leftShoulder = { "button:leftshoulder" },
     select = { "button:back" },
-    menu = { "key:escape", "button:guide" },
+    quit = { "key:escape", "button:guide" },
   },
   pairs = {
     move = { "left", "right", "forward", "back" },
@@ -92,14 +94,264 @@ local controls = input({
   deadzone = 0.25,
 })
 
-type Modifier = "lensModifier" | "lightModifier"
-type Button = "faceLeft" | "faceTop" | "faceRight" | "faceBottom" | "select"
-
--- Hold L1 or R1 and press a button, in either order.
-local function chord(modifier: Modifier, button: Button): boolean
-  return (controls:down(modifier) and controls:pressed(button))
-    or (controls:pressed(modifier) and controls:down(button))
+-- L1 and Select together quit, pressed in either order.
+local function quitChord(): boolean
+  return (controls:down("leftShoulder") and controls:pressed("select"))
+    or (controls:pressed("leftShoulder") and controls:down("select"))
 end
+
+local function relight()
+  Lighting.apply(island.world, hiker, light)
+end
+
+local function onOff(enabled: boolean): string
+  return enabled and "On" or "Off"
+end
+
+local function always(): boolean
+  return true
+end
+
+local function shadowsOn(): boolean
+  return light.shadows.enabled
+end
+
+local function degrees(angle: number): number
+  return math.floor(math.deg(angle) + 0.5)
+end
+
+-- Play, then the settings grouped by what they change. Each row names the
+-- keyboard key that changes the same setting.
+local menu = Menu.create({
+  {
+    title = "Play",
+    items = {},
+  },
+  {
+    title = "Lens",
+    items = {
+      {
+        label = "Pixel view",
+        key = "P",
+        value = function()
+          local lines = lens.pixelHeight(settings, love.graphics.getHeight())
+          return lines > 0 and (lines .. " lines") or "Off"
+        end,
+        active = function()
+          return lens.pixelHeight(settings, love.graphics.getHeight()) > 0
+        end,
+        change = function(step: number)
+          lens.stepPixels(settings, step)
+        end,
+      },
+      {
+        label = "Tilt-shift",
+        key = "T",
+        value = function()
+          return onOff(settings.tiltShift)
+        end,
+        active = function()
+          return settings.tiltShift
+        end,
+        change = function()
+          settings.tiltShift = not settings.tiltShift
+        end,
+      },
+      {
+        label = "Depth of field",
+        key = "F",
+        value = function()
+          return onOff(settings.depthOfField)
+        end,
+        active = function()
+          return settings.depthOfField
+        end,
+        change = function()
+          settings.depthOfField = not settings.depthOfField
+        end,
+      },
+      {
+        label = "In focus",
+        key = "[ ]",
+        value = function()
+          return lens.focusRangeName(settings)
+        end,
+        active = function()
+          return settings.tiltShift or settings.depthOfField
+        end,
+        change = function(step: number)
+          lens.changeFocusRange(settings, step)
+        end,
+      },
+    },
+  },
+  {
+    title = "Light",
+    items = {
+      {
+        label = "Profile",
+        key = "L",
+        value = function()
+          return Lighting.name(light)
+        end,
+        active = always,
+        change = function(step: number)
+          Lighting.stepProfile(light, step)
+          relight()
+        end,
+      },
+      {
+        label = "Shadows",
+        key = "1",
+        value = function()
+          return onOff(light.shadows.enabled)
+        end,
+        active = shadowsOn,
+        change = function()
+          Lighting.toggleShadows(light)
+          relight()
+        end,
+      },
+      {
+        label = "Map size",
+        key = "2",
+        value = function()
+          return light.shadows.resolution .. " px"
+        end,
+        active = shadowsOn,
+        change = function(step: number)
+          Lighting.stepResolution(light, step)
+          relight()
+        end,
+      },
+      {
+        label = "Edges",
+        key = "3",
+        value = function()
+          return light.shadows.filter == "soft" and "Soft" or "Hard"
+        end,
+        active = shadowsOn,
+        change = function()
+          Lighting.toggleFilter(light)
+          relight()
+        end,
+      },
+      {
+        label = "Hiker shadow",
+        key = "4",
+        value = function()
+          return light.hikerCasts and "Cast" or "Disc"
+        end,
+        active = function()
+          return light.shadows.enabled and light.hikerCasts
+        end,
+        change = function()
+          Lighting.toggleHikerShadow(light)
+          relight()
+        end,
+      },
+      {
+        label = "Sun direction",
+        key = "Shift+Arrows",
+        value = function()
+          return degrees(sun.azimuth) .. "°"
+        end,
+        active = always,
+        hold = function(amount: number, dt: number)
+          Sunlight.move(sun, amount * SUN_TURN * dt, 0)
+          Sunlight.apply(island.world, sun)
+        end,
+      },
+      {
+        label = "Sun height",
+        key = "Shift+Arrows",
+        value = function()
+          return degrees(sun.elevation) .. "° high"
+        end,
+        active = always,
+        hold = function(amount: number, dt: number)
+          Sunlight.move(sun, 0, amount * SUN_RAISE * dt)
+          Sunlight.apply(island.world, sun)
+        end,
+      },
+      {
+        label = "Frame",
+        key = "",
+        value = function()
+          return ("%.1f ms · %d fps"):format(
+            love.timer.getAverageDelta() * 1000,
+            love.timer.getFPS()
+          )
+        end,
+        active = function()
+          return love.timer.getFPS() >= 55
+        end,
+      },
+      {
+        label = "Shadow passes",
+        key = "",
+        value = function()
+          return ("%d/s"):format(math.floor(passes.rate + 0.5))
+        end,
+        active = function()
+          return passes.rate < 1
+        end,
+      },
+    },
+  },
+  {
+    title = "View",
+    items = {
+      {
+        label = "Distance",
+        key = "Wheel",
+        value = function()
+          return math.floor(orbit.distance + 0.5) .. " units"
+        end,
+        active = always,
+        hold = function(amount: number, dt: number)
+          orbit.distance = math.max(12, math.min(60, orbit.distance + amount * ZOOM_SPEED * dt))
+        end,
+      },
+      {
+        label = "Camera height",
+        key = "Q+E+Arrows",
+        value = function()
+          return degrees(orbit.pitch) .. "°"
+        end,
+        active = always,
+        hold = function(amount: number, dt: number)
+          orbit.pitch =
+            math.max(LOWEST_PITCH, math.min(HIGHEST_PITCH, orbit.pitch + amount * TILT_SPEED * dt))
+        end,
+      },
+      {
+        label = "HUD in play",
+        key = "Tab",
+        value = function()
+          return showHud and "Shown" or "Hidden"
+        end,
+        active = function()
+          return showHud
+        end,
+        change = function()
+          showHud = not showHud
+        end,
+      },
+      {
+        label = "Quit",
+        key = "Esc",
+        value = function()
+          return ""
+        end,
+        active = always,
+        press = function()
+          love.event.quit()
+        end,
+      },
+    },
+  },
+})
 
 local function connect()
   local chosen: Joystick? = nil
@@ -208,83 +460,111 @@ end
 
 function love.update(dt: number)
   controls:update()
-  if controls:pressed("menu") or chord("lensModifier", "select") then
+  if controls:pressed("quit") or quitChord() then
     love.event.quit()
     return
   end
-  if controls:pressed("pixels") or chord("lensModifier", "faceLeft") then
+  -- L1 and R1 turn the pages, Start jumps between play and the last
+  -- settings page, and the right face button returns to play.
+  if controls:pressed("nextPage") then
+    Menu.turn(menu, 1)
+  elseif controls:pressed("previousPage") then
+    Menu.turn(menu, -1)
+  elseif controls:pressed("openMenu") then
+    Menu.toggle(menu)
+  elseif controls:pressed("cancel") then
+    Menu.close(menu)
+  end
+  local playing = Menu.playing(menu)
+
+  -- Keys change each setting directly, on any page.
+  if controls:pressed("pixels") then
     lens.cyclePixels(settings)
   end
-  if controls:pressed("tilt") or chord("lensModifier", "faceTop") then
+  if controls:pressed("tilt") then
     settings.tiltShift = not settings.tiltShift
   end
-  if controls:pressed("blur") or chord("lensModifier", "faceRight") then
+  if controls:pressed("blur") then
     settings.depthOfField = not settings.depthOfField
   end
-  if controls:pressed("hud") or chord("lensModifier", "faceBottom") then
+  if controls:pressed("hud") then
     showHud = not showHud
   end
   if controls:pressed("home") then
     focusPoint = nil
   end
-  local lensHeld = controls:down("lensModifier")
-  if controls:pressed("narrower") or (lensHeld and controls:pressed("left")) then
+  if controls:pressed("narrower") then
     lens.changeFocusRange(settings, -1)
-  elseif controls:pressed("wider") or (lensHeld and controls:pressed("right")) then
+  elseif controls:pressed("wider") then
     lens.changeFocusRange(settings, 1)
   end
-
   local changed = true
   if controls:pressed("profile") then
     Lighting.nextProfile(light)
-  elseif controls:pressed("shadows") or chord("lightModifier", "faceBottom") then
+  elseif controls:pressed("shadows") then
     Lighting.toggleShadows(light)
-  elseif controls:pressed("resolution") or chord("lightModifier", "faceLeft") then
+  elseif controls:pressed("resolution") then
     Lighting.cycleResolution(light)
-  elseif controls:pressed("edges") or chord("lightModifier", "faceTop") then
+  elseif controls:pressed("edges") then
     Lighting.toggleFilter(light)
-  elseif controls:pressed("hikerShadow") or chord("lightModifier", "faceRight") then
+  elseif controls:pressed("hikerShadow") then
     Lighting.toggleHikerShadow(light)
   else
     changed = false
   end
   if changed then
-    Lighting.apply(island.world, hiker, light)
+    relight()
   end
 
   local x, y = controls:get("move")
   local turning = controls:get("turnLeft") - controls:get("turnRight")
   -- Holding both triggers, or Q and E, turns the D-pad or arrows into a tilt.
   local tilting = controls:get("turnLeft") > 0.5 and controls:get("turnRight") > 0.5
-  if controls:down("lightModifier") then
-    -- R1 or Shift with the D-pad or arrows moves the sun instead.
+  if tilting then
+    -- Up raises the camera toward a top view; left and right orbit the hiker.
+    orbit.pitch = math.max(LOWEST_PITCH, math.min(HIGHEST_PITCH, orbit.pitch - y * TILT_SPEED * dt))
+    turning = -x
+    x, y = 0, 0
+  elseif not playing then
+    -- On a settings page the D-pad or arrows pick a row and change it.
+    if controls:pressed("forward") then
+      Menu.move(menu, -1)
+    elseif controls:pressed("back") then
+      Menu.move(menu, 1)
+    end
+    if controls:pressed("left") then
+      Menu.change(menu, -1)
+    elseif controls:pressed("right") then
+      Menu.change(menu, 1)
+    end
+    if x ~= 0 then
+      Menu.hold(menu, x, dt)
+    end
+    if controls:pressed("accept") then
+      Menu.accept(menu)
+    end
+    x, y = 0, 0
+  elseif controls:down("sunModifier") then
+    -- Shift with the arrows moves the sun instead.
     if x ~= 0 or y ~= 0 then
       Sunlight.move(sun, x * SUN_TURN * dt, -y * SUN_RAISE * dt)
       Sunlight.apply(island.world, sun)
     end
     x, y = 0, 0
-  elseif tilting then
-    -- Up raises the camera toward a top view; left and right orbit the hiker.
-    orbit.pitch = math.max(LOWEST_PITCH, math.min(HIGHEST_PITCH, orbit.pitch - y * TILT_SPEED * dt))
-    turning = -x
-    x, y = 0, 0
-  elseif lensHeld then
-    -- L1 with the D-pad zooms, or sets the focus range, instead of walking.
-    orbit.distance = math.max(12, math.min(60, orbit.distance + y * ZOOM_SPEED * dt))
-    x, y = 0, 0
   end
   orbit.yaw = orbit.yaw + turning * TURN_SPEED * dt
-  -- Move relative to the camera: up walks away from it. The bottom face
-  -- button jumps unless L1 or R1 turns it into a settings chord.
+  -- Move relative to the camera: up walks away from it. Only the play page
+  -- walks and jumps.
   local c, s = math.cos(orbit.yaw), math.sin(orbit.yaw)
-  local chording = controls:down("lensModifier") or controls:down("lightModifier")
   local intent: Hiker.Intent = {
     x = c * x + s * y,
     z = s * x - c * y,
-    jump = controls:pressed("jump") and not chording,
-    hold = controls:down("jump") and not chording,
+    jump = playing and controls:pressed("jump"),
+    hold = playing and controls:down("jump"),
   }
-  if Hiker.update(hiker, intent, island.water:level(), dt) then
+  -- A swimmer rides the swells at their feet.
+  local sea = island.water:level(hiker.feet.x, hiker.feet.z)
+  if Hiker.update(hiker, intent, sea, dt) then
     focusPoint = nil
   end
 
@@ -313,8 +593,8 @@ function love.update(dt: number)
   end
   lens.apply(camera, settings, focusDepth, height)
   island.water:update(dt, {
-    x = 0.8,
-    z = 0.4,
+    x = 1.8,
+    z = 0.9,
   })
 
   passes.elapsed = passes.elapsed + dt
@@ -334,7 +614,9 @@ function love.draw()
   island.world:draw(camera, "solid", function(frame: SceneFrame)
     frame:water(island.water, 1)
   end)
-  if not showHud then
+  local playing = Menu.playing(menu)
+  -- The settings pages always draw, so the HUD can be shown again from them.
+  if playing and not showHud then
     return
   end
   -- Stamina pips over the hiker's head while it is used or refilling.
@@ -355,109 +637,50 @@ function love.draw()
   )
   -- Gamepad buttons are named by position, since labels differ by brand.
   local gamepad = controls.config.joystick ~= nil and controls:getActiveDevice() ~= "kbm"
-  local keys = gamepad
-      and {
-        "L1+Left",
-        "L1+Top",
-        "L1+Right",
-        "L1+D-pad",
-        "Start",
-        "R1+Bottom",
-        "R1+Left",
-        "R1+Top",
-        "R1+Right",
-        "R1+D-pad",
+  local hints: string
+  if not playing then
+    hints = gamepad
+        and "D-pad choose and change · Bottom select · Right back · L1 R1 pages · L2 R2 turn · Menu quit"
+      or "Arrows choose and change · Enter select · Backspace back · Page Up Page Down pages · Esc quit"
+  elseif gamepad then
+    hints =
+      "D-pad walk · Bottom jump/glide · L2 R2 turn · L2+R2+D-pad tilt · L1 R1 settings · Menu quit"
+  else
+    hints =
+      "Arrows walk · Space jump/glide · Q E turn · Q+E+Arrows tilt · Drag orbit · Wheel zoom · Click focus · H hiker · Page Down settings · Esc quit"
+  end
+  -- Rows of a page, with keyboard keys on keycaps and the menu's selection.
+  local function rows(index: number, keys: boolean, selection: boolean): Hud.Panel
+    local page = menu.pages[index]
+    local list: { Hud.Row } = {}
+    for row, item in ipairs(page.items) do
+      list[row] = {
+        key = keys and item.key or "",
+        label = item.label,
+        value = item.value(),
+        active = item.active(),
+        selected = selection and row == menu.cursors[index],
+        adjustable = item.change ~= nil or item.hold ~= nil,
       }
-    or { "P", "T", "F", "[ ]", "L", "1", "2", "3", "4", "Shift+Arrows" }
-  local height = lens.pixelHeight(settings, love.graphics.getHeight())
-  local lensPanel: Hud.Panel = {
-    title = "Lens",
-    rows = {
-      {
-        key = keys[1],
-        label = "Pixel view",
-        value = height > 0 and (height .. " lines") or "Off",
-        active = height > 0,
-      },
-      {
-        key = keys[2],
-        label = "Tilt-shift",
-        value = settings.tiltShift and "On" or "Off",
-        active = settings.tiltShift,
-      },
-      {
-        key = keys[3],
-        label = "Depth of field",
-        value = settings.depthOfField and "On" or "Off",
-        active = settings.depthOfField,
-      },
-      {
-        key = keys[4],
-        label = "In focus",
-        value = lens.focusRangeName(settings),
-        active = settings.tiltShift or settings.depthOfField,
-      },
-    },
-  }
-  local shadows = light.shadows
-  local fps = love.timer.getFPS()
-  local lightPanel: Hud.Panel = {
-    title = "Light",
-    rows = {
-      {
-        key = keys[5],
-        label = "Profile",
-        value = Lighting.name(light),
-        active = true,
-      },
-      {
-        key = keys[6],
-        label = "Shadows",
-        value = shadows.enabled and "On" or "Off",
-        active = shadows.enabled,
-      },
-      {
-        key = keys[7],
-        label = "Map size",
-        value = shadows.resolution .. " px",
-        active = shadows.enabled,
-      },
-      {
-        key = keys[8],
-        label = "Edges",
-        value = shadows.filter == "soft" and "Soft" or "Hard",
-        active = shadows.enabled,
-      },
-      {
-        key = keys[9],
-        label = "Hiker shadow",
-        value = light.hikerCasts and "Cast" or "Disc",
-        active = shadows.enabled and light.hikerCasts,
-      },
-      {
-        key = keys[10],
-        label = "Sun",
-        value = ("%d° high"):format(math.floor(math.deg(sun.elevation) + 0.5)),
-        active = true,
-      },
-      {
-        key = "",
-        label = "Frame",
-        value = ("%.1f ms · %d fps"):format(love.timer.getAverageDelta() * 1000, fps),
-        active = fps >= 55,
-      },
-      {
-        key = "",
-        label = "Shadow passes",
-        value = ("%d/s"):format(math.floor(passes.rate + 0.5)),
-        active = passes.rate < 1,
-      },
-    },
-  }
-  local hints = gamepad
-      and "D-pad walk · Bottom jump/glide · L2 R2 turn · L2+R2+D-pad tilt · L1+Up/Down zoom · Menu quit"
-    or "Arrows walk · Space jump/glide · Q E turn · Q+E+Arrows tilt · Drag orbit · Wheel zoom · Click focus · H hiker · Tab hide · Esc quit"
-  Hud.draw(lensPanel, lightPanel, hints)
+    end
+    return {
+      title = page.title,
+      rows = list,
+    }
+  end
+  if playing and not gamepad then
+    -- The keyboard plays with every setting on its own key.
+    Hud.draw(rows(2, true, false), rows(3, true, false), hints, 0)
+    return
+  end
+  local titles: { string } = {}
+  for index, page in ipairs(menu.pages) do
+    titles[index] = page.title
+  end
+  local turnKeys = gamepad and { "L1", "R1" } or { "Page Up", "Page Down" }
+  local frame = ("%.1f ms"):format(love.timer.getAverageDelta() * 1000)
+  local top = Hud.tabs(titles, menu.page, turnKeys, frame)
+  Hud.draw(if playing then nil else rows(menu.page, not gamepad, true), nil, hints, top)
 end
 
 function love.quit()

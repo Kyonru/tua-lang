@@ -94,8 +94,13 @@ local function defaults(viewHeight: number): Settings
   return settings
 end
 
+-- Choose the next (1) or previous (-1) profile, wrapping around.
+local function stepProfile(settings: Settings, step: number)
+  choose(settings, (settings.profile - 1 + step) % #PROFILES + 1)
+end
+
 local function nextProfile(settings: Settings)
-  choose(settings, settings.profile % #PROFILES + 1)
+  stepProfile(settings, 1)
 end
 
 local function toggleShadows(settings: Settings)
@@ -103,15 +108,20 @@ local function toggleShadows(settings: Settings)
   settings.edited = true
 end
 
-local function cycleResolution(settings: Settings)
+-- Step to the next (1) or previous (-1) map size, wrapping around.
+local function stepResolution(settings: Settings, step: number)
   local chosen = RESOLUTIONS[1]
   for index, resolution in ipairs(RESOLUTIONS) do
     if resolution == settings.shadows.resolution then
-      chosen = RESOLUTIONS[index % #RESOLUTIONS + 1]
+      chosen = RESOLUTIONS[(index - 1 + step) % #RESOLUTIONS + 1]
     end
   end
   settings.shadows.resolution = chosen
   settings.edited = true
+end
+
+local function cycleResolution(settings: Settings)
+  stepResolution(settings, 1)
 end
 
 local function toggleFilter(settings: Settings)
@@ -147,8 +157,10 @@ return {
   defaults = defaults,
   choose = choose,
   nextProfile = nextProfile,
+  stepProfile = stepProfile,
   toggleShadows = toggleShadows,
   cycleResolution = cycleResolution,
+  stepResolution = stepResolution,
   toggleFilter = toggleFilter,
   toggleHikerShadow = toggleHikerShadow,
   apply = apply,

@@ -77,6 +77,49 @@ local function finite(n)
   return type(n) == "number" and n == n and math.abs(n) < math.huge
 end
 
+-- Waves sum three swells: the longest runs downwind and two shorter ones
+-- cross it at an angle. Each scales the wave length, turns away from the
+-- wind and takes a share of the height.
+local SWELLS = {
+  { length = 1, turn = 0, share = 0.55 },
+  { length = 0.63, turn = 0.5, share = 0.28 },
+  { length = 0.41, turn = -0.7, share = 0.17 },
+}
+
+-- A grid over the ellipse. Mapping a square grid onto a disc keeps the cells
+-- close to even in size and the rim smooth.
+local function waveGrid(rx, rz, cells)
+  local vertices, indices = {}, {}
+  local normal = { x = 0, y = 1, z = 0 }
+  for row = 0, cells do
+    local b = 2 * row / cells - 1
+    for col = 0, cells do
+      local a = 2 * col / cells - 1
+      local x = a * math.sqrt(1 - b * b / 2)
+      local z = b * math.sqrt(1 - a * a / 2)
+      vertices[#vertices + 1] = {
+        position = { x = rx * x, y = 0, z = rz * z },
+        normal = normal,
+        u = 0.5 + 0.5 * x,
+        v = 0.5 + 0.5 * z,
+      }
+    end
+  end
+  for row = 0, cells - 1 do
+    for col = 0, cells - 1 do
+      local i = row * (cells + 1) + col + 1
+      local below = i + cells + 1
+      indices[#indices + 1] = i
+      indices[#indices + 1] = below
+      indices[#indices + 1] = i + 1
+      indices[#indices + 1] = i + 1
+      indices[#indices + 1] = below
+      indices[#indices + 1] = below + 1
+    end
+  end
+  return vertices, indices
+end
+
 -- Shore surfaces share two tiling noise textures: a wave pattern in red and
 -- a two-channel pull that bends it. They are built once, on first use.
 local waveNoise, wavePull
@@ -123,6 +166,7 @@ local function create(spec, indexedMesh)
   assert(spec.shape == nil or spec.shape == "ellipse", "unsupported water shape")
   local shore = spec.shore
   local shoreRise, shorePeriod, shoreFoam, shoreClarity = 0, 5, 0.12, 0.6
+  local waves
   if shore ~= nil then
     assert(type(shore) == "table", "expected shore settings")
     shoreRise = shore.rise
@@ -136,6 +180,17 @@ local function create(spec, indexedMesh)
     assert(finite(shorePeriod) and shorePeriod > 0, "shore period must be positive")
     assert(finite(shoreFoam) and shoreFoam > 0, "shore foam must be positive")
     assert(finite(shoreClarity) and shoreClarity >= 0, "shore clarity must not be negative")
+    if shore.waves ~= nil then
+      assert(type(shore.waves) == "table", "expected wave settings")
+      waves = {
+        height = shore.waves.height,
+        length = shore.waves.length or 4,
+        period = shore.waves.period or 3,
+      }
+      assert(finite(waves.height) and waves.height >= 0, "wave height must not be negative")
+      assert(finite(waves.length) and waves.length > 0, "wave length must be positive")
+      assert(finite(waves.period) and waves.period > 0, "wave period must be positive")
+    end
   end
   local cx, cz, level, rx, rz = c.x, c.z, c.y, size.x / 2, size.z / 2
   -- Current offset of the surface from its resting level.
@@ -149,10 +204,28 @@ local function create(spec, indexedMesh)
   local function outside(x, z)
     return ((x - cx) / rx) ^ 2 + ((z - cz) / rz) ^ 2 >= 1
   end
+  -- Wave state shared with the shore pass: each swell's travel direction,
+  -- wave number and phase, and its current height from crest to center.
+  local swellX, swellZ, swellK, swellPhase, swellLift = {}, {}, {}, {}, {}
+  for i, swell in ipairs(SWELLS) do
+    swellX[i], swellZ[i], swellPhase[i], swellLift[i] = 1, 0, 0, 0
+    swellK[i] = waves and 2 * math.pi / (waves.length * swell.length) or 0
+  end
+  local function waveAt(x, z)
+    if not waves then
+      return 0
+    end
+    local dx, dz, sum = x - cx, z - cz, 0
+    for i = 1, #SWELLS do
+      sum = sum
+        + swellLift[i] * math.sin(swellK[i] * (dx * swellX[i] + dz * swellZ[i]) - swellPhase[i])
+    end
+    return sum
+  end
   local function depthAt(_, x, z)
     assert(finite(x) and finite(z), "expected finite water coordinates")
     if outside(x, z) then return 0 end
-    return math.max(0, level + rise - ground(x, z))
+    return math.max(0, level + rise + waveAt(x, z) - ground(x, z))
   end
   local w, h = 49, 37
   local current, previous, depths, wet = {}, {}, {}, {}
@@ -170,21 +243,30 @@ local function create(spec, indexedMesh)
       end
     end
   end
-  local normal = { x = 0, y = 1, z = 0 }
-  local vertices = { { position = { x = 0, y = 0, z = 0 }, normal = normal, u = 0.5, v = 0.5 } }
-  local indices = {}
-  for i = 0, 31 do
-    local angle = 2 * math.pi * i / 32
-    local x, z = math.cos(angle), math.sin(angle)
-    vertices[#vertices + 1] = {
-      position = { x = rx * x, y = 0, z = rz * z },
-      normal = normal,
-      u = 0.5 + 0.5 * x,
-      v = 0.5 + 0.5 * z,
-    }
-    indices[#indices + 1] = 1
-    indices[#indices + 1] = 2 + (i + 1) % 32
-    indices[#indices + 1] = 2 + i
+  local vertices, indices
+  if waves then
+    -- Waves need vertices to move: about five per shortest swell, up to a
+    -- 128 by 128 grid.
+    local spacing = waves.length * SWELLS[#SWELLS].length / 5
+    local cells = math.max(16, math.min(128, math.ceil(2 * math.max(rx, rz) / spacing)))
+    vertices, indices = waveGrid(rx, rz, cells)
+  else
+    local normal = { x = 0, y = 1, z = 0 }
+    vertices = { { position = { x = 0, y = 0, z = 0 }, normal = normal, u = 0.5, v = 0.5 } }
+    indices = {}
+    for i = 0, 31 do
+      local angle = 2 * math.pi * i / 32
+      local x, z = math.cos(angle), math.sin(angle)
+      vertices[#vertices + 1] = {
+        position = { x = rx * x, y = 0, z = rz * z },
+        normal = normal,
+        u = 0.5 + 0.5 * x,
+        v = 0.5 + 0.5 * z,
+      }
+      indices[#indices + 1] = 1
+      indices[#indices + 1] = 2 + (i + 1) % 32
+      indices[#indices + 1] = 2 + i
+    end
   end
   local g = love.graphics
   local surfaceScale = 3
@@ -229,7 +311,7 @@ local function create(spec, indexedMesh)
       if lastX and lastZ then
         local dx, dz = x - lastX, z - lastZ
         local distance = math.sqrt(dx * dx + dz * dz)
-        local surface = level + rise
+        local surface = level + rise + waveAt(x, z)
         if distance > 1.0 or outside(x, z) or feet >= surface or ground(x, z) >= surface then
           travel = 0
         elseif distance > 0 then
@@ -279,6 +361,18 @@ local function create(spec, indexedMesh)
       center.y = level + rise
       -- Waves drift downwind, faster in a stronger wind.
       waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength)) % 1
+    end
+    if waves then
+      -- Swells travel downwind. A shorter swell takes less time per wave, as
+      -- on deep water, and the wind sets how high they stand.
+      for i, swell in ipairs(SWELLS) do
+        local turn = swell.turn
+        swellX[i] = directionX * math.cos(turn) - directionZ * math.sin(turn)
+        swellZ[i] = directionX * math.sin(turn) + directionZ * math.cos(turn)
+        swellLift[i] = waves.height / 2 * swell.share * windStrength
+        local seconds = waves.period * math.sqrt(swell.length)
+        swellPhase[i] = (swellPhase[i] + 2 * math.pi * dt / seconds) % (2 * math.pi)
+      end
     end
     elapsed = math.min(0.15, elapsed + dt)
     while elapsed >= 0.05 do
@@ -349,6 +443,8 @@ local function create(spec, indexedMesh)
     end
   end
   local foamSettings, flow = { 0, 0, 0, 0 }, { 1, 0, 0, 0 }
+  local swellA, swellB, swellAmp = { 1, 0, 1, 0 }, { 1, 0, cx, cz }, { 0, 0, 0, 0 }
+  local swellNumbers, swellPhases = { 0, 0, 0 }, { 0, 0, 0 }
   local pattern, pull
   if shore then
     pattern, pull = waveTextures()
@@ -362,6 +458,19 @@ local function create(spec, indexedMesh)
     target:send("waveFlow", flow)
     target:send("waveNoise", pattern)
     target:send("wavePull", pull)
+    swellA[1], swellA[2], swellA[3], swellA[4] = swellX[1], swellZ[1], swellX[2], swellZ[2]
+    swellB[1], swellB[2] = swellX[3], swellZ[3]
+    local peak = 0
+    for i = 1, #SWELLS do
+      swellAmp[i], swellNumbers[i], swellPhases[i] = swellLift[i], swellK[i], swellPhase[i]
+      peak = peak + swellLift[i]
+    end
+    swellAmp[4] = peak
+    target:send("swellA", swellA)
+    target:send("swellB", swellB)
+    target:send("swellAmp", swellAmp)
+    target:send("swellK", swellNumbers)
+    target:send("swellPhase", swellPhases)
   end
   local function release()
     if not live then return end
@@ -378,8 +487,12 @@ local function create(spec, indexedMesh)
       return impulse(x, z, options.strength)
     end,
     depthAt = depthAt,
-    level = function()
-      return level + rise
+    level = function(_, x, z)
+      if x == nil and z == nil then
+        return level + rise
+      end
+      assert(finite(x) and finite(z), "expected finite water coordinates")
+      return level + rise + waveAt(x, z)
     end,
     wakeEmitter = wakeEmitter,
     update = update,

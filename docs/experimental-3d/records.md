@@ -30,6 +30,7 @@ runtime poses use radians. Authored level placements report heading in degrees.
     - <span id="scenewatershore"></span>[SceneWaterShore](records/world.md#scenewatershore)
     - <span id="scenewatersize"></span>[SceneWaterSize](records/world.md#scenewatersize)
     - <span id="scenewaterspec"></span>[SceneWaterSpec](records/world.md#scenewaterspec)
+    - <span id="scenewaterwaves"></span>[SceneWaterWaves](records/world.md#scenewaterwaves)
     - <span id="scenewaterwind"></span>[SceneWaterWind](records/world.md#scenewaterwind)
     - <span id="sceneworldoptions"></span>[SceneWorldOptions](records/world.md#sceneworldoptions)
 

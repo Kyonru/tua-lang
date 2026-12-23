@@ -48,8 +48,13 @@ local function defaults(): Settings
   }
 end
 
+-- Step to the next (1) or previous (-1) pixel view, wrapping around.
+local function stepPixels(settings: Settings, step: number)
+  settings.pixelIndex = (settings.pixelIndex - 1 + step) % #PIXEL_DIVISORS + 1
+end
+
 local function cyclePixels(settings: Settings)
-  settings.pixelIndex = settings.pixelIndex % #PIXEL_DIVISORS + 1
+  stepPixels(settings, 1)
 end
 
 -- Step toward a narrower (-1) or wider (1) range, stopping at either end.
@@ -96,6 +101,7 @@ end
 return {
   defaults = defaults,
   cyclePixels = cyclePixels,
+  stepPixels = stepPixels,
   changeFocusRange = changeFocusRange,
   focusRangeName = focusRangeName,
   pixelHeight = pixelHeight,

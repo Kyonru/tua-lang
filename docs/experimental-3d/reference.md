@@ -200,7 +200,7 @@ Cell indices start at zero; each cell spans four grid corners. Water disturbance
 | Member | Returns | Behavior |
 | --- | --- | --- |
 | `depthAt(x: number, z: number)` | `number` | Depth at X/Z; zero for dry ground. |
-| `level()` | `number` | Current water height, including a shore wash. |
+| `level(x: number?, z: number?)` | `number` | Current water height, including a shore wash. With a point, includes the swells there. |
 | `disturb(x: number, z: number, options: SceneWaterImpulse)` | `boolean` | True when the disturbance is accepted. |
 | `wakeEmitter()` | [`SceneWakeEmitter`](#scenewakeemitter) | Create a wake tracker for one moving actor. |
 | `update(dt: number, wind: SceneWaterWind?)` | — | Advance waves, optionally with world-space wind. |

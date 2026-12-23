@@ -148,6 +148,17 @@ The water deepens in color away from the ground, carries drifting wave crests an
 | `period?` | `number` | Seconds per wash. Defaults to 5. |
 | `foam?` | `number` | Thickness along the view over which foam builds up toward flat ground, in world units. Steep faces use 3.5 times as much. Defaults to 0.12. |
 | `clarity?` | `number` | Thickness along the view at which the water reaches its deep color and becomes opaque, in world units. Defaults to 0.6. |
+| `waves?` | `SceneWaterWaves` | Raise swells that travel downwind and move the waterline along the shore. |
+
+## SceneWaterWaves {#scenewaterwaves}
+
+Three swells travel downwind: the longest straight along the wind and two shorter ones across it. See [Roll swells onto a shore](../surfaces.md#roll-swells-onto-a-shore).
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `height` | `number` | Height from trough to crest in world units at full wind strength. The wind passed to `update` scales it and sets the direction. |
+| `length?` | `number` | Distance between crests of the longest swell in world units. Defaults to 4. |
+| `period?` | `number` | Seconds between crests of the longest swell passing a point. Defaults to 3. |
 
 ## SceneWaterWind {#scenewaterwind}
 

@@ -20,8 +20,8 @@ MAC_LOVE = Path("/Applications/love.app/Contents/MacOS/love")
 STILL_WIDTH = 960
 # The focus pull keeps the pixel view's square blocks; the shore figure is
 # smaller and uses fewer colors to keep the file small.
-PIXEL_GIF = {"fps": 20, "width": 640, "colors": 128, "crop": None}
-SHORE_GIF = {"fps": 15, "width": 480, "colors": 48, "crop": "crop=900:420:0:330"}
+PIXEL_GIF = {"fps": 15, "width": 640, "colors": 128, "crop": None}
+SHORE_GIF = {"fps": 15, "width": 480, "colors": 48, "crop": "crop=900:420:0:200"}
 
 # Frame numbers come from each timeline. Pixel-view frames scale with
 # nearest sampling: a 180-line scene becomes 3x3 blocks at 960 pixels wide
@@ -38,7 +38,7 @@ TIMELINES = {
         },
         "gifs": {
             # Focus pulls from the dock to the peak and then to the cabin.
-            "lens-focus-pull.gif": (range(102, 285, 3), PIXEL_GIF),
+            "lens-focus-pull.gif": (range(102, 285, 4), PIXEL_GIF),
         },
     },
     "shore-figure.lua": {
@@ -46,8 +46,8 @@ TIMELINES = {
         "folder": "water",
         "stills": {},
         "gifs": {
-            # One five-second wash from its lowest point, cropped to the beach
-            # by the dock in the 1280 x 720 window.
+            # Five seconds of swells reaching the beach by the dock, cropped
+            # from the 1280 x 720 window.
             "water-shore.gif": (range(300, 600, 4), SHORE_GIF),
         },
     },

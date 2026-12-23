@@ -1,8 +1,9 @@
 -- Replay the island controls: walk and jump, turn and tilt the camera,
 -- cycle the pixel view, toggle tilt-shift and depth of field, change how much
--- stays in focus, refocus with a click, orbit with a drag, change the
--- lighting, hide the HUD and move the sun. verify() also runs the hiker's
--- moves in fresh islands and counts shadow passes per profile.
+-- stays in focus, refocus with a click, page through the settings menu,
+-- orbit with a drag, change the lighting, hide the HUD and move the sun.
+-- verify() also checks the menu, runs the hiker's moves in fresh islands and
+-- counts shadow passes per profile.
 local function verifyLens()
   local lens = require("lens")
   local settings = lens.defaults()
@@ -52,6 +53,90 @@ local function verifyLens()
   lens.apply(camera, settings, focus, 720)
   assert(camera.depthOfField.focus == focus, "depth of field focuses at the given distance")
   assert(camera.lensHeight == nil and camera.tiltShift == nil, "the full view has no tilt-shift")
+end
+
+-- The menu turns pages with wrapping, skips read-only rows and routes the
+-- D-pad to the selected row.
+local function verifyMenu()
+  local Menu = require("menu")
+  local log = {}
+  local function item(label, kind)
+    local row = {
+      label = label,
+      key = "",
+      value = function()
+        return label
+      end,
+      active = function()
+        return true
+      end,
+    }
+    if kind == "change" then
+      row.change = function(step)
+        log[#log + 1] = label .. step
+      end
+    elseif kind == "hold" then
+      row.hold = function(amount)
+        log[#log + 1] = label .. "~" .. amount
+      end
+    elseif kind == "press" then
+      row.press = function()
+        log[#log + 1] = label .. "!"
+      end
+    end
+    return row
+  end
+  local menu = Menu.create({
+    {
+      title = "Play",
+      items = {},
+    },
+    {
+      title = "A",
+      items = {
+        item("info"),
+        item("size", "change"),
+        item("frame"),
+        item("sun", "hold"),
+      },
+    },
+    {
+      title = "B",
+      items = {
+        item("quit", "press"),
+      },
+    },
+  })
+  assert(Menu.playing(menu) and Menu.current(menu) == nil, "the menu starts on play")
+  Menu.change(menu, 1)
+  Menu.accept(menu)
+  assert(#log == 0, "play has no rows to change")
+  Menu.turn(menu, -1)
+  assert(menu.page == 3, "turning back from play wraps to the last page")
+  Menu.turn(menu, 1)
+  assert(menu.page == 1, "turning on from the last page wraps to play")
+  Menu.turn(menu, 1)
+  assert(Menu.current(menu).label == "size", "the cursor starts on the first row that changes")
+  Menu.move(menu, 1)
+  assert(Menu.current(menu).label == "sun", "moving skips read-only rows")
+  Menu.move(menu, 1)
+  assert(Menu.current(menu).label == "size", "moving wraps around the page")
+  Menu.change(menu, -1)
+  Menu.accept(menu)
+  Menu.hold(menu, 0.5, 1 / 60)
+  Menu.move(menu, -1)
+  Menu.hold(menu, -1, 1 / 60)
+  Menu.change(menu, 1)
+  assert(table.concat(log, " ") == "size-1 size1 sun~-1", table.concat(log, " "))
+  Menu.toggle(menu)
+  assert(Menu.playing(menu), "Start returns to play")
+  Menu.toggle(menu)
+  assert(menu.page == 2 and Menu.current(menu).label == "sun", "Start reopens the last page")
+  Menu.turn(menu, 1)
+  Menu.accept(menu)
+  assert(log[#log] == "quit!", "selecting a row runs its action")
+  Menu.close(menu)
+  assert(Menu.playing(menu), "back returns to play")
 end
 
 -- Run the hiker for some seconds. `intent` gives the input for each frame
@@ -331,6 +416,7 @@ local function verify()
   assert(island.height(0, 0) > 2, "the hill rises in the middle")
   assert(island.height(20, 20) < 0, "the corners are under water")
   verifyLens()
+  verifyMenu()
   verifySun()
   verifyHiker()
   verifyProfiles()
@@ -351,6 +437,15 @@ local TAPS = {
   [142] = "[",
   [144] = "]",
   [150] = "t",
+  -- Page Down opens the lens page. Pick tilt-shift and select it, turn to
+  -- the light page and step the profile, then go back to play.
+  [170] = "pagedown",
+  [172] = "down",
+  [174] = "return",
+  [176] = "pagedown",
+  [178] = "right",
+  [180] = "pagedown",
+  [182] = "backspace",
   [240] = "1",
   [245] = "l",
   [250] = "h",

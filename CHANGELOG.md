@@ -55,7 +55,8 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   glides, climbs steep faces with limited stamina and swims, and each of
   five pieces of sea glass adds stamina for the climb to the summit. The
   movement guide shows how the controller reads its capsule contacts.
-  Change the lens and
+  On a gamepad, L1 and R1 turn between play and pages of lens, light and
+  view settings that the D-pad picks and changes. Change the lens and
   how much of the view stays in focus, move the sun and pull focus with a
   keyboard and mouse or a gamepad. Switch between
   four lighting profiles, or change shadow settings one at a time. The HUD
@@ -72,7 +73,10 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   merge into solid foam where the water meets the ground, on the beach and
   around posts and rocks alike. Shallow water shows the ground through it.
   The water moves up and down the shore, and `pond:level()` returns its
-  current height. The island's sea uses it.
+  current height. `waves = { height, length, period }` adds swells that
+  travel with the wind and move the waterline unevenly along the beach;
+  `pond:level(x, z)` returns their height at a point. The island's sea uses
+  both, and its swimmer rides the swells.
 - Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
   and owners, reusable query and contact outputs, sensors, collision groups,
   one-way and moving platforms, a platformer character controller, native fixture

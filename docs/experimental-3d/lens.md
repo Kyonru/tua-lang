@@ -39,19 +39,24 @@ and the tilt-shift band stay on the hiker.
 | Space | Bottom face button | Jump. Hold while falling to glide |
 | **Q**, **E** | L2, R2 | Turn the camera around the hiker |
 | **Q** + **E** + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
-| **P** | L1 + left face button | Cycle the pixel view: an eighth, a sixth, a quarter, a third and half of the window height, then full resolution |
-| **T** | L1 + top face button | Turn tilt-shift on or off |
-| **F** | L1 + right face button | Turn depth of field on or off |
-| **[**, **]** | L1 + D-pad left or right | Keep less or more of the view in focus |
-| **L** | Start | Switch the [lighting profile](surfaces.md#choose-shadow-quality) |
-| **1** to **4** | R1 + a face button | Change one shadow setting: on or off, map size, edges, or the hiker's shadow |
-| Shift + arrows | R1 + D-pad | Move the sun around the island or up and down |
-| Wheel | L1 + D-pad up or down | Zoom |
-| **Tab** | L1 + bottom face button | Hide or show the HUD |
+| **P** | Lens page | Cycle the pixel view: an eighth, a sixth, a quarter, a third and half of the window height, then full resolution |
+| **T** | Lens page | Turn tilt-shift on or off |
+| **F** | Lens page | Turn depth of field on or off |
+| **[**, **]** | Lens page | Keep less or more of the view in focus |
+| **L** | Light page | Switch the [lighting profile](surfaces.md#choose-shadow-quality) |
+| **1** to **4** | Light page | Change one shadow setting: on or off, map size, edges, or the hiker's shadow |
+| Shift + arrows | Light page | Move the sun around the island or up and down |
+| Wheel | View page | Zoom |
+| **Tab** | View page | Hide or show the HUD during play |
+| **Page Up**, **Page Down** | L1, R1 | Turn between play and the Lens, Light and View pages |
 | **Esc** | Menu, or L1 + Select | Quit |
 | Click | — | Focus on the clicked point |
 | **H** | — | Focus on the hiker again |
 | Drag | — | Orbit and tilt the camera |
+
+On a settings page, the D-pad picks a setting with up and down and changes it
+with left and right. The bottom face button selects it, and the right one goes
+back to play. Start opens the last page used, or goes back to play.
 
 In a 720-pixel window, the pixel view uses 90, 120, 180, 240 and 360 lines.
 On a 640×480 handheld it uses 60, 80, 120, 160 and 240. Each height divides

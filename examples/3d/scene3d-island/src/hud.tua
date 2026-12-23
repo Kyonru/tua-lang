@@ -1,13 +1,16 @@
--- The island HUD: a lens panel on the left and a light panel on the right,
--- each control on a keycap, plus a hint strip along the bottom. Text scales
--- with the window height, so it stays readable on a 480-pixel handheld
--- screen.
+-- The island HUD: panels of settings with their keys on keycaps, a bar of
+-- page tabs for the gamepad menu, and a hint strip along the bottom. Text
+-- scales with the window height, so it stays readable on a 480-pixel
+-- handheld screen.
 export type Row = {
-  -- An empty key draws no keycap, for read-only rows such as timings.
+  -- An empty key draws no keycap, for read-only rows and gamepad pages.
   key: string,
   label: string,
   value: string,
   active: boolean,
+  -- The row the menu has selected, and whether left and right change it.
+  selected: boolean?,
+  adjustable: boolean?,
 }
 
 export type Panel = {
@@ -38,8 +41,13 @@ local function box(x: number, y: number, width: number, height: number, radius: 
   love.graphics.rectangle("fill", x, y, width, height, radius, radius)
 end
 
--- Draw one panel with its top edge at y, against the left or right edge.
-local function panel(font: Font, contents: Panel, alignRight: boolean)
+-- An adjustable value on the selected row sits between arrows.
+local function shownValue(row: Row): string
+  return if row.selected and row.adjustable then "< " .. row.value .. " >" else row.value
+end
+
+-- Draw one panel against the left or right edge, with its top edge at top.
+local function panel(font: Font, contents: Panel, alignRight: boolean, top: number)
   local size = font:getHeight()
   local pad = math.floor(size * 0.6)
   local line = math.floor(size * 1.6)
@@ -48,17 +56,29 @@ local function panel(font: Font, contents: Panel, alignRight: boolean)
   for _, row in ipairs(contents.rows) do
     keyWidth = math.max(keyWidth, font:getWidth(row.key))
     labelWidth = math.max(labelWidth, font:getWidth(row.label))
-    valueWidth = math.max(valueWidth, font:getWidth(row.value))
+    valueWidth = math.max(valueWidth, font:getWidth(shownValue(row)))
   end
-  local capWidth = keyWidth + pad * 2
-  local width = pad * 2 + capWidth + pad + labelWidth + pad * 3 + valueWidth
+  local capWidth = keyWidth > 0 and keyWidth + pad * 2 or 0
+  local width = pad * 2 + capWidth + (capWidth > 0 and pad or 0) + labelWidth + pad * 3 + valueWidth
   local height = pad * 2 + line + #contents.rows * line
   local left = alignRight and love.graphics.getWidth() - pad - width or pad
-  box(left, pad, width, height, radius)
+  box(left, top, width, height, radius)
   love.graphics.setColor(DIM)
-  love.graphics.print(contents.title, left + pad, pad * 2)
+  love.graphics.print(contents.title, left + pad, top + pad)
   for index, row in ipairs(contents.rows) do
-    local y = pad * 2 + index * line
+    local y = top + pad + index * line
+    if row.selected then
+      love.graphics.setColor(KEYCAP)
+      love.graphics.rectangle(
+        "fill",
+        left + pad * 0.5,
+        y - pad * 0.4,
+        width - pad,
+        size + pad * 0.8,
+        radius,
+        radius
+      )
+    end
     if row.key ~= "" then
       love.graphics.setColor(KEYCAP)
       love.graphics.rectangle(
@@ -74,10 +94,66 @@ local function panel(font: Font, contents: Panel, alignRight: boolean)
       love.graphics.print(row.key, left + pad + (capWidth - font:getWidth(row.key)) / 2, y)
     end
     love.graphics.setColor(LABEL)
-    love.graphics.print(row.label, left + pad * 2 + capWidth, y)
+    love.graphics.print(row.label, left + pad + capWidth + (capWidth > 0 and pad or 0), y)
+    local value = shownValue(row)
     love.graphics.setColor(row.active and ACTIVE or DIM)
-    love.graphics.print(row.value, left + width - pad - font:getWidth(row.value), y)
+    love.graphics.print(value, left + width - pad - font:getWidth(value), y)
   end
+end
+
+-- The menu pages as tabs across the top, with the page in use picked out,
+-- the keys that turn pages at either end and a short readout after them.
+-- Returns the bar's bottom edge.
+local function tabs(titles: { string }, current: number, keys: { string }, readout: string): number
+  local screenWidth, screenHeight = love.graphics.getDimensions()
+  local font = fontFor(screenHeight)
+  local previous = love.graphics.getFont()
+  love.graphics.setFont(font)
+  local size = font:getHeight()
+  local pad = math.floor(size * 0.6)
+  local radius = math.floor(size * 0.4)
+  local gap = pad * 2
+  local parts: { string } = { keys[1] }
+  for _, title in ipairs(titles) do
+    parts[#parts + 1] = title
+  end
+  parts[#parts + 1] = keys[2]
+  parts[#parts + 1] = readout
+  local width = pad * 2 + gap * (#parts - 1)
+  for _, part in ipairs(parts) do
+    width = width + font:getWidth(part)
+  end
+  local left = (screenWidth - width) / 2
+  local height = size + pad * 2
+  box(left, pad, width, height, radius)
+  local x = left + pad
+  for index, part in ipairs(parts) do
+    local partWidth = font:getWidth(part)
+    local page = index - 1
+    if index == 1 or index == #parts - 1 then
+      -- The keys that turn pages, on keycaps.
+      love.graphics.setColor(KEYCAP)
+      love.graphics.rectangle(
+        "fill",
+        x - pad * 0.5,
+        pad * 1.6,
+        partWidth + pad,
+        size + pad * 0.8,
+        radius,
+        radius
+      )
+      love.graphics.setColor(LABEL)
+    elseif index == #parts then
+      love.graphics.setColor(DIM)
+    else
+      love.graphics.setColor(page == current and ACTIVE or DIM)
+    end
+    love.graphics.print(part, x, pad * 2)
+    x = x + partWidth + gap
+  end
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setFont(previous)
+  return pad + height
 end
 
 -- Stamina pips in a row centered on x, above y. A partly used pip fills
@@ -121,16 +197,22 @@ local function status(text: string)
   love.graphics.setFont(previous)
 end
 
-local function draw(lens: Panel, light: Panel, hints: string)
+-- Draw a panel on the left, one on the right, or both, below top, and the
+-- hint strip.
+local function draw(left: Panel?, right: Panel?, hints: string, top: number)
   local screenWidth, screenHeight = love.graphics.getDimensions()
   local font = fontFor(screenHeight)
   local previous = love.graphics.getFont()
   love.graphics.setFont(font)
-  panel(font, lens, false)
-  panel(font, light, true)
+  local pad = math.floor(font:getHeight() * 0.6)
+  if left then
+    panel(font, left, false, top + pad)
+  end
+  if right then
+    panel(font, right, true, top + pad)
+  end
 
   local size = font:getHeight()
-  local pad = math.floor(size * 0.6)
   local radius = math.floor(size * 0.4)
   local hintWidth = font:getWidth(hints) + pad * 2
   local hintY = screenHeight - pad - size - pad * 2
@@ -146,4 +228,5 @@ return {
   draw = draw,
   pips = pips,
   status = status,
+  tabs = tabs,
 }

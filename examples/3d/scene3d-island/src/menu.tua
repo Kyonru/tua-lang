@@ -1,0 +1,144 @@
+-- Paged controls for a gamepad. The first page is play, where the D-pad
+-- walks the hiker. Each other page groups related settings: the D-pad
+-- picks a row and changes it. Rows are tables of functions, so the game
+-- keeps its own settings and the menu only reads and changes them.
+export type Item = {
+  label: string,
+  -- The keyboard key for this setting, shown on a keycap; empty for none.
+  key: string,
+  value: () -> string,
+  active: () -> boolean,
+  -- Step to the previous (-1) or next (1) choice.
+  change: ((step: number) -> ())?,
+  -- Change smoothly while left or right is held, by an amount from -1 to 1.
+  hold: ((amount: number, dt: number) -> ())?,
+  -- Run once when the row is selected.
+  press: (() -> ())?,
+}
+
+export type Page = {
+  title: string,
+  items: { Item },
+}
+
+export type Menu = {
+  pages: { Page },
+  -- The page in use; 1 is play.
+  page: number,
+  -- The settings page that Start opens.
+  last: number,
+  -- The selected row on each page.
+  cursors: { number },
+}
+
+local function selectable(item: Item): boolean
+  return item.change ~= nil or item.hold ~= nil or item.press ~= nil
+end
+
+local function create(pages: { Page }): Menu
+  local cursors = {}
+  for index, page in ipairs(pages) do
+    cursors[index] = 1
+    for row = #page.items, 1, -1 do
+      if selectable(page.items[row]) then
+        cursors[index] = row
+      end
+    end
+  end
+  return {
+    pages = pages,
+    page = 1,
+    last = math.min(2, #pages),
+    cursors = cursors,
+  }
+end
+
+local function playing(menu: Menu): boolean
+  return menu.page == 1
+end
+
+-- The selected row, or nil on the play page.
+local function current(menu: Menu): Item?
+  if playing(menu) then
+    return nil
+  end
+  return menu.pages[menu.page].items[menu.cursors[menu.page]]
+end
+
+-- Go to the next (1) or previous (-1) page, wrapping around.
+local function turn(menu: Menu, step: number)
+  menu.page = (menu.page - 1 + step) % #menu.pages + 1
+  if not playing(menu) then
+    menu.last = menu.page
+  end
+end
+
+-- Leave a settings page for play, or open the last one used.
+local function toggle(menu: Menu)
+  menu.page = if playing(menu) then menu.last else 1
+end
+
+local function close(menu: Menu)
+  menu.page = 1
+end
+
+-- Select the next (1) or previous (-1) row that can change, wrapping and
+-- skipping read-only rows.
+local function move(menu: Menu, step: number)
+  if playing(menu) then
+    return
+  end
+  local items = menu.pages[menu.page].items
+  local row = menu.cursors[menu.page]
+  for _ = 1, #items do
+    row = (row - 1 + step) % #items + 1
+    if selectable(items[row]) then
+      menu.cursors[menu.page] = row
+      return
+    end
+  end
+end
+
+local function change(menu: Menu, step: number)
+  local item = current(menu)
+  local action = item and item.change
+  if action then
+    action(step)
+  end
+end
+
+local function hold(menu: Menu, amount: number, dt: number)
+  local item = current(menu)
+  local action = item and item.hold
+  if action then
+    action(amount, dt)
+  end
+end
+
+-- Select the row: run its action, or step to its next choice.
+local function accept(menu: Menu)
+  local item = current(menu)
+  if not item then
+    return
+  end
+  local press = item.press
+  if press then
+    press()
+  else
+    change(menu, 1)
+  end
+end
+
+return {
+  create = create,
+  playing = playing,
+  current = current,
+  turn = turn,
+  toggle = toggle,
+  close = close,
+  move = move,
+  change = change,
+  hold = hold,
+  accept = accept,
+  selectable = selectable,
+}

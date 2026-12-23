@@ -5,9 +5,10 @@ the beach, along the trail and out onto the dock, past pines, round trees,
 rocks and a cabin under a snowy peak. The hiker jumps, glides on a leaf,
 climbs steep faces until their stamina runs out, and swims. Five pieces of
 sea glass lie around the island, and each one found adds a pip of stamina:
-enough, with one piece, to climb the crag to the summit. Wave crests drift
-across the sea, which washes up and down the beach and draws foam where it
-meets the sand, the dock posts and the rocks.
+enough, with one piece, to climb the crag to the summit. Swells roll across
+the sea with the wind, so the waterline climbs the beach and falls back
+unevenly, and a swimmer rides them. Wave caps drift with them, and foam
+rings the sand, the dock posts and the rocks.
 Everything is built in code from flat-colored triangles. The scene shows the Scene3D
 [pixel view, tilt-shift and depth of field](../../../docs/experimental-3d/lens.md),
 and it plays with a keyboard and mouse or a gamepad, including on a handheld.
@@ -32,30 +33,48 @@ When using a Tua compiler built in this checkout, run
 | Space | Bottom face button | Jump. Hold while falling to glide |
 | Q, E | L2, R2 | Turn the camera around the hiker |
 | Q + E + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
-| P | L1 + left face button | Cycle the pixel view, then full resolution |
-| T | L1 + top face button | Turn tilt-shift on or off |
-| F | L1 + right face button | Turn depth of field on or off |
-| [, ] | L1 + D-pad left or right | Keep less or more of the view in focus |
-| L | Start | Switch the lighting profile |
-| 1 | R1 + bottom face button | Turn shadows on or off |
-| 2 | R1 + left face button | Change the shadow map size: 512, 1024 or 2048 pixels |
-| 3 | R1 + top face button | Switch shadow edges between soft and hard |
-| 4 | R1 + right face button | Switch the hiker between a cast shadow and a disc |
-| Shift + arrows | R1 + D-pad | Move the sun around the island or up and down |
-| Mouse wheel | L1 + D-pad up or down | Zoom |
-| Tab | L1 + bottom face button | Hide or show the HUD |
+| Page Up, Page Down | L1, R1 | Turn between play and the settings pages |
+| — | Start | Open the last settings page, or go back to play |
 | Esc | Menu, or L1 + Select | Quit |
 | Click | — | Focus on the clicked point |
 | H | — | Focus on the hiker again |
 | Drag | — | Orbit and tilt the camera |
+
+The settings pages group the settings by what they change. On a page, the
+D-pad or arrows pick a setting with up and down and change it with left and
+right, and the bottom face button or Enter selects it. The right face button
+or Backspace goes back to play. L2 and R2 still turn the camera. With the
+keyboard, each setting also has its own key:
+
+| Page | Setting | Key | Choices |
+| --- | --- | --- | --- |
+| Lens | Pixel view | P | An eighth, a sixth, a quarter, a third or half of the window height, or full resolution |
+| Lens | Tilt-shift | T | On or off |
+| Lens | Depth of field | F | On or off |
+| Lens | In focus | [, ] | Five steps from Narrowest to Widest |
+| Light | Profile | L | Dynamic, Static, Handheld or No shadows |
+| Light | Shadows | 1 | On or off |
+| Light | Map size | 2 | 512, 1024 or 2048 pixels |
+| Light | Edges | 3 | Soft or hard |
+| Light | Hiker shadow | 4 | A cast shadow or a disc |
+| Light | Sun direction, Sun height | Shift + arrows | Hold to move the sun around the island or up and down |
+| View | Distance | Mouse wheel | Hold to zoom |
+| View | Camera height | Q + E + arrows | Hold to tilt the camera |
+| View | HUD in play | Tab | Shown or hidden. Settings pages always show |
+| View | Quit | Esc | Select to quit |
+
+The light page also shows the frame time and how many shadow passes the world
+draws each second.
 
 Face buttons go by position because controllers label them differently. The
 pixel view uses an eighth, a sixth, a quarter, a third or half of the window
 height, so its blocks stay square: 90, 120, 180, 240 and 360 lines at 720
 pixels, or 60, 80, 120, 160 and 240 on a 640×480 handheld. The focus setting
 scales the tilt-shift band and the depth of field range together, in five
-steps from Narrowest to Widest. The HUD shows the controls for the device in
-use, the frame time and how many shadow passes the world draws each second.
+steps from Narrowest to Widest. The hint strip shows the controls for the
+device in use. During play with the keyboard, the lens and light settings
+stay on screen with their keys; with a gamepad, play shows only the page
+tabs, the frame time and the hints.
 
 ## Lighting profiles
 
@@ -85,8 +104,9 @@ for what each setting costs.
 | `src/lens.tua` | The lens settings |
 | `src/sunlight.tua` | Moves the sun and warms its color near the horizon |
 | `src/lighting.tua` | The lighting profiles and the settings that change them |
-| `src/hud.tua` | Draws the lens and light panels, the hint strip, the stamina pips and the sea glass count |
-| `src/main.tua` | Input, the camera that follows the hiker, and focus easing |
+| `src/menu.tua` | The settings pages: turns between them and routes the D-pad to the selected setting |
+| `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips and the sea glass count |
+| `src/main.tua` | Input, the settings pages, the camera that follows the hiker, and focus easing |
 
 The terrain triangles split each cell the same way as `Scene3D.heightfield`.
 A hidden heightfield with the same heights carries the hiker and answers
@@ -101,11 +121,13 @@ terrain ends.
 ## Test
 
 From the repository root, `make scene3d-island-replay` replays the keyboard
-and mouse controls in LÖVE. It opens a window. The replay also checks the
-hiker's moves: the height of a jump, a glide lasting longer than a fall, a
-swim out to sea and back, walking off the dock, climbing onto the cabin roof
-and up the pillar, the crag needing one pip more than the hiker starts with,
-and finding sea glass. It walks the hiker under each lighting profile and counts
-the shadow passes: one per frame for Dynamic, none for the others. `python3 scripts/render-island-figures.py` renders the figures
-in the lens guide from `tests/figures.lua` and the shore figure in the surfaces guide from
-`tests/shore-figure.lua`.
+and mouse controls in LÖVE, including a turn through the settings pages. It
+opens a window. The replay also checks how the menu turns pages and picks
+settings, and the hiker's moves: the height of a jump, a glide lasting longer
+than a fall, a swim out to sea and back, walking off the dock, climbing onto
+the cabin roof and up the pillar, the crag needing one pip more than the
+hiker starts with, and finding sea glass. It walks the hiker under each
+lighting profile and counts the shadow passes: one per frame for Dynamic,
+none for the others. `python3 scripts/render-island-figures.py` renders the
+figures in the lens guide from `tests/figures.lua` and the shore figure in
+the surfaces guide from `tests/shore-figure.lua`.

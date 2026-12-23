@@ -523,10 +523,15 @@ local function create(): Island
     },
     shape = "ellipse",
     terrain = field,
-    -- Wash up and down the beach.
+    -- Swells roll downwind and lap at the beach, over a slow, shallow wash.
     shore = {
-      rise = 0.16,
-      period = 5,
+      rise = 0.06,
+      period = 7,
+      waves = {
+        height = 0.35,
+        length = 5,
+        period = 3,
+      },
     },
   })
   return {

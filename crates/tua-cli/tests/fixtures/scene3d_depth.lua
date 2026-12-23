@@ -1552,6 +1552,178 @@ local function verifyShadowSettings()
   white:release()
 end
 
+-- Swells raise and lower the surface across the water and move with the
+-- wind. The depth pass writes the raised surface, and the waterline moves
+-- along the beach.
+local function verifyShoreWaves()
+  local world = scene.world()
+  -- The bed rises 0.25 per unit along X and meets the resting level at x = 0.
+  local beach = scene.heightfield({
+    originX = -4,
+    originZ = -4,
+    cellsX = 1,
+    cellsZ = 1,
+    spacingX = 8,
+    spacingZ = 8,
+  }, { -1, 1, -1, 1 })
+  world:addTerrain(beach, { color = { 1, 0.2, 0.2 } })
+  local spec = {
+    center = { x = 0, y = 0, z = 0 },
+    size = { x = 16, z = 16 },
+    terrain = beach,
+    shore = {
+      rise = 0,
+      waves = {
+        height = 0.6,
+        length = 4,
+        period = 2,
+      },
+    },
+  }
+  local pond = scene.waterSurface(spec)
+  -- Still air leaves the water flat.
+  pond:update(0.5)
+  for _, x in ipairs({ -3, -1, 2 }) do
+    assert(pond:level(x, 1) == pond:level(), "still air leaves the water flat")
+  end
+  assert(not pcall(pond.level, pond, 1), "a point needs both coordinates")
+  -- A full wind raises swells within half the height of the resting level.
+  local wind = { x = 2.5, z = 0 }
+  pond:update(0, wind)
+  local low, high, lowX, highX = math.huge, -math.huge, 0, 0
+  for i = 0, 25 do
+    local x = -4 + i * 0.1
+    local level = pond:level(x, 0)
+    if level < low then
+      low, lowX = level, x
+    end
+    if level > high then
+      high, highX = level, x
+    end
+  end
+  assert(high <= 0.3 + 1e-9 and low >= -0.3 - 1e-9, "the swells stay within their height")
+  assert(high - low > 0.25, "the swells rise and fall")
+  assert(
+    math.abs(pond:depthAt(-2, 0) - (pond:level(-2, 0) + 0.5)) < 1e-9,
+    "the depth includes the waves"
+  )
+  local before = pond:level(-2, 0)
+  pond:update(0.4, wind)
+  assert(math.abs(pond:level(-2, 0) - before) > 0.01, "the swells move")
+  local camera = scene.camera({ projection = "orthographic", span = 10 })
+  camera:setViewport(0, 0, 128, 128)
+  camera:lookAt({ x = 0, y = 5, z = 0.001 }, { x = 0, y = 0, z = 0 })
+  local target = g.newCanvas(128, 128)
+  local function capture(depthTarget)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 0)
+    g.setCanvas()
+    local far = world:draw(camera, "solid", function(frame)
+      frame:water(pond)
+    end, target, depthTarget)
+    return target:newImageData(), far
+  end
+  local function at(pixels, x, z)
+    local screen = camera:project({ x = x, y = 0, z = z })
+    return pixels:getPixel(math.floor(screen.x), math.floor(screen.y))
+  end
+  -- Where the surface meets the bed in row z, from the swells.
+  local function meets(z)
+    local x = 1.6
+    while x > -1.6 and pond:level(x, z) < x / 4 do
+      x = x - 0.01
+    end
+    return x
+  end
+  -- The first foam walking down the beach from dry sand, in row z.
+  local function waterline(pixels, z)
+    for step = 0, 60 do
+      local x = 1.6 - step * 0.05
+      local r, green, b = at(pixels, x, z)
+      if math.min(r, green, b) > 0.85 then
+        return x
+      end
+    end
+  end
+  local function followsSwells()
+    local pixels = capture()
+    local nearest, farthest = math.huge, -math.huge
+    for z = -3, 3 do
+      local x, expected = waterline(pixels, z), meets(z)
+      assert(
+        x and math.abs(x - expected) < 0.15,
+        ("the foam follows the swells in row %d: %s against %f"):format(z, tostring(x), expected)
+      )
+      nearest, farthest = math.min(nearest, expected), math.max(farthest, expected)
+    end
+    pixels:release()
+    return farthest - nearest
+  end
+  assert(followsSwells() > 0.15, "the waterline rises and falls along the beach")
+  local before = meets(0)
+  pond:update(0.7, wind)
+  assert(math.abs(meets(0) - before) > 0.1, "the waterline moves with the swells")
+  followsSwells()
+  -- The pass writes the raised surface into the depth.
+  local formats = g.getCanvasFormats(true)
+  local depthFormat, probeFormat
+  for _, name in ipairs({ "depth24", "depth32f", "depth16" }) do
+    depthFormat = depthFormat or (formats[name] and name)
+  end
+  for _, name in ipairs({ "r32f", "rgba32f", "rgba16f" }) do
+    probeFormat = probeFormat or (g.getCanvasFormats()[name] and name)
+  end
+  if depthFormat and probeFormat then
+    -- Find a crest and a trough in open water.
+    low, high = math.huge, -math.huge
+    for i = 0, 25 do
+      local x = -4 + i * 0.1
+      local level = pond:level(x, 0)
+      if level < low then
+        low, lowX = level, x
+      end
+      if level > high then
+        high, highX = level, x
+      end
+    end
+    local depth = g.newCanvas(128, 128, { format = depthFormat, readable = true })
+    local _, far = capture(depth)
+    local probe = g.newCanvas(128, 128, { format = probeFormat })
+    g.setCanvas(probe)
+    g.clear(0, 0, 0, 1)
+    g.setColor(1, 1, 1, 1)
+    g.setBlendMode("replace")
+    g.draw(depth)
+    g.setBlendMode("alpha")
+    g.setCanvas()
+    local depths = probe:newImageData()
+    local crest, trough = at(depths, highX, 0), at(depths, lowX, 0)
+    local expected = (high - low) / far
+    assert(
+      math.abs((trough - crest) - expected) < expected * 0.35,
+      ("the depth holds the swells: %f against %f"):format(trough - crest, expected)
+    )
+    depths:release()
+    probe:release()
+    depth:release()
+  end
+  for _, waves in ipairs({
+    { height = -1 },
+    { height = 0.2, length = 0 },
+    { height = 0.2, period = 0 },
+    3,
+  }) do
+    spec.shore = {
+      rise = 0,
+      waves = waves,
+    }
+    assert(not pcall(scene.waterSurface, spec), "invalid wave settings fail")
+  end
+  target:release()
+  pond:release()
+  world:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
     verifyBackground()
@@ -1564,6 +1736,7 @@ function love.load()
     verifyDirectional()
     verifyWater()
     verifyShoreWater()
+    verifyShoreWaves()
     verifyEffects()
     verifyDaylightTerrain()
     verifyShadowSettings()
