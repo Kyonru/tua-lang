@@ -3,15 +3,16 @@
 -- it while falling to glide. Push into a steep face to climb it, and walk into
 -- deep water to swim. Turn the camera around the hiker with Q and E or L2 and
 -- R2. Hold both and use the arrows or D-pad to tilt the camera.
--- On a gamepad, L1 and R1 turn between play and pages of lens, light and
--- view settings, where the D-pad picks and changes a setting. The keyboard
--- changes each setting with its own key, and Page Up and Page Down open the
--- same pages.
+-- On a gamepad, L1 and R1 turn between play and pages of lens, light, sea
+-- and view settings, where the D-pad picks and changes a setting. The
+-- keyboard changes the lens and light settings with their own keys, and Page
+-- Up and Page Down open the same pages.
 local island = require("island").create()
 local lens = require("lens")
 local Hiker = require("hiker")
 local Hud = require("hud")
 local Menu = require("menu")
+local Sea = require("sea")
 local SeaGlass = require("seaglass")
 local Lighting = require("lighting")
 local Sunlight = require("sunlight")
@@ -25,11 +26,14 @@ local HIGHEST_PITCH = 1.45
 local ZOOM_SPEED = 20
 local SUN_TURN = 1.2
 local SUN_RAISE = 0.6
+-- Radians per second that the wind turns while its row is held.
+local WIND_TURN = 1.2
 
 local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(32) })
 local settings = lens.defaults()
 local sun = Sunlight.defaults()
 local light = Lighting.defaults(love.graphics.getHeight())
+local sea = Sea.defaults()
 local hiker = Hiker.create(island.world, island.hikerAssets, island.start, island.startYaw)
 local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
 -- Seconds left to announce the last piece of sea glass found.
@@ -79,7 +83,7 @@ local controls = input({
     blur = { "key:f" },
     hud = { "key:tab" },
     home = { "key:h" },
-    profile = { "key:l", "button:start" },
+    profile = { "key:l" },
     shadows = { "key:1" },
     resolution = { "key:2" },
     edges = { "key:3" },
@@ -118,6 +122,40 @@ end
 
 local function degrees(angle: number): number
   return math.floor(math.deg(angle) + 0.5)
+end
+
+local function windy(): boolean
+  return sea.dials.wind > 0
+end
+
+local function swelling(): boolean
+  return sea.swells and windy()
+end
+
+local function units(value: number): string
+  return ("%.2f"):format(value)
+end
+
+-- A row that steps one sea dial through its choices and hands the water the
+-- result.
+local function seaRow(
+  label: string,
+  dial: Sea.Dial,
+  show: (value: number) -> string,
+  active: () -> boolean
+): Menu.Item
+  return {
+    label = label,
+    key = "",
+    value = function()
+      return show(sea.dials[dial])
+    end,
+    active = active,
+    change = function(step: number)
+      Sea.step(sea, dial, step)
+      Sea.apply(island.water, sea)
+    end,
+  }
 end
 
 -- Play, then the settings grouped by what they change. Each row names the
@@ -297,6 +335,53 @@ local menu = Menu.create({
           return passes.rate < 1
         end,
       },
+    },
+  },
+  {
+    title = "Sea",
+    items = {
+      {
+        label = "Swells",
+        key = "",
+        value = function()
+          return sea.swells and "On" or "Off, even wash"
+        end,
+        active = function()
+          return sea.swells
+        end,
+        change = function()
+          sea.swells = not sea.swells
+          Sea.apply(island.water, sea)
+        end,
+      },
+      seaRow("Wind", "wind", function(value: number)
+        return value > 0 and ("%.1f/s"):format(value) or "Calm"
+      end, windy),
+      {
+        label = "Wind direction",
+        key = "",
+        value = function()
+          return degrees(sea.heading) .. "°"
+        end,
+        active = windy,
+        hold = function(amount: number, dt: number)
+          Sea.turn(sea, amount * WIND_TURN * dt)
+        end,
+      },
+      seaRow("Swell height", "height", units, swelling),
+      seaRow("Swell length", "length", function(value: number)
+        return value .. " units"
+      end, swelling),
+      seaRow("Swell period", "period", function(value: number)
+        return value .. " s"
+      end, swelling),
+      seaRow("Shore wash", "wash", function(value: number)
+        return value > 0 and units(value) or "Still"
+      end, function()
+        return sea.dials.wash > 0
+      end),
+      seaRow("Foam band", "foam", units, always),
+      seaRow("Clear depth", "clarity", units, always),
     },
   },
   {
@@ -563,8 +648,8 @@ function love.update(dt: number)
     hold = playing and controls:down("jump"),
   }
   -- A swimmer rides the swells at their feet.
-  local sea = island.water:level(hiker.feet.x, hiker.feet.z)
-  if Hiker.update(hiker, intent, sea, dt) then
+  local waterline = island.water:level(hiker.feet.x, hiker.feet.z)
+  if Hiker.update(hiker, intent, waterline, dt) then
     focusPoint = nil
   end
 
@@ -592,10 +677,7 @@ function love.update(dt: number)
     settings.bandCenter = settings.bandCenter + (band - settings.bandCenter) * follow
   end
   lens.apply(camera, settings, focusDepth, height)
-  island.water:update(dt, {
-    x = 1.8,
-    z = 0.9,
-  })
+  island.water:update(dt, Sea.wind(sea))
 
   passes.elapsed = passes.elapsed + dt
   if passes.elapsed >= 0.5 then

@@ -1719,6 +1719,70 @@ local function verifyShoreWaves()
     }
     assert(not pcall(scene.waterSurface, spec), "invalid wave settings fail")
   end
+  -- getShore returns a copy with the defaults filled in.
+  local settings = pond:getShore()
+  assert(settings.period == 5 and settings.foam == 0.12 and settings.clarity == 0.6)
+  assert(settings.waves.height == 0.6 and settings.waves.length == 4, "getShore keeps the waves")
+  settings.waves.height = 5
+  assert(pond:getShore().waves.height == 0.6, "getShore returns a copy")
+  -- Without waves the surface is flat again, and its waterline runs straight
+  -- across the beach where the bed meets the resting level.
+  pond:setShore({ rise = 0 })
+  assert(pond:getShore().waves == nil, "setShore can remove the waves")
+  pond:update(0.1, wind)
+  for _, x in ipairs({ -3, -1, 2 }) do
+    assert(pond:level(x, 0) == pond:level(), "without waves the surface is flat")
+  end
+  local pixels = capture()
+  for z = -3, 3 do
+    local x = waterline(pixels, z)
+    assert(
+      x and math.abs(x) < 0.15,
+      ("the flat waterline meets the bed in row %d: %s"):format(z, tostring(x))
+    )
+  end
+  pixels:release()
+  -- Invalid settings fail and leave the water as it was.
+  for _, shore in ipairs({
+    { rise = 2 },
+    { rise = 0, foam = 0 },
+    { rise = 0, waves = { height = -1 } },
+    3,
+  }) do
+    assert(not pcall(pond.setShore, pond, shore), "invalid shore settings fail")
+  end
+  assert(pond:getShore().rise == 0 and pond:getShore().waves == nil)
+  -- The swells come back where they left off.
+  pond:setShore({
+    rise = 0,
+    waves = {
+      height = 0.6,
+      length = 4,
+      period = 2,
+    },
+  })
+  pond:update(0, wind)
+  low, high = math.huge, -math.huge
+  for i = 0, 80 do
+    local level = pond:level(-4 + i * 0.1, 0)
+    low, high = math.min(low, level), math.max(high, level)
+  end
+  assert(high - low > 0.25, "setShore can add swells")
+  followsSwells()
+  -- Changing the foam leaves the wash where it was.
+  pond:setShore({ rise = 0.2, period = 4 })
+  pond:update(1.3, wind)
+  local washed = pond:level()
+  pond:setShore({ rise = 0.2, period = 4, foam = 0.3 })
+  assert(pond:level() == washed, "a new setting keeps the wash in place")
+  -- Water created without a shore has none to change.
+  local plain = scene.waterSurface({
+    center = { x = 0, y = 0, z = 0 },
+    size = { x = 4, z = 4 },
+  })
+  assert(plain:getShore() == nil, "water without a shore has no shore settings")
+  assert(not pcall(plain.setShore, plain, { rise = 0 }), "setShore needs a shore")
+  plain:release()
   target:release()
   pond:release()
   world:release()

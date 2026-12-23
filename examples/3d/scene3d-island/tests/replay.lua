@@ -1,9 +1,9 @@
 -- Replay the island controls: walk and jump, turn and tilt the camera,
 -- cycle the pixel view, toggle tilt-shift and depth of field, change how much
--- stays in focus, refocus with a click, page through the settings menu,
--- orbit with a drag, change the lighting, hide the HUD and move the sun.
--- verify() also checks the menu, runs the hiker's moves in fresh islands and
--- counts shadow passes per profile.
+-- stays in focus, refocus with a click, page through the settings menu and
+-- change the sea, orbit with a drag, change the lighting, hide the HUD and
+-- move the sun. verify() also checks the menu and the sea settings, runs the
+-- hiker's moves in fresh islands and counts shadow passes per profile.
 local function verifyLens()
   local lens = require("lens")
   local settings = lens.defaults()
@@ -411,12 +411,72 @@ local function verifySun()
   assert(sun.azimuth >= 0 and sun.azimuth < 2 * math.pi, "the sun circles the island")
 end
 
+-- The sea page's dials stop at either end, the wind blows toward its
+-- heading, and the island's water follows the settings it is handed.
+local function verifySea()
+  local Sea = require("sea")
+  local sea = Sea.defaults()
+  local shore = Sea.shore(sea)
+  assert(shore.waves and shore.waves.height == 0.35, "the sea starts with swells")
+  assert(shore.rise == 0.06, "the swells run over a shallow wash")
+  for _ = 1, 10 do
+    Sea.step(sea, "wind", 1)
+  end
+  assert(sea.dials.wind == 2.5, "the wind stops at its strongest")
+  for _ = 1, 10 do
+    Sea.step(sea, "wind", -1)
+  end
+  assert(sea.dials.wind == 0, "the wind stops at calm")
+  Sea.step(sea, "wind", 1)
+  sea.heading = math.pi / 2
+  local wind = Sea.wind(sea)
+  assert(math.abs(wind.x) < 1e-9 and math.abs(wind.z - 0.5) < 1e-9, "the wind follows its heading")
+  Sea.turn(sea, 2 * math.pi)
+  assert(math.abs(sea.heading - math.pi / 2) < 1e-9, "a full turn keeps the heading")
+
+  local island = require("island").create()
+  local water = island.water
+  local function span()
+    local low, high = math.huge, -math.huge
+    for i = 0, 100 do
+      local level = water:level(-30 + i * 0.6, 20)
+      low, high = math.min(low, level), math.max(high, level)
+    end
+    return high - low
+  end
+  sea = Sea.defaults()
+  water:update(0.5, Sea.wind(sea))
+  assert(span() > 0.1, "the island's sea starts with swells")
+  sea.swells = false
+  Sea.apply(water, sea)
+  water:update(0.5, Sea.wind(sea))
+  assert(span() == 0, "turning the swells off leaves a flat sea")
+  assert(water:getShore().rise == 0.06, "the wash stays on")
+  sea.swells = true
+  Sea.step(sea, "height", 1)
+  Sea.step(sea, "foam", 1)
+  Sea.apply(water, sea)
+  water:update(0.5, Sea.wind(sea))
+  local settings = water:getShore()
+  assert(settings.waves and settings.waves.height == 0.5, "the water takes the new swell height")
+  assert(settings.foam == 0.2, "the water takes the new foam band")
+  assert(span() > 0.1, "the swells come back")
+  for _ = 1, 10 do
+    Sea.step(sea, "wind", -1)
+  end
+  water:update(0.5, Sea.wind(sea))
+  assert(span() == 0, "a calm leaves the swells flat")
+  water:release()
+  island.world:release()
+end
+
 local function verify()
   local island = require("island")
   assert(island.height(0, 0) > 2, "the hill rises in the middle")
   assert(island.height(20, 20) < 0, "the corners are under water")
   verifyLens()
   verifyMenu()
+  verifySea()
   verifySun()
   verifyHiker()
   verifyProfiles()
@@ -438,14 +498,20 @@ local TAPS = {
   [144] = "]",
   [150] = "t",
   -- Page Down opens the lens page. Pick tilt-shift and select it, turn to
-  -- the light page and step the profile, then go back to play.
+  -- the light page and step the profile, then turn to the sea page.
   [170] = "pagedown",
   [172] = "down",
   [174] = "return",
   [176] = "pagedown",
   [178] = "right",
   [180] = "pagedown",
-  [182] = "backspace",
+  -- On the sea page, turn the swells off, then pick the wind, calm it a
+  -- step and raise it again before going back to play.
+  [182] = "return",
+  [184] = "down",
+  [186] = "left",
+  [188] = "return",
+  [190] = "backspace",
   [240] = "1",
   [245] = "l",
   [250] = "h",

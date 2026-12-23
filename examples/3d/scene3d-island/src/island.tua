@@ -2,6 +2,7 @@
 -- pines, round trees, rocks, a cabin, a dock, a rock pillar out at sea, a
 -- hiker resting by the trail and five pieces of sea glass to find.
 local lowpoly = require("lowpoly")
+local Sea = require("sea")
 
 local point = lowpoly.point
 
@@ -523,16 +524,8 @@ local function create(): Island
     },
     shape = "ellipse",
     terrain = field,
-    -- Swells roll downwind and lap at the beach, over a slow, shallow wash.
-    shore = {
-      rise = 0.06,
-      period = 7,
-      waves = {
-        height = 0.35,
-        length = 5,
-        period = 3,
-      },
-    },
+    -- The settings page changes the sea from these starting settings.
+    shore = Sea.shore(Sea.defaults()),
   })
   return {
     world = world,

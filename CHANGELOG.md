@@ -55,8 +55,10 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   glides, climbs steep faces with limited stamina and swims, and each of
   five pieces of sea glass adds stamina for the climb to the summit. The
   movement guide shows how the controller reads its capsule contacts.
-  On a gamepad, L1 and R1 turn between play and pages of lens, light and
-  view settings that the D-pad picks and changes. Change the lens and
+  On a gamepad, L1 and R1 turn between play and pages of lens, light, sea
+  and view settings that the D-pad picks and changes. The sea page changes
+  the wind, turns the swells off for the flat wash and changes the foam and
+  clear depth. Change the lens and
   how much of the view stays in focus, move the sun and pull focus with a
   keyboard and mouse or a gamepad. Switch between
   four lighting profiles, or change shadow settings one at a time. The HUD
@@ -76,7 +78,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   current height. `waves = { height, length, period }` adds swells that
   travel with the wind and move the waterline unevenly along the beach;
   `pond:level(x, z)` returns their height at a point. The island's sea uses
-  both, and its swimmer rides the swells.
+  both, and its swimmer rides the swells. `pond:setShore(settings)` changes
+  the shore settings while the game runs, and `pond:getShore()` returns
+  them.
 - Forward LÖVE keyboard presses and releases to `input()` to catch short
   taps between polls. The bundled player supports both key and scancode
   bindings. Existing games can continue polling without callbacks.

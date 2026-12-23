@@ -206,6 +206,8 @@ Cell indices start at zero; each cell spans four grid corners. Water disturbance
 | `update(dt: number, wind: SceneWaterWind?)` | — | Advance waves, optionally with world-space wind. |
 | `texture(eye: ScenePoint, daylight: number?)` | `Canvas` | Get the surface canvas for the given eye. |
 | `setReflection(panorama: Image?\|Canvas)` | — | Borrow a panorama; omit to clear. |
+| `setShore(settings: SceneWaterShore)` | — | Replace the shore settings of water created with them. Omit `waves` for a flat surface. |
+| `getShore()` | `SceneWaterShore?` | A copy of the shore settings with defaults filled in; nil without a shore. |
 | `release()` | — | Dispose of surface resources. |
 
 ### SceneWakeEmitter

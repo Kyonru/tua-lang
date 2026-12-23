@@ -48,7 +48,7 @@ and the tilt-shift band stay on the hiker.
 | Shift + arrows | Light page | Move the sun around the island or up and down |
 | Wheel | View page | Zoom |
 | **Tab** | View page | Hide or show the HUD during play |
-| **Page Up**, **Page Down** | L1, R1 | Turn between play and the Lens, Light and View pages |
+| **Page Up**, **Page Down** | L1, R1 | Turn between play and the Lens, Light, Sea and View pages |
 | **Esc** | Menu, or L1 + Select | Quit |
 | Click | — | Focus on the clicked point |
 | **H** | — | Focus on the hiker again |
@@ -56,7 +56,9 @@ and the tilt-shift band stay on the hiker.
 
 On a settings page, the D-pad picks a setting with up and down and changes it
 with left and right. The bottom face button selects it, and the right one goes
-back to play. Start opens the last page used, or goes back to play.
+back to play. Start opens the last page used, or goes back to play. The Sea page
+changes the wind, turns the swells on or off and changes the
+[shore water](surfaces.md#change-the-shore-while-the-game-runs).
 
 In a 720-pixel window, the pixel view uses 90, 120, 180, 240 and 360 lines.
 On a 640×480 handheld it uses 60, 80, 120, 160 and 240. Each height divides

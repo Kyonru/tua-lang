@@ -1,0 +1,112 @@
+-- Sea settings: the wind over the island and how its shore water looks.
+-- The game keeps them in a plain table and hands the water its shore
+-- settings with water:setShore, so it can calm or roughen the sea while it
+-- runs.
+
+-- Settings that step through a list of choices:
+-- - wind: wind speed in units per second;
+-- - height: swell height from trough to crest at full wind;
+-- - length: distance between crests;
+-- - period: seconds between crests passing a point;
+-- - wash: how far the whole surface washes up and down the shore;
+-- - foam: how deep the foam band along the shore reaches;
+-- - clarity: how deep the water gets before it shows its full color.
+export type Dial = "wind" | "height" | "length" | "period" | "wash" | "foam" | "clarity"
+
+export type Settings = {
+  -- Swells that roll in with the wind. Off keeps a flat surface that only
+  -- washes up and down the shore.
+  swells: boolean,
+  -- The direction the wind blows toward, in radians from the X axis toward
+  -- Z.
+  heading: number,
+  dials: { [Dial]: number },
+}
+
+-- The choices for each dial, from least to most.
+local CHOICES: { [Dial]: { number } } = {
+  wind = { 0, 0.5, 1, 1.5, 2, 2.5 },
+  height = { 0.15, 0.25, 0.35, 0.5, 0.7 },
+  length = { 3, 4, 5, 7, 9 },
+  period = { 2, 3, 4, 5 },
+  wash = { 0, 0.03, 0.06, 0.12, 0.2 },
+  foam = { 0.06, 0.12, 0.2, 0.3 },
+  clarity = { 0.3, 0.6, 1, 1.5 },
+}
+-- Seconds for the wash to climb the shore and fall back.
+local WASH_PERIOD = 7
+
+-- A steady breeze raises swells that lap at the beach, over a slow, shallow
+-- wash.
+local function defaults(): Settings
+  return {
+    swells = true,
+    heading = 0.46,
+    dials = {
+      wind = 2,
+      height = 0.35,
+      length = 5,
+      period = 3,
+      wash = 0.06,
+      foam = 0.12,
+      clarity = 0.6,
+    },
+  }
+end
+
+-- Move a dial to its neighboring choice, stopping at either end. A value
+-- that is not one of the choices moves to the first.
+local function step(settings: Settings, dial: Dial, by: number)
+  local choices = CHOICES[dial]
+  local chosen = choices[1]
+  for index, choice in ipairs(choices) do
+    if choice == settings.dials[dial] then
+      chosen = choices[math.max(1, math.min(#choices, index + by))]
+    end
+  end
+  settings.dials[dial] = chosen
+end
+
+local function shore(settings: Settings): SceneWaterShore
+  local dials = settings.dials
+  return {
+    rise = dials.wash,
+    period = WASH_PERIOD,
+    foam = dials.foam,
+    clarity = dials.clarity,
+    waves = if settings.swells
+      then {
+        height = dials.height,
+        length = dials.length,
+        period = dials.period,
+      }
+      else nil,
+  }
+end
+
+local function wind(settings: Settings): SceneWaterWind
+  local speed = settings.dials.wind
+  return {
+    x = speed * math.cos(settings.heading),
+    z = speed * math.sin(settings.heading),
+  }
+end
+
+-- Turn the wind by an angle in radians.
+local function turn(settings: Settings, angle: number)
+  settings.heading = (settings.heading + angle) % (2 * math.pi)
+end
+
+local function apply(water: SceneWaterSurface, settings: Settings)
+  water:setShore(shore(settings))
+end
+
+return {
+  CHOICES = CHOICES,
+  defaults = defaults,
+  step = step,
+  shore = shore,
+  wind = wind,
+  turn = turn,
+  apply = apply,
+}

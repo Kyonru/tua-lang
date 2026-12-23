@@ -44,7 +44,7 @@ The settings pages group the settings by what they change. On a page, the
 D-pad or arrows pick a setting with up and down and change it with left and
 right, and the bottom face button or Enter selects it. The right face button
 or Backspace goes back to play. L2 and R2 still turn the camera. With the
-keyboard, each setting also has its own key:
+keyboard, the lens, light and view settings also have their own keys:
 
 | Page | Setting | Key | Choices |
 | --- | --- | --- | --- |
@@ -58,6 +58,13 @@ keyboard, each setting also has its own key:
 | Light | Edges | 3 | Soft or hard |
 | Light | Hiker shadow | 4 | A cast shadow or a disc |
 | Light | Sun direction, Sun height | Shift + arrows | Hold to move the sun around the island or up and down |
+| Sea | Swells | — | On, or off for the flat surface that only washes up and down the shore |
+| Sea | Wind | — | Calm, or up to 2.5 units per second. Stronger wind raises higher swells |
+| Sea | Wind direction | — | Hold to turn the wind, and the swells with it |
+| Sea | Swell height, length, period | — | Height at full wind, distance between crests, and seconds between crests |
+| Sea | Shore wash | — | How far the whole sea washes up and down the beach |
+| Sea | Foam band | — | How deep the foam along the shore reaches |
+| Sea | Clear depth | — | How deep the water gets before it shows its full color |
 | View | Distance | Mouse wheel | Hold to zoom |
 | View | Camera height | Q + E + arrows | Hold to tilt the camera |
 | View | HUD in play | Tab | Shown or hidden. Settings pages always show |
@@ -105,6 +112,7 @@ for what each setting costs.
 | `src/sunlight.tua` | Moves the sun and warms its color near the horizon |
 | `src/lighting.tua` | The lighting profiles and the settings that change them |
 | `src/menu.tua` | The settings pages: turns between them and routes the D-pad to the selected setting |
+| `src/sea.tua` | The wind and the shore water settings that the sea page changes |
 | `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips and the sea glass count |
 | `src/main.tua` | Input, the settings pages, the camera that follows the hiker, and focus easing |
 

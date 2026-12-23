@@ -159,42 +159,62 @@ local function waveTextures()
   return waveNoise, wavePull
 end
 
+-- Check shore settings and fill in their defaults.
+local function readShore(shore)
+  assert(type(shore) == "table", "expected shore settings")
+  local settings = {
+    rise = shore.rise,
+    period = shore.period or 5,
+    foam = shore.foam or 0.12,
+    clarity = shore.clarity or 0.6,
+  }
+  assert(
+    finite(settings.rise) and settings.rise >= 0 and settings.rise <= 1,
+    "shore rise must be from 0 to 1"
+  )
+  assert(finite(settings.period) and settings.period > 0, "shore period must be positive")
+  assert(finite(settings.foam) and settings.foam > 0, "shore foam must be positive")
+  assert(finite(settings.clarity) and settings.clarity >= 0, "shore clarity must not be negative")
+  if shore.waves ~= nil then
+    assert(type(shore.waves) == "table", "expected wave settings")
+    local waves = {
+      height = shore.waves.height,
+      length = shore.waves.length or 4,
+      period = shore.waves.period or 3,
+    }
+    assert(finite(waves.height) and waves.height >= 0, "wave height must not be negative")
+    assert(finite(waves.length) and waves.length > 0, "wave length must be positive")
+    assert(finite(waves.period) and waves.period > 0, "wave period must be positive")
+    settings.waves = waves
+  end
+  return settings
+end
+
+local function copyShore(shore)
+  local waves = shore.waves
+  return {
+    rise = shore.rise,
+    period = shore.period,
+    foam = shore.foam,
+    clarity = shore.clarity,
+    waves = waves and {
+      height = waves.height,
+      length = waves.length,
+      period = waves.period,
+    } or nil,
+  }
+end
+
 local function create(spec, indexedMesh)
   local c, size = spec.center, spec.size
   assert(c and finite(c.x) and finite(c.y) and finite(c.z), "waterSurface needs a finite center")
   assert(size and finite(size.x) and size.x > 0 and finite(size.z) and size.z > 0, "expected positive water extents")
   assert(spec.shape == nil or spec.shape == "ellipse", "unsupported water shape")
-  local shore = spec.shore
-  local shoreRise, shorePeriod, shoreFoam, shoreClarity = 0, 5, 0.12, 0.6
-  local waves
-  if shore ~= nil then
-    assert(type(shore) == "table", "expected shore settings")
-    shoreRise = shore.rise
-    shorePeriod = shore.period or shorePeriod
-    shoreFoam = shore.foam or shoreFoam
-    shoreClarity = shore.clarity or shoreClarity
-    assert(
-      finite(shoreRise) and shoreRise >= 0 and shoreRise <= 1,
-      "shore rise must be from 0 to 1"
-    )
-    assert(finite(shorePeriod) and shorePeriod > 0, "shore period must be positive")
-    assert(finite(shoreFoam) and shoreFoam > 0, "shore foam must be positive")
-    assert(finite(shoreClarity) and shoreClarity >= 0, "shore clarity must not be negative")
-    if shore.waves ~= nil then
-      assert(type(shore.waves) == "table", "expected wave settings")
-      waves = {
-        height = shore.waves.height,
-        length = shore.waves.length or 4,
-        period = shore.waves.period or 3,
-      }
-      assert(finite(waves.height) and waves.height >= 0, "wave height must not be negative")
-      assert(finite(waves.length) and waves.length > 0, "wave length must be positive")
-      assert(finite(waves.period) and waves.period > 0, "wave period must be positive")
-    end
-  end
+  local shore = spec.shore ~= nil and readShore(spec.shore) or nil
+  local waves = shore and shore.waves
   local cx, cz, level, rx, rz = c.x, c.z, c.y, size.x / 2, size.z / 2
   -- Current offset of the surface from its resting level.
-  local rise = shore and shoreRise * washLevel(0) or 0
+  local rise = shore and shore.rise * washLevel(0) or 0
   local terrain = spec.terrain
   assert(terrain == nil or type(terrain.surface) == "function", "expected a heightfield")
   local function ground(x, z)
@@ -207,10 +227,19 @@ local function create(spec, indexedMesh)
   -- Wave state shared with the shore pass: each swell's travel direction,
   -- wave number and phase, and its current height from crest to center.
   local swellX, swellZ, swellK, swellPhase, swellLift = {}, {}, {}, {}, {}
-  for i, swell in ipairs(SWELLS) do
-    swellX[i], swellZ[i], swellPhase[i], swellLift[i] = 1, 0, 0, 0
-    swellK[i] = waves and 2 * math.pi / (waves.length * swell.length) or 0
+  local phase, directionX, directionZ, windStrength = 0, 1, 0, 0
+  local function refreshSwells()
+    for i, swell in ipairs(SWELLS) do
+      local turn = swell.turn
+      swellX[i] = directionX * math.cos(turn) - directionZ * math.sin(turn)
+      swellZ[i] = directionX * math.sin(turn) + directionZ * math.cos(turn)
+      swellK[i] = waves and 2 * math.pi / (waves.length * swell.length) or 0
+      -- The wind sets how high they stand.
+      swellLift[i] = waves and waves.height / 2 * swell.share * windStrength or 0
+      swellPhase[i] = swellPhase[i] or 0
+    end
   end
+  refreshSwells()
   local function waveAt(x, z)
     if not waves then
       return 0
@@ -243,17 +272,22 @@ local function create(spec, indexedMesh)
       end
     end
   end
-  local vertices, indices
-  if waves then
-    -- Waves need vertices to move: about five per shortest swell, up to a
-    -- 128 by 128 grid.
-    local spacing = waves.length * SWELLS[#SWELLS].length / 5
-    local cells = math.max(16, math.min(128, math.ceil(2 * math.max(rx, rz) / spacing)))
-    vertices, indices = waveGrid(rx, rz, cells)
-  else
+  -- Waves need vertices to move: about five per shortest swell, up to a 128
+  -- by 128 grid. Without waves a flat fan of 32 triangles covers the water.
+  local function gridCells(settings)
+    if not settings then
+      return 0
+    end
+    local spacing = settings.length * SWELLS[#SWELLS].length / 5
+    return math.max(16, math.min(128, math.ceil(2 * math.max(rx, rz) / spacing)))
+  end
+  local function surfaceGeometry(cells)
+    if cells > 0 then
+      return waveGrid(rx, rz, cells)
+    end
     local normal = { x = 0, y = 1, z = 0 }
-    vertices = { { position = { x = 0, y = 0, z = 0 }, normal = normal, u = 0.5, v = 0.5 } }
-    indices = {}
+    local vertices = { { position = { x = 0, y = 0, z = 0 }, normal = normal, u = 0.5, v = 0.5 } }
+    local indices = {}
     for i = 0, 31 do
       local angle = 2 * math.pi * i / 32
       local x, z = math.cos(angle), math.sin(angle)
@@ -267,6 +301,7 @@ local function create(spec, indexedMesh)
       indices[#indices + 1] = 2 + (i + 1) % 32
       indices[#indices + 1] = 2 + i
     end
+    return vertices, indices
   end
   local g = love.graphics
   local surfaceScale = 3
@@ -283,6 +318,8 @@ local function create(spec, indexedMesh)
     version = version + 1
   end
   setReflection(nil, spec.reflection)
+  local meshCells = gridCells(waves)
+  local vertices, indices = surfaceGeometry(meshCells)
   local mesh = indexedMesh(canvas, vertices, indices, true)
   local center = { x = cx, y = level + rise, z = cz }
   local pose = { position = center }
@@ -339,7 +376,6 @@ local function create(spec, indexedMesh)
     return { move = move }
   end
   local dirty = true
-  local phase, directionX, directionZ, windStrength = 0, 1, 0, 0
   local washTime, shoreClock, waveScroll = 0, 0, 0
   local function update(_, dt, wind)
     assert(live and finite(dt) and dt >= 0, "expected a live surface and nonnegative dt")
@@ -355,25 +391,22 @@ local function create(spec, indexedMesh)
     windStrength = math.min(1, speed * 0.4)
     phase = (phase + speed * dt) % (20 * math.pi)
     if shore then
-      washTime = (washTime + dt) % shorePeriod
+      washTime = (washTime + dt) % shore.period
       shoreClock = (shoreClock + dt) % (40 * math.pi)
-      rise = shoreRise * washLevel(washTime / shorePeriod)
+      rise = shore.rise * washLevel(washTime / shore.period)
       center.y = level + rise
       -- Waves drift downwind, faster in a stronger wind.
       waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength)) % 1
     end
     if waves then
       -- Swells travel downwind. A shorter swell takes less time per wave, as
-      -- on deep water, and the wind sets how high they stand.
+      -- on deep water.
       for i, swell in ipairs(SWELLS) do
-        local turn = swell.turn
-        swellX[i] = directionX * math.cos(turn) - directionZ * math.sin(turn)
-        swellZ[i] = directionX * math.sin(turn) + directionZ * math.cos(turn)
-        swellLift[i] = waves.height / 2 * swell.share * windStrength
         local seconds = waves.period * math.sqrt(swell.length)
         swellPhase[i] = (swellPhase[i] + 2 * math.pi * dt / seconds) % (2 * math.pi)
       end
     end
+    refreshSwells()
     elapsed = math.min(0.15, elapsed + dt)
     while elapsed >= 0.05 do
       elapsed = elapsed - 0.05
@@ -451,7 +484,7 @@ local function create(spec, indexedMesh)
   end
   -- Settings for the scene's depth-reading water pass.
   local function bindShore(_, target)
-    foamSettings[1], foamSettings[2] = shoreFoam, shoreClarity
+    foamSettings[1], foamSettings[2] = shore.foam, shore.clarity
     foamSettings[3], foamSettings[4] = shoreClock, light
     flow[1], flow[2], flow[3], flow[4] = directionX, directionZ, waveScroll, windStrength
     target:send("shoreFoam", foamSettings)
@@ -471,6 +504,30 @@ local function create(spec, indexedMesh)
     target:send("swellAmp", swellAmp)
     target:send("swellK", swellNumbers)
     target:send("swellPhase", swellPhases)
+  end
+  -- Change the shore settings in place. The wash keeps its place in time,
+  -- and the surface switches between a flat fan and a wave grid as needed.
+  local function setShore(_, settings)
+    assert(live, "water surface was released")
+    assert(shore, "setShore needs a surface created with shore settings")
+    local changed = readShore(settings)
+    local cells = gridCells(changed.waves)
+    if cells ~= meshCells then
+      -- Build the new surface before releasing the old one.
+      local nextVertices, nextIndices = surfaceGeometry(cells)
+      local replacement = indexedMesh(canvas, nextVertices, nextIndices, true)
+      mesh:release()
+      mesh, meshCells = replacement, cells
+    end
+    shore, waves = changed, changed.waves
+    washTime = washTime % shore.period
+    rise = shore.rise * washLevel(washTime / shore.period)
+    center.y = level + rise
+    refreshSwells()
+  end
+  local function getShore()
+    assert(live, "water surface was released")
+    return shore and copyShore(shore) or nil
   end
   local function release()
     if not live then return end
@@ -501,6 +558,8 @@ local function create(spec, indexedMesh)
     release = release,
     texture = texture,
     setReflection = setReflection,
+    setShore = setShore,
+    getShore = getShore,
   }
 end
 return { create = create }

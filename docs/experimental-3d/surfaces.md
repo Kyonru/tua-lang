@@ -332,6 +332,28 @@ layers and the lens holds the moving surface.
 A surface with swells is a grid of about five vertices per shortest swell, up to 128 by 128
 cells across the whole water. Longer swells need fewer cells.
 
+### Change the shore while the game runs
+
+`pond:setShore(settings)` replaces the shore settings of water created with them, for
+example to calm the sea at night or raise it for a storm. It takes the same table as
+`shore`, so leave out `waves` to return to a flat surface that only washes up and down. The
+wash and the swells keep their place in time, so changing the foam or the swell height
+does not restart them. `pond:getShore()` returns a copy of the current settings with the
+defaults filled in.
+
+```tua
+-- Calm the sea: keep the wash and the foam, and drop the swells.
+local shore = sea:getShore()
+if shore then
+  shore.waves = nil
+  sea:setShore(shore)
+end
+```
+
+Adding or removing `waves` rebuilds the surface between a flat disc and the wave grid, as
+can changing the swell `length`; other settings change in place. Invalid settings raise
+an error and leave the water as it was. Water created without `shore` has none to change.
+
 ## Draw foliage with a cutout material
 
 Create the material once and share it across plants. A horizontal ramp selects the
