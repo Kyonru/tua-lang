@@ -23,30 +23,37 @@ local function backend()
     end,
   }
 end
-local Layout = require("staging_layout")
-local mara = Layout.resolve("cast.mara.name", "staging.mara.left")
-local ivo = Layout.resolve("cast.ivo.name", "staging.ivo.right")
-local center = Layout.resolve("cast.mara.name", "staging.mara.center")
+local Staging = require("staging_layout")
+local mara = Staging.resolve("cast.mara.name", "staging.mara.left")
+local ivo = Staging.resolve("cast.ivo.name", "staging.ivo.right")
+local center = Staging.resolve("cast.mara.name", "staging.mara.center")
 assert(mara.portrait == "left" and ivo.portrait == "right")
 assert(ivo.y == 0.7, "scene override")
 assert(center.anchor == "screen" and center.y == 0 and center.portrait == "left")
-assert(Layout.resolve("cast.beacon.name").portrait == "none")
+assert(Staging.resolve("cast.beacon.name").portrait == "none")
 center.x = 0
-assert(Layout.resolve("cast.mara.name", "staging.mara.center").x == 0.5)
+assert(Staging.resolve("cast.mara.name", "staging.mara.center").x == 0.5)
 for _, size in ipairs({ { 640, 480 }, { 1120, 720 } }) do
-  local left = Layout.geometry(mara, size[1], size[2], false)
-  local right = Layout.geometry(ivo, size[1], size[2], false)
-  local middle = Layout.geometry(
-    Layout.resolve("cast.mara.name", "staging.mara.center"),
+  local left = Staging.geometry(mara, size[1], size[2], false)
+  local right = Staging.geometry(ivo, size[1], size[2], false)
+  local middle = Staging.geometry(
+    Staging.resolve("cast.mara.name", "staging.mara.center"),
     size[1],
     size[2],
     false
   )
-  assert(left.x < right.x and middle.y < left.y)
-  assert(left.y + left.height < left.portraitY)
-  assert(right.x + right.width <= size[1] - 32)
+  assert(left.bounds.x < right.bounds.x and middle.bounds.y < left.bounds.y)
+  assert(left.bounds.y + left.bounds.height < left.left.y)
+  assert(right.bounds.x + right.bounds.width <= size[1] - 32)
   assert(middle.tailX == nil and left.tailX ~= nil)
+  assert(left.tailX == left.left:center() and right.tailX == right.right:center())
+  assert(left.captions.y == left.left.y + left.left.height + 8)
 end
+local stage = Staging.new()
+local cached = stage("cast.ivo.name", "intro", 800, 600, false)
+assert(stage("cast.ivo.name", "intro", 800, 600, false) == cached)
+assert(stage("cast.ivo.name", "intro", 799, 600, false).right.width == 80)
+assert(stage("cast.ivo.name", "intro", 800, 600, true).right.width == 112)
 local host = Controller.new(backend(), backend(), "staging")
 host.settings.reducedMotion = true
 host.update(0)

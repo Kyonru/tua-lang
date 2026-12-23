@@ -136,10 +136,13 @@ the screen closes. Use `choice.bounds` for the whole highlight.
 | Translation, font metrics, spacing or other values read by the callback | Call `reply:invalidate()` and arrange again |
 | Reveal, scroll, tint or motion | Reuse the full text's measured bounds. Draw just the visible part |
 
-The [dialogue showcase](dialogue/showcase.md) keeps rich glyph positions,
+The [dialogue showcase](dialogue/showcase.md#use-layout-for-a-dialogue-screen) keeps rich glyph positions,
 choice labels and the selected disabled reason in one column. It uses the
-same measured rows for highlights and scrolling. See
-[the layout code](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/text_layout.tua).
+same measured rows for highlights and scrolling. The
+[panel row](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
+allocates the available width to the
+[text column](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/text_layout.tua)
+after reserving any portrait space.
 
 ### Measurement reference
 

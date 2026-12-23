@@ -1,5 +1,5 @@
 -- Host-owned layout data: stable speaker keys, never translated names or portrait filenames.
-export type Layout = {
+export type Staging = {
   portrait: "left" | "right" | "none",
   anchor: "screen" | "actor",
   x: number,
@@ -11,7 +11,7 @@ type Override = {
   x: number?,
   y: number?,
 }
-local defaults: Layout = { portrait = "none", anchor = "screen", x = 0.5, y = 0.65 }
+local defaults: Staging = { portrait = "none", anchor = "screen", x = 0.5, y = 0.65 }
 local characters: { [string]: Override } = {
   ["cast.mara.name"] = { portrait = "left", anchor = "actor", x = 0.08, y = 1 },
   ["cast.ivo.name"] = { portrait = "right", anchor = "actor", x = 0.92, y = 1 },
@@ -23,7 +23,7 @@ local scene: { [string]: Override } = { ["cast.ivo.name"] = { y = 0.7 } }
 local lines: { [string]: Override } = {
   ["staging.mara.center"] = { anchor = "screen", x = 0.5, y = 0 },
 }
-local function merge(base: Layout, override: Override | nil): Layout
+local function merge(base: Staging, override: Override | nil): Staging
   if override == nil then
     return { portrait = base.portrait, anchor = base.anchor, x = base.x, y = base.y }
   end
@@ -34,32 +34,67 @@ local function merge(base: Layout, override: Override | nil): Layout
     y = override.y or base.y,
   }
 end
-local function resolve(speakerKey: string | nil, textId: string | nil): Layout
+local function resolve(speakerKey: string | nil, textId: string | nil): Staging
   local layout = merge(defaults, characters[speakerKey or ""])
   layout = merge(layout, scene[speakerKey or ""])
   return merge(layout, lines[textId or ""])
 end
-local function geometry(layout: Layout, width: number, height: number, choice: boolean)
-  local portraitSize = width < 800 and 80 or 112
-  local portraitY = height - 72 - portraitSize
-  local top = 136
-  local bottom = portraitY - 24
-  local w = math.min(width - 128, choice and 620 or 580)
-  local h = math.min(choice and 250 or 190, bottom - top - (choice and 0 or 20))
-  -- The normalized position describes the available travel of the whole box, not its center.
-  local x = 32 + (width - 64 - w) * math.max(0, math.min(1, layout.x))
-  local y = top + (bottom - top - h) * math.max(0, math.min(1, layout.y))
-  local targetX = layout.portrait == "right" and width - 32 - portraitSize / 2
-    or 32 + portraitSize / 2
+type Stage = {
+  bounds: LayoutRect,
+  tailX: number?,
+  tailY: number?,
+  left: LayoutRect,
+  right: LayoutRect,
+  captions: LayoutRect,
+}
+local function geometry(layout: Staging, width: number, height: number, choice: boolean): Stage
+  local screen = Layout.rect(0, 0, width, height)
+  local stage = screen:inset({ left = 32, right = 32, top = 136, bottom = 72 })
+  local size = width < 800 and 80 or 112
+  local left = stage:align(size, size, "bottomLeft")
+  local right = stage:align(size, size, "bottomRight")
+  local captions = screen:inset({ left = 32, right = 32, top = left.y + size + 8 })
+  local speech = stage:inset({ bottom = size + 24 })
+  local w = math.min(math.max(0, speech.width - 64), choice and 620 or 580)
+  local h = math.min(choice and 250 or 190, math.max(0, speech.height - (choice and 0 or 20)))
+  -- A normalized anchor describes the available travel of the whole bubble.
+  local x = speech.x + (speech.width - w) * math.max(0, math.min(1, layout.x))
+  local y = speech.y + (speech.height - h) * math.max(0, math.min(1, layout.y))
+  local actor = layout.portrait == "right" and right or left
+  local targetX = actor:center()
   return {
-    x = x,
-    y = y,
-    width = w,
-    height = h,
+    bounds = Layout.rect(x, y, w, h),
     tailX = layout.anchor == "actor" and targetX or nil,
-    tailY = layout.anchor == "actor" and portraitY or nil,
-    portraitSize = portraitSize,
-    portraitY = portraitY,
+    tailY = layout.anchor == "actor" and actor.y or nil,
+    left = left,
+    right = right,
+    captions = captions,
   }
 end
-return { resolve = resolve, geometry = geometry }
+
+local function new()
+  local lastSpeaker, lastText = "", ""
+  local lastWidth, lastHeight = 0, 0
+  local lastChoice = false
+  local current: Stage? = nil
+  return function(speaker: string?, text: string?, width: number, height: number, choice: boolean)
+    local cached = current
+    if
+      cached
+      and (speaker or "") == lastSpeaker
+      and (text or "") == lastText
+      and width == lastWidth
+      and height == lastHeight
+      and choice == lastChoice
+    then
+      return cached
+    end
+    local nextStage = geometry(resolve(speaker, text), width, height, choice)
+    lastSpeaker, lastText = speaker or "", text or ""
+    lastWidth, lastHeight, lastChoice = width, height, choice
+    current = nextStage
+    return nextStage
+  end
+end
+
+return { resolve = resolve, geometry = geometry, new = new }

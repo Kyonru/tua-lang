@@ -3,19 +3,13 @@ local Theme = require("theme")
 local Frames = require("frames")
 local RichStyles = require("rich_styles")
 local TextLayout = require("text_layout")
+local Panel = require("panel_layout")
 local Portraits = require("portraits")
 local FontCache = require("font_cache")
 export type Run = TextLayout.Run
 export type Cluster = TextLayout.Cluster
 export type Node = TextLayout.Node
-export type Placement = {
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  tailX: number?,
-  tailY: number?,
-}
+export type Placement = Panel.Placement
 local function new()
   local portraits = Portraits.new()
   local fonts = FontCache.new()
@@ -28,10 +22,9 @@ local function new()
   local label = fonts.get("assets/fonts/manrope.ttf", 12)
   local disposed = false
   local clock = 0
-  local conversation = TextLayout.new(fonts.get, label)
-  local radio = TextLayout.new(fonts.get, label)
-  local lastSpeaker, speakerWidth = "", 0
-  local lastViewport = 0
+  local conversation = Panel.new(fonts.get, label, nameFont)
+  local radio = Panel.new(fonts.get, label, nameFont)
+  local lastWidth, lastHeight = 0, 0
   local function update(dt: number)
     clock += dt
   end
@@ -58,43 +51,10 @@ local function new()
     local announcement = mode == "announcement"
     local transmission = mode == "radio" or mode == "terminal" or announcement
     local minimal = mode == "subtitles"
-    local w = math.min(width - 64, transmission and 620 or (mode == "bubble" and 720 or 940))
-    if mode == "tactics" then
-      w = math.min(width - 64, 680)
-    end
-    local h = math.min(mode == "bubble" and 340 or 320, height - 210)
-    local x = (width - w) / 2
-    local y = height - h - 84
-    if mode == "radio" or mode == "terminal" then
-      x = width - w - 32
-    end
-    if mode == "bubble" then
-      x = math.max(32, (width - w) / 2 - 40)
-    end
-    if announcement then
-      w = math.min(width - 64, 440)
-      x = width - w - 32
-      y = 112
-      h = 100
-    end
-    if placement then
-      x = placement.x
-      y = placement.y
-      w = placement.width
-      h = placement.height
-    end
     local portrait = node.portrait
-    local hasPortrait = portrait ~= nil and portraitPosition ~= "none" and not announcement
-    local side = hasPortrait and (portraitPosition == "left" or portraitPosition == "right")
-    local portraitSize = width < 800 and 88 or 128
-    local inset = side and portraitSize + 24 or 0
-    local tx = x + 28 + (side and portraitPosition == "left" and inset or 0)
-    local tw = w - 56 - inset
-    if mode == "terminal" then
-      tx += 28
-      tw -= 28
+    if not portrait or announcement then
+      portraitPosition = "none"
     end
-    tw = math.max(0, tw)
     local font = mode == "bubble" and literary or body
     local fontSize = mode == "bubble" and 22 or 21
     if mode == "tactics" then
@@ -122,32 +82,25 @@ local function new()
       choiceFont = compact
       lineHeight = 26
     end
-    local layout = announcement and radio or conversation
-    local glyphs, rows, textHeight, contentHeight, reflow =
-      layout(node, clusters, font, fontSize, lineHeight, choiceFont, tw, math.max(0, h), selected)
-    if placement == nil and not announcement and #node.options == 0 then
-      h = math.min(h, math.max(side and portraitSize + 56 or 180, textHeight + 110))
-      y = height - h - 84
-    end
-    if placement == nil and reserveAnnouncement and height < 650 then
-      y = math.max(y, 226)
-      h = height - 84 - y
-    end
-    local framed = mode == "mythic" or mode == "tactics"
-    if placement == nil and framed and y < 146 then
-      y = 146
-      h = height - 84 - y
-    end
-    local ty = y + (announcement and 42 or (framed and 48 or 72))
-    local viewport = h - (announcement and 50 or (framed and 86 or 110))
-    if placement then
-      ty = y + 50
-      viewport = h - 86
-    end
     local speaker = node.speaker or (#node.options > 0 and "YOUR REPLY" or "THE CROSSING")
     if transmission then
       speaker = "CH. 07  /  " .. speaker
     end
+    local layout = announcement and radio or conversation
+    local glyphs, rows, reflow =
+      layout.update(node, clusters, font, fontSize, lineHeight, choiceFont, selected)
+    layout.arrange(
+      width,
+      height,
+      mode,
+      portraitPosition,
+      reserveAnnouncement,
+      #rows > 0,
+      placement,
+      speaker
+    )
+    local x, y, w, h = layout.panel:unpack()
+    local tx, ty, tw, viewport = layout.viewport:unpack()
     love.graphics.push("all")
     if not minimal then
       love.graphics.setColor(theme.panel)
@@ -194,45 +147,25 @@ local function new()
         )
       end
     end
-    if framed and speaker ~= lastSpeaker then
-      lastSpeaker = speaker
-      speakerWidth = nameFont:getWidth(speaker)
-    end
-    local namedFrame = Frames.draw(mode, x, y, w, h, tx, tw, speaker, nameFont, speakerWidth)
-    if hasPortrait and portrait then
-      local px = portraitPosition == "right" and x + w - 28 - portraitSize or x + 28
-      if mode == "terminal" and portraitPosition == "left" then
-        px += 28
-      end
-      local py = y + 28
-      if portraitPosition == "above" then
-        portraitSize = 80
-        px = x + w - 108
-        py = y - 68
-      end
-      local bust = (mode == "panel" or mode == "mythic") and width >= 800 and side
-      if bust then
-        local renderedSize = portraitSize + 28
-        px = portraitPosition == "right" and x + w - renderedSize - 6 or x + 6
-        py = y - 35
-        portraits.draw(portrait, node.expression or "", px, py, renderedSize)
-      else
-        portraits.draw(portrait, node.expression or "", px, py, portraitSize)
-      end
+    local namedFrame = Frames.draw(mode, layout.panel, layout.nameplate, speaker, nameFont)
+    if portrait and portraitPosition ~= "none" then
+      local slot = layout.portrait
+      portraits.draw(portrait, node.expression or "", slot.x, slot.y, slot.width)
     end
     love.graphics.setColor(theme.accent)
     love.graphics.setFont(announcement and label or nameFont)
     if not namedFrame then
-      love.graphics.print(speaker, tx, y + 25)
+      love.graphics.print(speaker, layout.nameplate.x, layout.nameplate.y)
     end
-    local maxScroll = math.max(0, contentHeight - viewport)
+    local maxScroll = math.max(0, layout.content.height - viewport)
     local focus = rows[selected]
-    if focus and (reflow or lastViewport ~= viewport) then
+    if focus and (reflow or lastWidth ~= tw or lastHeight ~= viewport) then
       local bounds = focus.group.bounds
-      scroll = math.min(bounds.y, math.max(scroll, bounds.y + bounds.height - viewport))
+      local top = bounds.y - ty
+      scroll = math.min(top, math.max(scroll, top + bounds.height - viewport))
     end
     if not announcement then
-      lastViewport = viewport
+      lastWidth, lastHeight = tw, viewport
     end
     scroll = math.max(0, math.min(scroll, maxScroll))
     love.graphics.intersectScissor(tx - 4, ty - 4, tw + 8, viewport + 4)
@@ -266,7 +199,7 @@ local function new()
     for index, row in ipairs(rows) do
       local option = node.options[index]
       local bounds = row.group.bounds
-      local ry = ty + bounds.y - scroll
+      local ry = bounds.y - scroll
       if index == selected then
         if not minimal then
           love.graphics.setColor(theme.focus)
@@ -281,11 +214,11 @@ local function new()
       love.graphics.setFont(row.font)
       love.graphics.setColor(option.enabled == false and theme.muted or theme.text)
       local text = row.text.bounds
-      love.graphics.printf(option.text, tx + text.x, ty + text.y - scroll, text.width)
+      love.graphics.printf(option.text, text.x, text.y - scroll, text.width)
       if row.reason.visible and option.reason then
         local reason = row.reason.bounds
         love.graphics.setFont(label)
-        love.graphics.printf(option.reason, tx + reason.x, ty + reason.y - scroll, reason.width)
+        love.graphics.printf(option.reason, reason.x, reason.y - scroll, reason.width)
       end
     end
     love.graphics.setScissor()
@@ -293,13 +226,13 @@ local function new()
     love.graphics.setColor(theme.muted)
     if not announcement then
       local hint = #rows > 0 and "↑ ↓  Choose     ENTER  Confirm" or "SPACE  Continue"
-      love.graphics.print(hint, tx, y + h - 27)
+      love.graphics.print(hint, layout.hint.x, layout.hint.y)
       if maxScroll > 0 then
         love.graphics.printf(
           "[ / ] SCROLL",
-          tx,
-          y + h - 27,
-          mode == "tactics" and tw - 20 or tw,
+          layout.hint.x,
+          layout.hint.y,
+          layout.hint.width,
           "right"
         )
       end
@@ -315,15 +248,15 @@ local function new()
     portraits.dispose()
     fonts.dispose()
   end
-  local function portrait(id: string, x: number, y: number, size: number, active: boolean)
+  local function portrait(id: string, slot: LayoutRect, active: boolean)
     if disposed then
       return
     end
     love.graphics.push("all")
-    portraits.draw(id, "", x, y, size)
+    portraits.draw(id, "", slot.x, slot.y, slot.width)
     if not active then
       love.graphics.setColor(0.075, 0.105, 0.12, 0.48)
-      love.graphics.rectangle("fill", x, y, size, size, 3, 3)
+      love.graphics.rectangle("fill", slot.x, slot.y, slot.width, slot.height, 3, 3)
     end
     love.graphics.pop()
   end

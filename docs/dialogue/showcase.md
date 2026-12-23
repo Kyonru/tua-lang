@@ -59,7 +59,44 @@ save: use the [durable-action recipe](https://github.com/kyonru/tua-lang/tree/ma
 when dialogue changes persistent inventory or rewards. Host preferences, transcript
 privacy and external effects remain the game's responsibility.
 
-### Borrow one adapter at a time
+## Use Layout for a dialogue screen
+
+Beacon Harbor is the framework example for responsive dialogue. Each channel
+keeps its own [Layout](../layout.md) tree, so a radio announcement can appear
+without moving the conversation's selection. Try **O** to move the portrait,
+**L** to change language, then resize the window. The portrait slot changes
+the width available for the full line and its replies.
+
+1. [Panel layout](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
+   reserves space for the terminal rail and portrait. The middle column holds
+   the heading, [measured text and choices](../layout.md#measure-wrapped-text)
+   and space for the input hint.
+2. [The presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+   draws into the resulting rectangles. The game controls clipping, scroll,
+   portrait art, speech tails and which glyphs have appeared.
+3. [Character staging](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/staging_layout.tua)
+   anchors the bubble to a speaker or the screen. The
+   [transcript](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/transcript.tua)
+   reuses the same button bounds for drawing and clicks.
+
+## Draw dialogue manually
+
+If your game already owns the screen layout, start with
+[first-conversation](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/first-conversation/src/main.tua).
+Its `love.draw` reads a snapshot, prints the line and numbers the replies
+using ordinary LÖVE coordinates. The input handler passes the selected
+option's ID to `player:choose()`. This project uses no Layout helper.
+
+```sh
+cd examples/dialogue/first-conversation
+tua build
+love build
+```
+
+Press **Space**, choose **1** or **2**, then press **Space** to finish.
+The [first dialogue tutorial](../tutorials/first-dialogue.md) walks through both files.
+
+## Borrow one adapter at a time
 
 | Need | Start with |
 | --- | --- |

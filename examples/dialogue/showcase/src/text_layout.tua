@@ -129,21 +129,18 @@ local function new(getFont: GetFont, label: Font)
   local rows: { Row } = {}
   local choices = Layout.column({ height = Layout.fit, gap = 6, padding = { bottom = 6 } })
   local content = Layout.column({ height = Layout.fit, children = { line, choices } })
-  local area = Layout.rect(0, 0, 0, 0)
   local previous: Readonly<{ Cluster }>? = nil
   local lastFont: Font? = nil
   local lastChoice: Font? = nil
   local lastSize, lastStep, lastFocus = 0, 0, -1
 
-  local function arrange(
+  local function update(
     node: Readonly<Node>,
     clusters: Readonly<{ Cluster }>,
     font: Font,
     size: number,
     step: number,
     choiceFont: Font,
-    width: number,
-    height: number,
     selected: number
   )
     -- Audio keeps this array stable until the player's presentation changes.
@@ -174,22 +171,20 @@ local function new(getFont: GetFont, label: Font)
       end
       choices:setVisible(#rows > 0)
     end
-    local reflow = reshape or rebuild or selected ~= lastFocus or area.width ~= width
-    if reflow or height ~= area.height then
+    local reflow = reshape or rebuild or selected ~= lastFocus
+    if reflow then
       for index, row in ipairs(rows) do
         local option = node.options[index]
         row.reason:setVisible(
           index == selected and option.enabled == false and option.reason ~= nil
         )
       end
-      Layout.rect(0, 0, width, height, area)
-      content:arrange(area)
       previous, lastSize, lastStep, lastFocus = clusters, size, step, selected
       lastFont, lastChoice = font, choiceFont
     end
-    return glyphs, rows, line.bounds.height, content.bounds.height, reflow
+    return glyphs, rows, reflow
   end
-  return arrange
+  return { update = update, content = content }
 end
 
 return { new = new }

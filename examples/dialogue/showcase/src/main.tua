@@ -6,6 +6,11 @@ local Styles = require("styles")
 local Transcript = require("transcript")
 local transcript = Transcript.new()
 local Staging = require("staging_layout")
+local stage = Staging.new()
+local screen = Layout.rect(0, 0, 0, 0)
+local page = Layout.rect(0, 0, 0, 0)
+local help = Layout.rect(0, 0, 0, 0)
+local instructions = Layout.rect(0, 0, 0, 0)
 local host = Controller.new(Backend.new(), Backend.new())
 local presenter = Presenter.new()
 local title = love.graphics.newFont("assets/fonts/lora.ttf", 32)
@@ -118,12 +123,19 @@ function love.keypressed(key: string)
 end
 function love.draw()
   local width, height = love.graphics.getDimensions()
+  if width ~= screen.width or height ~= screen.height then
+    Layout.rect(0, 0, width, height, screen)
+    screen:inset({ left = 32, right = 32, top = 24, bottom = 33 }, page)
+    screen:inset({ left = 24, right = 24, top = 115, bottom = 55 }, help)
+    help:inset(20, instructions)
+  end
+  local footer = page.y + page.height
   local settings = host.settings
   local theme = Theme.palette(settings.mode)
   love.graphics.clear(theme.stage)
   love.graphics.setColor(0.72, 0.77, 0.75)
   love.graphics.setFont(caption)
-  love.graphics.print("BEACON HARBOR  /  A DIALOGUE STUDY", 32, 24)
+  love.graphics.print("BEACON HARBOR  /  A DIALOGUE STUDY", page.x, page.y)
   love.graphics.setFont(title)
   love.graphics.setColor(0.94, 0.92, 0.85)
   love.graphics.print(
@@ -132,8 +144,8 @@ function love.draw()
         settings.entry == "start" and "The last light"
         or (settings.entry == "rich" and "Words with character" or "A short introduction")
       ),
-    32,
-    47
+    page.x,
+    page.y + 23
   )
   love.graphics.setFont(caption)
   local style = Styles.name(settings.mode)
@@ -144,21 +156,21 @@ function love.draw()
         settings.entry == "staging" and "  /  Character staging · F4 to return"
         or "  /  Portrait: " .. settings.portrait
       ),
-    32,
-    91,
-    width - 64,
+    page.x,
+    page.y + 67,
+    page.width,
     "left"
   )
   love.graphics.printf(
     settings.entry == "staging" and "1–7  Style     F4  Return     H  Controls"
       or "1–7  Style     O  Portrait     H  Controls",
-    32,
-    height - 33,
-    width - 64,
+    page.x,
+    footer,
+    page.width,
     "left"
   )
   if settings.notice ~= "" then
-    love.graphics.printf(settings.notice, 32, height - 59, width - 64, "left")
+    love.graphics.printf(settings.notice, page.x, footer - 26, page.width, "left")
   end
   local snapshot = host.player():snapshot()
   local radio = host.radio:snapshot()
@@ -167,34 +179,17 @@ function love.draw()
   if node and (snapshot.state == "awaiting_advance" or snapshot.state == "awaiting_choice") then
     local appliedScroll = 0
     if settings.entry == "staging" then
-      local layout = Staging.resolve(node.speakerKey, node.textId)
-      local box = Staging.geometry(layout, width, height, snapshot.state == "awaiting_choice")
+      local box =
+        stage(node.speakerKey, node.textId, width, height, snapshot.state == "awaiting_choice")
       local mara = node.speakerKey == "cast.mara.name"
       local ivo = node.speakerKey == "cast.ivo.name"
-      presenter.portrait(
-        mara and (node.portrait or "mara") or "mara",
-        32,
-        box.portraitY,
-        box.portraitSize,
-        mara
-      )
-      presenter.portrait(
-        ivo and (node.portrait or "ivo") or "ivo",
-        width - 32 - box.portraitSize,
-        box.portraitY,
-        box.portraitSize,
-        ivo
-      )
+      presenter.portrait(mara and (node.portrait or "mara") or "mara", box.left, mara)
+      presenter.portrait(ivo and (node.portrait or "ivo") or "ivo", box.right, ivo)
       love.graphics.setFont(caption)
       love.graphics.setColor(0.82, 0.86, 0.82)
-      love.graphics.print("Mara · west pier", 32, box.portraitY + box.portraitSize + 8)
-      love.graphics.printf(
-        "Ivo · east pier",
-        32,
-        box.portraitY + box.portraitSize + 8,
-        width - 64,
-        "right"
-      )
+      local labels = box.captions
+      love.graphics.print("Mara · west pier", labels.x, labels.y)
+      love.graphics.printf("Ivo · east pier", labels.x, labels.y, labels.width, "right")
       maxScroll, appliedScroll = presenter.draw(
         node,
         host.clusters(),
@@ -240,24 +235,36 @@ function love.draw()
   if snapshot.state == "completed" then
     love.graphics.setFont(title)
     love.graphics.setColor(theme.text)
-    love.graphics.printf("The crossing ends here.", 32, height * 0.46, width - 64, "center")
+    love.graphics.printf(
+      "The crossing ends here.",
+      page.x,
+      screen.height * 0.46,
+      page.width,
+      "center"
+    )
     love.graphics.setFont(caption)
     love.graphics.setColor(theme.muted)
     love.graphics.printf(
       "R  Read again     TAB  Recent conversation",
-      32,
-      height * 0.46 + 49,
-      width - 64,
+      page.x,
+      screen.height * 0.46 + 49,
+      page.width,
       "center"
     )
   elseif snapshot.state == "waiting" then
     love.graphics.setFont(caption)
     love.graphics.setColor(theme.muted)
-    love.graphics.printf("Listening to the channel…", 32, height * 0.5, width - 64, "center")
+    love.graphics.printf(
+      "Listening to the channel…",
+      page.x,
+      screen.height * 0.5,
+      page.width,
+      "center"
+    )
   end
   if settings.help then
     love.graphics.setColor(0.075, 0.105, 0.12, 0.98)
-    love.graphics.rectangle("fill", 24, 115, width - 48, height - 170, 3, 3)
+    love.graphics.rectangle("fill", help.x, help.y, help.width, help.height, 3, 3)
     love.graphics.setColor(0.94, 0.92, 0.85)
     love.graphics.setFont(caption)
     local stats = host.metrics()
@@ -289,9 +296,9 @@ function love.draw()
         .. stats.revealed
         .. " revealed · Tokens: "
         .. stats.rewards,
-      44,
-      135,
-      width - 88
+      instructions.x,
+      instructions.y,
+      instructions.width
     )
   end
   if settings.transcript and not settings.help then

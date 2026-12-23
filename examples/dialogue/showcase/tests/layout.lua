@@ -108,4 +108,27 @@ assert(printed.Partir and not printed.Leave and widths == 6 and wraps == 8)
 draw(2, 2)
 assert(widths == 6 and wraps == 8)
 presenter.dispose()
+
+-- A history snapshot can be a new table on every draw. Only text and
+-- available width affect the wrapped passage heights.
+local transcript = require("transcript").new()
+local before = wraps
+local function history(text)
+  return { { text = "First" }, { text = text, kind = "choice" } }
+end
+screenWidth, screenHeight = 1120, 720
+transcript.draw(history("Second"), 0)
+transcript.draw(history("Second"), 20)
+assert(wraps == before + 2)
+transcript.draw(history("Deuxième"), 0)
+assert(wraps == before + 3)
+screenWidth, screenHeight = 640, 480
+assert(transcript.click(56, 380) == -1 and transcript.click(168, 412) == -1)
+assert(transcript.click(472, 380) == 1 and transcript.click(584, 412) == 1)
+assert(transcript.click(169, 380) == 0 and transcript.click(584, 413) == 0)
+transcript.draw(history("Deuxième"), 0)
+assert(wraps == before + 5)
+local empty, reset = transcript.draw({}, 99)
+assert(empty == 0 and reset == 0)
+transcript.dispose()
 print("SHOWCASE_LAYOUT_OK 120 reveal frames, no extra measurements, wrapped choices and focus")

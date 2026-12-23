@@ -8,6 +8,10 @@ Reveal a line progressively and render rich presentation metadata with your own 
 
 [Dialogue overview](index.md)
 
+For a responsive screen, follow [the showcase Layout tree](showcase.md#use-layout-for-a-dialogue-screen).
+For a custom renderer that positions every line itself, see
+[manual drawing with LÖVE](showcase.md#draw-dialogue-manually).
+
 ## Assign fonts
 
 Choose **Fonts…** in Flow to select a `.ttf` or `.otf` file from the project's
