@@ -377,6 +377,186 @@ do
     rejects("maps/height.png", { low = 0, high = 1 }, "love.image")
   end
 end
+do
+  -- Stand-ins record the palette texels and mesh rows a ground mesh uploads.
+  local previousLove = love
+  local released = {}
+  love = {
+    image = {
+      newImageData = function(width, height)
+        local data = { width = width, height = height, texels = {} }
+        function data:setPixel(x, y, r, g, b)
+          self.texels[y * width + x] = { r, g, b }
+        end
+        function data:release() end
+        return data
+      end,
+    },
+    graphics = {
+      newImage = function(data)
+        local image = { data = data }
+        function image:setFilter() end
+        function image:release()
+          released[#released + 1] = self
+        end
+        return image
+      end,
+      newMesh = function(_, rows)
+        local mesh = { rows = rows }
+        function mesh:setTexture(image)
+          self.texture = image
+        end
+        function mesh:release() end
+        return mesh
+      end,
+    },
+  }
+  -- Each facet's color comes from the palette texel its UVs sample.
+  local function facetColors(asset)
+    local rows, data = asset.buffer.rows, asset.buffer.texture.data
+    local colors = {}
+    for first = 1, #rows, 3 do
+      local u, v = rows[first][4], rows[first][5]
+      local texel =
+        data.texels[math.floor(v * data.height) * data.width + math.floor(u * data.width)]
+      colors[#colors + 1] = texel
+      for corner = first + 1, first + 2 do
+        local row = rows[corner]
+        assert(row[4] == u and row[5] == v, "a facet has one color")
+        assert(row[6] == rows[first][6] and row[8] == rows[first][8], "a facet has one normal")
+        assert(row[7] > 0, "ground normals point up")
+      end
+    end
+    return colors
+  end
+  local function same(color, expected)
+    for i = 1, 3 do
+      if math.abs(color[i] - expected[i]) > 0.5 / 255 then
+        return false
+      end
+    end
+    return true
+  end
+  local SAND, GRASS, ROCK, SNOW =
+    { 0.9, 0.8, 0.6 }, { 0.4, 0.7, 0.3 }, { 0.5, 0.5, 0.5 }, { 1, 1, 1 }
+  local bands = {
+    { top = 1, color = SAND },
+    { top = 4, color = GRASS, cliff = ROCK },
+    { color = SNOW },
+  }
+
+  -- Three cells in a row. Facets follow the collision diagonal, cell by
+  -- cell: the first half holds the cell's low-X, low-Z corner.
+  local strip = scene.heightfield({
+    originX = 0,
+    originZ = 0,
+    spacingX = 1,
+    spacingZ = 1,
+    cellsX = 3,
+    cellsZ = 1,
+  }, { 0, 0, 0, 5, 0, 0, 2, 5 })
+  local asset = scene.groundMesh(strip, { bands = bands })
+  local colors = facetColors(asset)
+  assert(#colors == 6 and #asset.buffer.rows == 18)
+  assert(same(colors[1], SAND) and same(colors[2], SAND) and same(colors[3], SAND))
+  assert(same(colors[4], SAND), "a sand facet keeps its color however steep")
+  assert(same(colors[5], ROCK), "a steep facet in a band with a cliff color")
+  assert(same(colors[6], SNOW), "a facet centered at a band's top belongs to the next band")
+  local first = asset.buffer.rows[1]
+  assert(first[1] == 0 and first[2] == 0 and first[3] == 0)
+  assert(asset.extent.x == 3 and asset.extent.y == 5 and asset.extent.z == 1)
+  local used = 0
+  for _ in pairs(asset.buffer.texture.data.texels) do
+    used = used + 1
+  end
+  assert(used == 3, "one texel per color used")
+  local gentle = scene.groundMesh(strip, { bands = bands, cliffAngle = 1.5 })
+  assert(same(facetColors(gentle)[5], GRASS), "cliffAngle sets how steep a cliff is")
+
+  -- Paint covers gentle facets and leaves cliffs alone. The image stretches
+  -- over the whole map, and transparent pixels leave the bands in charge.
+  local TRAIL = { 0.8, 0.6, 0.4 }
+  local paint = {}
+  function paint:getDimensions()
+    return 3, 1
+  end
+  function paint:getPixel(column)
+    if column == 1 then
+      return 0, 0, 0, 0
+    end
+    return TRAIL[1], TRAIL[2], TRAIL[3], 1
+  end
+  local painted = facetColors(scene.groundMesh(strip, { bands = bands, paint = paint }))
+  assert(same(painted[1], TRAIL) and same(painted[2], TRAIL))
+  assert(same(painted[3], SAND) and same(painted[4], SAND), "transparent paint")
+  assert(same(painted[5], ROCK), "paint leaves cliffs alone")
+  assert(same(painted[6], TRAIL), "paint covers bands without a cliff color")
+
+  -- A speckle recolors about its share of a band, the same facets each time,
+  -- with no row or column left a single color.
+  local MEADOW = { 0.3, 0.6, 0.3 }
+  local field = scene.heightfield({
+    originX = 0,
+    originZ = 0,
+    spacingX = 1,
+    spacingZ = 1,
+    cellsX = 40,
+    cellsZ = 40,
+  }, function()
+    return 2
+  end)
+  local speckled = {
+    bands = {
+      { top = 4, color = GRASS, speckle = { color = MEADOW, share = 0.35 } },
+      { color = SNOW },
+    },
+  }
+  local once = facetColors(scene.groundMesh(field, speckled))
+  local again = facetColors(scene.groundMesh(field, speckled))
+  local count, rowsMixed, columnsMixed = 0, 0, 0
+  local byRow, byColumn = {}, {}
+  for index, color in ipairs(once) do
+    assert(same(color, again[index]), "speckle repeats exactly")
+    local cell = math.floor((index - 1) / 2)
+    local row, column = math.floor(cell / 40), cell % 40
+    if same(color, MEADOW) then
+      count = count + 1
+      byRow[row] = (byRow[row] or 0) + 1
+      byColumn[column] = (byColumn[column] or 0) + 1
+    end
+  end
+  assert(math.abs(count / #once - 0.35) < 0.04, "speckle share " .. count / #once)
+  for line = 0, 39 do
+    local inRow, inColumn = byRow[line] or 0, byColumn[line] or 0
+    rowsMixed = rowsMixed + ((inRow > 0 and inRow < 80) and 1 or 0)
+    columnsMixed = columnsMixed + ((inColumn > 0 and inColumn < 80) and 1 or 0)
+  end
+  assert(rowsMixed == 40 and columnsMixed == 40, "speckle mixes every row and column")
+
+  -- Releasing the mesh releases the palette it made.
+  local palette = asset.palette
+  asset:release()
+  assert(released[#released] == palette and asset.palette == nil and asset.buffer == nil)
+
+  local function rejects(target, style, text)
+    local ok, message = pcall(scene.groundMesh, target, style)
+    assert(not ok and tostring(message):find(text, 1, true), tostring(message))
+  end
+  rejects({}, { bands = bands }, "Scene3D heightfield")
+  rejects(strip, { bands = {} }, "at least one band")
+  rejects(strip, { bands = { { color = SAND }, { color = SNOW } } }, "bands[1] needs a top")
+  rejects(
+    strip,
+    { bands = { { top = 2, color = SAND }, { top = 1, color = SNOW } } },
+    "bands[2].top"
+  )
+  rejects(strip, { bands = { { color = { 2, 0, 0 } } } }, "bands[1].color")
+  rejects(strip, { bands = { { color = SAND, cliff = 1 } } }, "bands[1].cliff")
+  rejects(strip, { bands = { { color = SAND, speckle = { color = SNOW, share = 2 } } } }, "share")
+  rejects(strip, { bands = bands, cliffAngle = 0 }, "cliffAngle")
+  rejects(strip, { bands = bands, paint = 7 }, "paint")
+  love = previousLove
+end
 local ground = scene.world()
 local handle = ground:addTerrain(field)
 local function terrainHit(x, y, z, dx, dy, dz, limit)

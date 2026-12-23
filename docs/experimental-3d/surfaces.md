@@ -177,7 +177,7 @@ world:addTerrain(ground, { color = { 0.48, 0.69, 0.39 } })
 local y = ground:surface(4, -2)
 ```
 
-Each pixel is one grid corner, so an image W pixels wide and H tall makes (W − 1) × (H − 1) cells. Columns run along +X and rows along +Z, starting at the top-left pixel, as in LDtk and image editors. `spacing` is the world distance between neighboring pixels. The map is centered on the world origin unless `originX` and `originZ` place its top-left pixel. `field:grid()` returns the resulting origin, spacing and cell counts, for code that builds its own ground mesh from `field:corners`.
+Each pixel is one grid corner, so an image W pixels wide and H tall makes (W − 1) × (H − 1) cells. Columns run along +X and rows along +Z, starting at the top-left pixel, as in LDtk and image editors. `spacing` is the world distance between neighboring pixels. The map is centered on the world origin unless `originX` and `originZ` place its top-left pixel. `field:grid()` returns the resulting origin, spacing and cell counts, for code that builds its own ground mesh from `field:corners`. To draw the ground in flat-colored facets instead, see [Color the ground](#color-the-ground).
 
 Save heights as 16-bit grayscale PNGs. 16 bits keep gentle slopes smooth; 8 bits give 256 levels, which show as steps on long, shallow slopes. Tua reads the red channel, so a gray image in any color mode works. LÖVE keeps all 16 bits when it decodes the image.
 
@@ -214,6 +214,68 @@ local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
 ![The island height map drawn with terraces of hardness 0, 0.6 and 1, each above a cross-section through the summit](../assets/experimental-3d/terrain/terrace-hardness.png)
 
 Terraces change the stored heights, so walking, climbing, `surface` and raycasts all follow the drawn shelves. A cliff can be no narrower than one pixel: where the painted ground climbs more than one step per pixel, the shelves have no room and the slope stays a slope, as on the crag above. Use a finer image, or a wider `step`, for sharper cliffs. `scripts/render-terrain-figures.py` redraws this figure from the island example's height map.
+
+### Color the ground
+
+`Scene3D.groundMesh(field, style)` draws any heightfield as flat-shaded, low-poly ground with one color per facet. It returns a mesh asset. Use it as a model part, so the ground takes the daylight ramp and shadows like the rest of the scene, and keep the field as the hidden collider. Here `ramp` is the scene's painted diffuse ramp, as in [Materials and shadow updates](#materials-and-shadow-updates):
+
+```tua
+local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
+  low = -2.4,
+  high = 10.8,
+})
+local GROUND: SceneGroundStyle = {
+  bands = {
+    {
+      top = 0.55,
+      color = { 0.95, 0.86, 0.64 },
+    },
+    {
+      top = 7,
+      color = { 0.56, 0.79, 0.40 },
+      cliff = { 0.58, 0.52, 0.56 },
+      speckle = {
+        color = { 0.45, 0.70, 0.36 },
+        share = 0.35,
+      },
+    },
+    {
+      color = { 0.97, 0.97, 1.00 },
+    },
+  },
+  cliffAngle = math.rad(52),
+  paint = imageData "assets/island-ground.png",
+}
+local asset: SceneModelAsset = {
+  parts = {
+    {
+      mesh = Scene3D.groundMesh(ground, GROUND),
+      material = {
+        ramp = ramp,
+      },
+    },
+  },
+}
+world:addModel(asset, {
+  position = { x = 0, y = 0, z = 0 },
+})
+world:addTerrain(ground, nil, {
+  visible = false,
+})
+```
+
+The bands run from lowest to highest. A facet belongs to the first band whose `top` is above its center, and only the last band may leave out `top`. Within its band, a facet takes:
+
+1. **The band's `cliff` color** when the facet is steeper than `cliffAngle`. The angle is in radians and defaults to π/4, the default walking limit, so by default the ground looks like a cliff where it is too steep to walk up. A band without a cliff color keeps its color on any slope, like a beach or a snowfield.
+2. **A painted color** where the `paint` image has an opaque pixel over the facet's center.
+3. **The band's `speckle` color** on about `share` of its other facets. The choice depends only on each facet's place in the grid, so every run and every platform speckles the same facets.
+4. **The band's `color`** everywhere else.
+
+![The island's ground colored by height bands, then with cliff colors and a speckle, then with a painted trail](../assets/experimental-3d/terrain/ground-colors.png)
+
+Paint trails, fields and plazas on a transparent PNG in the exact colors to draw. The image stretches over the whole map, whatever its size. Give it a few pixels per grid cell, so the centers of a cell's two facets land on different pixels: the island paints four pixels to a world unit. Paint skips steep facets, so a trail can cross a crag without coloring its walls. `paint` is image data or a path; the constructor reads a path and releases it.
+
+The facets split each cell along the same diagonal as the collision surface, so the ground the player stands on is the ground they see. Each facet has its own three vertices and a normal for flat lighting, so the island's 44 × 44 cells make 11,616 vertices. The mesh owns the small palette texture it creates, and `mesh:release()` releases both.
 
 ## Place and style a ramp
 

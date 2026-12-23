@@ -119,6 +119,32 @@ The decoded image returned by `PGM.decode` or a `builtin = "pgm"` pipeline.
 | `maxValue` | `number` | The sample value of white. |
 | `get(column, row)` | `number` | The sample at a zero-based column and row. |
 
+## SceneGroundStyle {#scenegroundstyle}
+
+The colors of a [`Scene3D.groundMesh`](../reference.md#module-factories). Each facet takes one color from the band under its center.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `bands` | [`{ SceneGroundBand }`](#scenegroundband) | Height bands from lowest to highest; at least one. |
+| `cliffAngle?` | `number` | Slope in radians above which a band with a cliff color uses it. Defaults to π/4. |
+| `paint?` | `string\|ImageData` | An image stretched over the map. Its opaque pixels color the gentle facets under them. |
+
+## SceneGroundBand {#scenegroundband}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `top?` | `number` | World height where the band ends. Only the last band may leave it out. |
+| `color` | `{ number }` | RGB in [0, 1] of the band's gentle facets. |
+| `cliff?` | `{ number }` | RGB of facets steeper than `cliffAngle`. Without it the band keeps `color` on any slope. |
+| `speckle?` | [`SceneGroundSpeckle`](#scenegroundspeckle) | A second color on a share of the gentle facets. |
+
+## SceneGroundSpeckle {#scenegroundspeckle}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `color` | `{ number }` | RGB in [0, 1] of the chosen facets. |
+| `share` | `number` | Fraction of the band's gentle, unpainted facets, from 0 to 1. The same facets on every run and platform. |
+
 ## ScenePaintStyle {#scenepaintstyle}
 
 | Field | Type | Meaning |

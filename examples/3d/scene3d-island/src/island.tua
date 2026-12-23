@@ -20,7 +20,6 @@ local AUTUMN = 11
 local WALL = 12
 local ROOF = 13
 local PLANK = 14
-local TRAIL = 15
 local JACKET = 16
 local FACE = 17
 local DARK = 18
@@ -44,7 +43,7 @@ local COLORS = {
   { 0.97, 0.89, 0.75 },
   { 0.84, 0.38, 0.32 },
   { 0.70, 0.50, 0.33 },
-  { 0.84, 0.72, 0.52 },
+  { 0.84, 0.72, 0.52 }, -- the trail, now painted in assets/island-ground.png
   { 0.98, 0.52, 0.38 },
   { 0.99, 0.82, 0.66 },
   { 0.28, 0.25, 0.33 },
@@ -52,19 +51,6 @@ local COLORS = {
   { 0.55, 0.93, 0.85 },
   { 0.30, 0.52, 0.76 },
   { 0.99, 0.80, 0.28 },
-}
-
--- Trail waypoints from the dock to the cabin and up the hill, ending on the
--- shoulder below the summit crag.
-local TRAIL_POINTS = {
-  { x = 9.5, z = 5.8 },
-  { x = 7, z = 5.2 },
-  { x = 3, z = 5.5 },
-  { x = -2.5, z = 6 },
-  { x = -5, z = 2.5 },
-  { x = -3, z = -1.5 },
-  { x = -1.2, z = -0.4 },
-  { x = 1.6, z = -0.6 },
 }
 
 local CABIN = point(-7, 0, 5.5)
@@ -86,6 +72,63 @@ local function height(x: number, z: number): number
   return y
 end
 
+-- The trail is painted in its own color on a transparent PNG stretched over
+-- the map, four pixels to a world unit.
+local groundPaint = imageData "assets/island-ground.png"
+
+-- The ground's colors by height, lowest first. Facets steeper than 52
+-- degrees show their band's cliff color, and painted pixels color the gentle
+-- facets under them.
+local GROUND: SceneGroundStyle = {
+  bands = {
+    {
+      top = 0.05,
+      color = COLORS[WET_SAND],
+    },
+    {
+      top = 0.55,
+      color = COLORS[SAND],
+    },
+    {
+      top = 3.5,
+      color = COLORS[GRASS],
+      cliff = COLORS[ROCK],
+      speckle = {
+        color = COLORS[MEADOW],
+        share = 0.35,
+      },
+    },
+    {
+      top = 7,
+      color = COLORS[GRASS],
+      cliff = COLORS[CLIFF],
+      speckle = {
+        color = COLORS[MEADOW],
+        share = 0.35,
+      },
+    },
+    {
+      color = COLORS[SNOW],
+    },
+  },
+  cliffAngle = math.rad(52),
+  paint = groundPaint,
+}
+
+-- The trail's center line, from the dock to the cabin and up the hill. Trees
+-- keep clear of it. island-ground.png paints the same trail, so move both
+-- together until the trees are placed by hand.
+local TRAIL_POINTS = {
+  { x = 9.5, z = 5.8 },
+  { x = 7, z = 5.2 },
+  { x = 3, z = 5.5 },
+  { x = -2.5, z = 6 },
+  { x = -5, z = 2.5 },
+  { x = -3, z = -1.5 },
+  { x = -1.2, z = -0.4 },
+  { x = 1.6, z = -0.6 },
+}
+
 local function trailDistance(x: number, z: number): number
   local best = math.huge
   for index = 1, #TRAIL_POINTS - 1 do
@@ -96,50 +139,6 @@ local function trailDistance(x: number, z: number): number
     best = math.min(best, math.sqrt((x - px) ^ 2 + (z - pz) ^ 2))
   end
   return best
-end
-
--- A repeatable hash so neighboring grass facets alternate shades.
-local function speckle(x: number, z: number): number
-  local value = math.sin(x * 12.9898 + z * 78.233) * 43758.5453
-  return value - math.floor(value)
-end
-
-local function groundSwatch(a: ScenePoint, b: ScenePoint, c: ScenePoint): number
-  local x, y, z = (a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3
-  local ux, uy, uz = b.x - a.x, b.y - a.y, b.z - a.z
-  local vx, vy, vz = c.x - a.x, c.y - a.y, c.z - a.z
-  local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-  local upward = math.abs(ny) / math.sqrt(nx * nx + ny * ny + nz * nz)
-  if y < 0.05 then
-    return WET_SAND
-  elseif y < 0.55 then
-    return SAND
-  elseif y > 7 then
-    return SNOW
-  elseif upward < 0.62 then
-    return y > 3.5 and CLIFF or ROCK
-  elseif trailDistance(x, z) < 0.75 then
-    return TRAIL
-  end
-  return speckle(x, z) < 0.35 and MEADOW or GRASS
-end
-
--- Terrain triangles split each cell like Scene3D.heightfield does, so the
--- hidden collision field matches the drawn facets exactly.
-local function terrain(mesh: lowpoly.Builder)
-  local grid = ground:grid()
-  for j = 0, grid.cellsZ - 1 do
-    for i = 0, grid.cellsX - 1 do
-      local x0 = grid.originX + i * grid.spacingX
-      local z0 = grid.originZ + j * grid.spacingZ
-      local x1, z1 = x0 + grid.spacingX, z0 + grid.spacingZ
-      local y00, y10, y01, y11 = ground:corners(i, j)
-      local lowLow, highLow = point(x0, y00, z0), point(x1, y10, z0)
-      local lowHigh, highHigh = point(x0, y01, z1), point(x1, y11, z1)
-      lowpoly.triangle(mesh, lowLow, highLow, lowHigh, groundSwatch(lowLow, highLow, lowHigh))
-      lowpoly.triangle(mesh, highLow, highHigh, lowHigh, groundSwatch(highLow, highHigh, lowHigh))
-    end
-  end
 end
 
 local function pine(mesh: lowpoly.Builder, base: ScenePoint, size: number, turn: number)
@@ -478,7 +477,6 @@ local function create(): Island
   world.sun:setColor({ 1, 0.95, 0.86 }, 1.05)
   local colors = lowpoly.palette(COLORS)
   local mesh = lowpoly.builder(colors)
-  terrain(mesh)
   local obstacles = scatter(mesh)
   cabin(mesh)
   dock(mesh)
@@ -517,6 +515,10 @@ local function create(): Island
   }
   local asset: SceneModelAsset = {
     parts = {
+      {
+        mesh = Scene3D.groundMesh(ground, GROUND),
+        material = material,
+      },
       {
         mesh = lowpoly.build(mesh),
         material = material,

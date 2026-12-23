@@ -362,6 +362,21 @@
 ---@field originZ? number world Z of the top-left pixel (default centers the map)
 ---@field terrace? SceneTerrace
 
+---@class SceneGroundSpeckle
+---@field color number[] RGB in [0, 1] for the chosen facets
+---@field share number fraction of the band's gentle facets, from 0 to 1
+
+---@class SceneGroundBand
+---@field top? number world height where the band ends; only the last band may leave it out
+---@field color number[] RGB in [0, 1] of gentle facets
+---@field cliff? number[] RGB in [0, 1] of facets steeper than cliffAngle (default: no cliff color)
+---@field speckle? SceneGroundSpeckle
+
+---@class SceneGroundStyle
+---@field bands SceneGroundBand[] height bands from lowest to highest, chosen by each facet's center
+---@field cliffAngle? number slope in radians above which a band uses its cliff color (default pi/4)
+---@field paint? string|ImageData image stretched over the map; opaque pixels color the gentle facets under them
+
 ---@class SceneHeightRaster
 ---@field width number
 ---@field height number
@@ -2917,6 +2932,37 @@ local function adoptMesh(buffer, extent)
   return setmetatable({ buffer = buffer, extent = copyPoint(e), opaque = false }, MeshAsset)
 end
 
+---@param field SceneHeightfield
+---@param style SceneGroundStyle
+---@return SceneMeshAsset
+local function groundMesh(field, style)
+  assert(love and love.graphics and love.image, "groundMesh needs love.graphics and love.image")
+  local built = terrain.ground(field, style)
+  local data = love.image.newImageData(built.width, built.height)
+  for index, color in ipairs(built.colors) do
+    local texel = index - 1
+    data:setPixel(
+      texel % built.width,
+      math.floor(texel / built.width),
+      color[1],
+      color[2],
+      color[3],
+      1
+    )
+  end
+  local palette = love.graphics.newImage(data)
+  palette:setFilter("nearest", "nearest")
+  data:release()
+  local buffer = love.graphics.newMesh(meshFormat, built.rows, "triangles", "static")
+  buffer:setTexture(palette)
+  return setmetatable({
+    buffer = buffer,
+    extent = built.extent,
+    opaque = true,
+    palette = palette,
+  }, MeshAsset)
+end
+
 ---@param spec SceneFoliageSpec
 ---@return SceneFoliageMaterial
 local function foliageMaterial(spec)
@@ -2927,6 +2973,11 @@ function MeshAsset:release()
   if self.buffer then
     self.buffer:release()
     self.buffer, self.bindRows, self.uploaded = nil, nil, nil
+  end
+  -- A ground mesh owns the palette it made; other meshes borrow their image.
+  if self.palette then
+    self.palette:release()
+    self.palette = nil
   end
 end
 
@@ -4305,6 +4356,7 @@ end
 return {
   heightfield = heightfield,
   heightmap = heightmap,
+  groundMesh = groundMesh,
   world = world,
   camera = camera,
   indexedMesh = indexedMesh,

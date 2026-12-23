@@ -132,8 +132,9 @@ for what each setting costs.
 | File | Contents |
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
-| `src/island.tua` | Reads the island's height map, colors the ground, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
+| `src/island.tua` | Reads the island's height map, sets the ground colors, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
 | `src/assets/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
+| `src/assets/island-ground.png` | The trail, painted in its own color on a transparent 176 × 176 image, four pixels to a world unit |
 | `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
 | `src/boat.tua` | Drives, steers and floats the boat, and keeps its hull off solids with two swept spheres |
 | `src/wake.tua` | Drops foam marks behind the boat and draws the wake as ribbons on the water |
@@ -150,10 +151,14 @@ for what each setting costs.
 
 `Scene3D.heightmap` reads the island's shape from
 `src/assets/island-height.png`. Paint over it in an image editor, keep it
-16-bit grayscale, and run the game again to walk on the new ground. The drawn
-terrain triangles come from the same heights and split each cell the same way,
-so the hidden heightfield that carries the hiker and answers clicks matches
-the facets exactly. A click focuses on the facet under the pointer. Hidden boxes block
+16-bit grayscale, and run the game again to walk on the new ground.
+`Scene3D.groundMesh` colors it: wet sand, sand, grass speckled with meadow,
+and snow by height, rock and cliff colors on facets steeper than 52°, and
+the trail from `src/assets/island-ground.png`. Paint over the trail image to
+move the trail, and move `TRAIL_POINTS` in `src/island.tua` with it, since
+the trees keep clear of those points. The drawn facets come from the same
+heights and split each cell the same way, so the hidden heightfield that
+carries the hiker and answers clicks matches them exactly. A click focuses on the facet under the pointer. Hidden boxes block
 the cabin walls, the chimney, the trees, the rocks and the pillar, and two
 hidden ramps form the roof. Each update moves the hiker's capsule once and
 reads the contacts: a face steeper than 50° can be climbed, a floor ends a

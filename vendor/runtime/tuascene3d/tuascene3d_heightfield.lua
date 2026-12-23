@@ -406,4 +406,206 @@ local function fromImage(source, settings)
   }, samples)
 end
 
-return { create = create, fromImage = fromImage, geometry = geometry, hit = hit, sweep = sweep }
+-- Ground styling. Each facet takes one flat color: the cliff color of the
+-- height band under its center when it is steeper than cliffAngle, else a
+-- painted pixel, else the band's speckle or base color.
+
+local function checkColor(color, name)
+  assert(type(color) == "table", name .. " needs RGB channels in [0, 1]")
+  for i = 1, 3 do
+    local channel = color[i]
+    assert(
+      finite(channel) and channel >= 0 and channel <= 1,
+      name .. " needs RGB channels in [0, 1]"
+    )
+  end
+  return { color[1], color[2], color[3] }
+end
+
+local function checkBands(bands)
+  assert(type(bands) == "table" and #bands > 0, "groundMesh needs at least one band in style.bands")
+  local checked, below = {}, -math.huge
+  for index, band in ipairs(bands) do
+    local name = "groundMesh bands[" .. index .. "]"
+    assert(type(band) == "table", name .. " must be a table with a color")
+    local top = band.top
+    if top == nil then
+      assert(index == #bands, name .. " needs a top; only the last band may leave it out")
+      top = math.huge
+    else
+      assert(finite(top), name .. ".top must be finite")
+      assert(top > below, name .. ".top must be above the band before it")
+    end
+    below = top
+    local entry = { top = top, color = checkColor(band.color, name .. ".color") }
+    if band.cliff ~= nil then
+      entry.cliff = checkColor(band.cliff, name .. ".cliff")
+    end
+    local speckle = band.speckle
+    if speckle ~= nil then
+      assert(type(speckle) == "table", name .. ".speckle needs a color and a share")
+      entry.speckle = checkColor(speckle.color, name .. ".speckle.color")
+      entry.share = speckle.share
+      assert(
+        finite(entry.share) and entry.share >= 0 and entry.share <= 1,
+        name .. ".speckle.share must be from 0 to 1"
+      )
+    end
+    checked[index] = entry
+  end
+  return checked
+end
+
+-- A repeatable value in [0, 1) for each facet. Squaring modulo a prime
+-- below 2^26 stays exact in doubles, so every platform picks the same
+-- facets, and the squares break up the rows a linear hash would leave.
+local PRIME = 67108859
+local function speckle(i, j, half)
+  local h = (i * 7919 + j * 104729 + half * 15485863 + 1) % PRIME
+  for _ = 1, 3 do
+    h = (h * h + 12345) % PRIME
+  end
+  return h / PRIME
+end
+
+local function ground(field, style)
+  local grid = assert(fields[field], "groundMesh expects a Scene3D heightfield")
+  assert(type(style) == "table", "groundMesh expects a style with bands")
+  local bands = checkBands(style.bands)
+  local cliffAngle = style.cliffAngle
+  if cliffAngle == nil then
+    cliffAngle = math.pi / 4
+  end
+  assert(
+    finite(cliffAngle) and cliffAngle > 0 and cliffAngle <= math.pi / 2,
+    "groundMesh cliffAngle must be in radians, above 0 and at most pi/2"
+  )
+  local steep = math.cos(cliffAngle)
+  local paint, owned = style.paint, false
+  if type(paint) == "string" then
+    assert(love and love.image, "groundMesh needs love.image to read " .. paint)
+    paint = love.image.newImageData(paint)
+    owned = true
+  end
+  local paintWidth, paintHeight
+  if paint ~= nil then
+    assert(
+      isRecord(paint) and type(paint.getPixel) == "function",
+      "groundMesh paint expects an image path or image data"
+    )
+    paintWidth, paintHeight = paint:getDimensions()
+  end
+
+  local colors, keys = {}, {}
+  local function swatch(color)
+    local r = math.floor(color[1] * 255 + 0.5)
+    local g = math.floor(color[2] * 255 + 0.5)
+    local b = math.floor(color[3] * 255 + 0.5)
+    local key = r * 65536 + g * 256 + b
+    local index = keys[key]
+    if not index then
+      index = #colors + 1
+      keys[key] = index
+      colors[index] = { r / 255, g / 255, b / 255 }
+    end
+    return index
+  end
+
+  local cellsX, cellsZ, ox, oz, sx, sz =
+    grid.cellsX, grid.cellsZ, grid.ox, grid.oz, grid.sx, grid.sz
+  local heights, stride = grid.heights, grid.cellsX + 1
+  local spanX, spanZ = cellsX * sx, cellsZ * sz
+  local facets = {}
+  local function facet(i, j, half, ax, ay, az, bx, by, bz, cx, cy, cz)
+    local ux, uy, uz = bx - ax, by - ay, bz - az
+    local vx, vy, vz = cx - ax, cy - ay, cz - az
+    local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if ny < 0 then
+      nx, ny, nz = -nx, -ny, -nz
+    end
+    nx, ny, nz = nx / length, ny / length, nz / length
+    local mx, my, mz = (ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3
+    local band = bands[#bands]
+    for _, candidate in ipairs(bands) do
+      if my < candidate.top then
+        band = candidate
+        break
+      end
+    end
+    local color
+    if band.cliff and ny < steep then
+      color = band.cliff
+    end
+    if not color and paint then
+      local column = math.min(paintWidth - 1, math.floor((mx - ox) / spanX * paintWidth))
+      local row = math.min(paintHeight - 1, math.floor((mz - oz) / spanZ * paintHeight))
+      local r, g, b, a = paint:getPixel(column, row)
+      if a >= 0.5 then
+        color = { r, g, b }
+      end
+    end
+    if not color and band.speckle and speckle(i, j, half) < band.share then
+      color = band.speckle
+    end
+    facets[#facets + 1] = {
+      swatch(color or band.color),
+      nx,
+      ny,
+      nz,
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      cx,
+      cy,
+      cz,
+    }
+  end
+
+  local extent = { x = 0, y = 0, z = 0 }
+  for j = 0, cellsZ - 1 do
+    for i = 0, cellsX - 1 do
+      local a = j * stride + i + 1
+      local x0, z0 = ox + i * sx, oz + j * sz
+      local x1, z1 = x0 + sx, z0 + sz
+      local y00, y10, y01, y11 =
+        heights[a], heights[a + 1], heights[a + stride], heights[a + stride + 1]
+      -- The same B-C diagonal as the collision surface.
+      facet(i, j, 0, x0, y00, z0, x1, y10, z0, x0, y01, z1)
+      facet(i, j, 1, x1, y10, z0, x1, y11, z1, x0, y01, z1)
+      extent.x = math.max(extent.x, math.abs(x0), math.abs(x1))
+      extent.z = math.max(extent.z, math.abs(z0), math.abs(z1))
+      extent.y = math.max(extent.y, math.abs(y00), math.abs(y10), math.abs(y01), math.abs(y11))
+    end
+  end
+  if owned then
+    paint:release()
+  end
+
+  -- One texel per color, in rows of up to 256.
+  local width = math.min(#colors, 256)
+  local height = math.ceil(#colors / width)
+  local rows = {}
+  for _, f in ipairs(facets) do
+    local texel = f[1] - 1
+    local u = (texel % width + 0.5) / width
+    local v = (math.floor(texel / width) + 0.5) / height
+    for corner = 0, 2 do
+      local k = 5 + corner * 3
+      rows[#rows + 1] = { f[k], f[k + 1], f[k + 2], u, v, f[2], f[3], f[4] }
+    end
+  end
+  return { rows = rows, colors = colors, width = width, height = height, extent = extent }
+end
+
+return {
+  create = create,
+  fromImage = fromImage,
+  geometry = geometry,
+  ground = ground,
+  hit = hit,
+  sweep = sweep,
+}

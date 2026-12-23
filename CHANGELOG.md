@@ -110,6 +110,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   collision follows the same shelves. `field:grid()` returns a heightfield's
   origin, spacing and cell counts. The island example's ground now comes from
   a 16-bit height PNG.
+- Add `Scene3D.groundMesh(field, style)`, which draws a heightfield as
+  flat-colored low-poly facets for a model part. Each facet takes a color from
+  its height band, the band's cliff color where it is steeper than
+  `cliffAngle`, a painted PNG stretched over the map, or a speckle that picks
+  the same facets on every platform. The island example's ground colors and
+  trail now come from these settings and a painted PNG.
 - Give a screen its own `controls` player or list of players. `Screens` handles
   event forwarding, polling, overlay input and cleanup on scene changes.
 - Capture quick keyboard, mouse, gamepad and joystick button taps with

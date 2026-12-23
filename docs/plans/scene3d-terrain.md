@@ -4,7 +4,7 @@ icon: lucide/mountain
 
 # Terrain from height textures
 
-**Status: phase 1 implemented on `feature/cozy-3d`.** This plan makes a painted height texture the
+**Status: phases 1 and 2 implemented.** This plan makes a painted height texture the
 standard way to shape the ground of a Scene3D game. The texture is also the
 backdrop for placing objects in LDtk. The island example is the reference
 game for each phase.
@@ -73,12 +73,28 @@ own commit.
   boat checks. `scripts/render-terrain-figures.py` draws the hardness figure
   with the shipped runtime.
 
-### 2. Ground styling
+### 2. Ground styling (implemented)
 
-- A built-in toon ground for `world:addTerrain`: hard-edged color bands by
-  height, a cliff color above a slope limit, flat-shaded facets and an
-  optional painted ground PNG whose palette marks trails and meadows.
-- The island moves its ground rules from code to these settings.
+- `Scene3D.groundMesh(field, style)` draws any heightfield as flat-shaded
+  facets with one color each: height `bands`, each with an optional `cliff`
+  color above `cliffAngle` and a `speckle` of a second color, and an optional
+  `paint` PNG whose opaque pixels color the gentle facets under them.
+- It returns a mesh asset for a model part rather than styling
+  `world:addTerrain`. Terrain drawn by `addTerrain` takes one material color,
+  while a model part takes the daylight ramp and shadows that the rest of a
+  cozy scene uses. The field stays the hidden collider.
+- The speckle picks facets with an exact integer hash, so the Mac and the
+  handheld speckle the same facets.
+- The island's ground rules moved from code to these settings and
+  `src/assets/island-ground.png`, a 176 × 176 trail image baked once from
+  the old trail rule. Its scatter still keeps trees clear of the trail's
+  center line: no clearance from the painted pixels reproduced the old tree
+  layout, which the replay test depends on. Phase 4 places the trees by hand
+  and retires that list.
+- Tests: plain-Lua fixtures cover band choice, cliffs and `cliffAngle`,
+  paint over gentle facets only, a repeatable speckle share with every row
+  and column mixed, palette ownership and invalid styles.
+  `scripts/render-terrain-figures.py` also draws the ground-colors figure.
 
 ### 3. Live terrain loop
 
@@ -126,6 +142,5 @@ own commit.
 
 - Whether terraces should leave the seabed smooth by default, or always
   start at `base`.
-- How the ground bands combine with the toon ramp and daylight shadows.
 - Whether LDtk picks up a regenerated background while it is open, or needs a
   reload.
