@@ -1,12 +1,12 @@
 -- Two game-controlled movement profiles sharing the same swept bounds.
-type Layer = "player" | "wall" | "sensor" | "target" | "bullet"
+type Layer = "player" | "wall" | "sensor" | "target" | "bullet" | "ledge"
 type Owner = string | number
 type Collider = CollisionCollider<Layer, Owner>
 type Shot = { collider: Collider, direction: number }
 type Mode = "topdown" | "platformer"
 
 local settings: CollisionOptions<Layer, Owner> = {
-  layers = { "player", "wall", "sensor", "target", "bullet" },
+  layers = { "player", "wall", "sensor", "target", "bullet", "ledge" },
   cellSize = 64,
 }
 local world = Collision.new(settings)
@@ -17,20 +17,18 @@ local geometry: { Collider } = {}
 local shots: { Shot } = {}
 local mode: Mode = "topdown"
 local direction = 1
-local velocityY = 0
-local grounded = false
+local controller: CollisionCharacter<Layer, Owner>? = nil
+local lift: Collider? = nil
+local riders: { Collider } = {}
+local liftTime = 0
 local sensorActive = false
 local targetsHit = 0
 local debugBounds = false
 local hits: { CollisionHit<Layer, Owner> } = {}
 local shotHits: { CollisionHit<Layer, Owner> } = {}
 local events: { CollisionSensorEvent<Layer, Owner> } = {}
-local movement: CollisionMoveOptions<Layer, Owner> = { layers = { "wall", "sensor", "target" } }
-local projectile: CollisionMoveOptions<Layer, Owner> = {
-  layers = { "wall", "target" },
-  response = "stop",
-  includeSensors = false,
-}
+local projectile: CollisionMoveOptions<Layer, Owner> = { response = "stop" }
+local shotLayers: { Layer } = { "player", "wall", "target" }
 local labelFont: Font? = nil
 local titleFont: Font? = nil
 
@@ -51,6 +49,8 @@ local function add(
     width = width,
     height = height,
     sensor = sensor,
+    oneWay = layer == "ledge",
+    group = if layer == "player" then "courier" else nil,
   })
   table.insert(geometry, collider)
   return collider
@@ -63,8 +63,10 @@ local function reset(nextMode: Mode)
   mode = nextMode
   geometry = {}
   shots = {}
-  sensorActive, grounded = false, false
-  targetsHit, velocityY, direction = 0, 0, 1
+  sensorActive = false
+  targetsHit, liftTime, direction = 0, 0, 1
+  lift, controller = nil, nil
+  riders = {}
   add("wall", "left", 18, 76, 10, 370)
   add("wall", "right", 772, 76, 10, 370)
   add("wall", "ceiling", 18, 76, 764, 10)
@@ -77,13 +79,23 @@ local function reset(nextMode: Mode)
     add("target", entities:create(), 676, 334, 26, 26)
     player = add("player", "courier", 60, 232, 26, 26)
   else
-    add("wall", "shelf", 196, 350, 148, 12)
-    add("wall", "shelf", 388, 276, 154, 12)
-    add("wall", "shelf", 596, 206, 110, 12)
+    lift = add("ledge", "lift", 128, 350, 148, 12)
+    add("ledge", "shelf", 388, 276, 154, 12)
+    add("ledge", "shelf", 596, 206, 110, 12)
     add("wall", "thin wall", 710, 330, 3, 106)
     add("sensor", "scanner", 414, 225, 54, 50, true)
     add("target", entities:create(), 632, 410, 26, 26)
-    player = add("player", "courier", 60, 410, 26, 26)
+    local actor = add("player", "courier", 60, 410, 26, 26)
+    player = actor
+    riders = { actor }
+    controller = world:character(actor, {
+      speed = 205,
+      gravity = 900,
+      jumpSpeed = 430,
+      maxFallSpeed = 600,
+      coyoteTime = 0.08,
+      jumpBuffer = 0.10,
+    })
   end
 end
 
@@ -95,6 +107,8 @@ local function fire(active: Collider)
     height = 4,
     layer = "bullet",
     owner = "projectile",
+    group = active.group,
+    collidesWith = shotLayers,
   })
   table.insert(shots, { collider = shot, direction = direction })
 end
@@ -105,27 +119,18 @@ local function tick(dt: number, _index: number, dx: number, dy: number)
     direction = dx
   end
   if mode == "platformer" then
-    if grounded and clock:pressed("jump") then
-      velocityY = -400
-    end
-    velocityY += 900 * dt
-    grounded = false
-    world:move(active, active.x + dx * 205 * dt, active.y + velocityY * dt, movement, hits)
-    for _, hit in ipairs(hits) do
-      if hit.normalY ~= 0 and hit.response ~= "cross" then
-        if hit.normalY == -1 then
-          grounded = true
-        end
-        velocityY = 0
-      end
-    end
+    liftTime += dt
+    local platform = assert(lift)
+    world:movePlatform(platform, 184 - 56 * math.cos(liftTime * 1.5), 350, riders)
+    local character = assert(controller)
+    character:step(dt, dx, clock:pressed("jump"), clock:pressed("drop"))
   else
     local length = math.max(1, math.sqrt(dx * dx + dy * dy))
     world:move(
       active,
       active.x + dx / length * 220 * dt,
       active.y + dy / length * 220 * dt,
-      movement,
+      nil,
       hits
     )
   end
@@ -195,6 +200,8 @@ function love.keypressed(key: string, _scancode: string, repeated: boolean)
     debugBounds = not debugBounds
   elseif key == "space" then
     clock:queuePress(mode == "platformer" and "jump" or "fire")
+  elseif mode == "platformer" and (key == "s" or key == "down") then
+    clock:queuePress("drop")
   elseif key == "f" then
     clock:queuePress("fire")
   elseif key == "escape" then
@@ -214,6 +221,16 @@ local function drawCollider(collider: Collider)
       collider.width,
       math.min(3, collider.height)
     )
+  elseif collider.layer == "ledge" then
+    love.graphics.setColor(0.38, 0.72, 1)
+    love.graphics.rectangle("fill", collider.x, collider.y, collider.width, 4)
+    for x = collider.x + 6, collider.x + collider.width - 6, 12 do
+      love.graphics.line(x - 3, collider.y + 10, x, collider.y + 7, x + 3, collider.y + 10)
+    end
+    if collider == lift then
+      love.graphics.setColor(0.38, 0.72, 1, 0.45)
+      love.graphics.line(128, collider.y + 15, 388, collider.y + 15)
+    end
   elseif collider.layer == "sensor" then
     love.graphics.setColor(0.98, 0.75, 0.29, sensorActive and 0.8 or 0.22)
     love.graphics.rectangle("fill", collider.x, collider.y, collider.width, collider.height)
@@ -263,7 +280,7 @@ function love.draw()
   love.graphics.print(`HITS {targetsHit}`, 460, 27)
   love.graphics.print(`BOUNDS {world:inspect().colliders}`, 650, 27)
   local controls = if mode == "platformer"
-    then "1/2  Mode    WASD / arrows  Move    Space  Jump    F  Fire    R  Reset    F1  Bounds"
+    then "1/2  Mode    A/D  Move    Space  Jump    S  Drop    F  Fire    R  Reset    F1  Bounds"
     else "1/2  Mode    WASD / arrows  Move    Space / F  Fire    R  Reset    F1  Bounds"
   love.graphics.print(controls, 22, 454)
 end
@@ -281,7 +298,9 @@ return {
       mode = mode,
       sensorActive = sensorActive,
       targetsHit = targetsHit,
-      grounded = grounded,
+      grounded = controller and controller.grounded,
+      riding = controller and controller.ground == lift,
+      lift = lift,
     }
   end,
 }

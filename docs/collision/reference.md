@@ -22,6 +22,8 @@ In Luau, use the built-in `Collision`. Plain Lua imports
 | `world:remove(collider)` | True if removed |
 | `world:update(collider, x, y, width?, height?)` | Teleport/resize and reindex |
 | `world:move(collider, goalX, goalY, options?, out?)` | Actual x, actual y, `{ CollisionHit<L, O> }` |
+| `world:movePlatform(platform, goalX, goalY, riders)` | Actual x, actual y, number of standing riders |
+| `world:character(actor, options)` | `CollisionCharacter<L, O>` controlling an existing solid collider |
 | `world:queryRect(x, y, width, height, filter?, out?)` | `{ CollisionCollider<L, O> }` |
 | `world:queryPoint(x, y, filter?, out?)` | `{ CollisionCollider<L, O> }` |
 | `world:querySegment(x1, y1, x2, y2, filter?, out?)` | `{ CollisionRayHit<L, O> }` |
@@ -35,9 +37,18 @@ In Luau, use the built-in `Collision`. Plain Lua imports
 specifications to add during construction.
 
 `CollisionSpec` contains required `x`, `y`, `width`, `height`,
-`layer`, `owner` (non-nil) and optional `sensor` (default false).
-`CollisionCollider` exposes those indexed values as read-only fields plus
-a stable numeric `id`. A removed collider no longer belongs to the world.
+`layer` and a non-nil `owner`. The following fields are optional.
+
+| Field | Default | Behavior |
+| --- | --- | --- |
+| `sensor` | false | Report crossings and overlap transitions |
+| `oneWay` | false | Block downward movement through the top face only. Mutually exclusive with `sensor` |
+| `group` | nil | Members with the same nonempty string ignore one another |
+| `collidesWith` | All layers | Allow contacts with the listed layers. Both sides must allow a pair |
+
+`CollisionCollider` exposes the required fields, `sensor`, `oneWay`, `group`
+and a stable numeric `id` as read-only values. The world copies the mask at
+creation. A removed collider no longer belongs to the world.
 
 `CollisionFilter` supports these optional fields:
 
@@ -46,9 +57,12 @@ a stable numeric `id`. A removed collider no longer belongs to the world.
 | `layers` | Allow only the listed layers |
 | `ignore` | Exclude a specific collider |
 | `includeSensors` | False excludes sensor colliders |
+| `excludeGroup` | Skip a named group |
 
 `CollisionMoveOptions` extends that filter with `response` (default
-`slide`) and `responses`, a map of layer-to-response overrides.
+`slide`), `responses` (per-layer overrides) and `dropThrough` (default false).
+With `dropThrough = true`, this move ignores blocking one-way surfaces.
+Explicit `cross` responses and spatial queries use the full rectangle.
 
 | Response | Meaning |
 | --- | --- |
@@ -70,6 +84,52 @@ are included even when one requests `stop`. A sensor on either side uses
 `cross` unless excluded or ignored. An overlap may
 have time zero; a segment starting inside a collider has zero normal.
 A supplied output array and its hit records may be reused.
+
+### Moving platforms
+
+`world:movePlatform(platform, goalX, goalY, riders)` takes an absolute
+goal and a dense array of live candidate colliders in the same world.
+The platform and riders must be distinct and cannot be sensors. Repeated
+rider entries count once. Pass an empty array for an unoccupied platform.
+
+Riders must touch the top with positive horizontal overlap at the start
+of the move. The first obstruction limits travel for the entire group.
+A rising one-way platform stops at an eligible rider's feet and can carry
+them on its next move. Other sides of that platform pass through listed
+riders. Unlisted solids are obstacles. This method moves a single group
+along a straight path, with no side pushing or stacking simulation.
+It returns the platform's final x and y and the number of riders carried.
+
+### Character controller
+
+`world:character(actor, options)` binds one existing solid, two-sided
+collider. The controller reads `CollisionCharacterOptions` at creation.
+Distances use world units and time uses seconds. Positive y points down.
+
+| Option | Required or default | Meaning |
+| --- | --- | --- |
+| `speed` | Required | Nonnegative horizontal speed at full input |
+| `gravity` | Required | Positive downward acceleration |
+| `jumpSpeed` | Required | Positive upward launch speed |
+| `maxFallSpeed` | Unlimited | Positive terminal downward speed |
+| `coyoteTime` | 0 | Jump grace period after leaving ground |
+| `jumpBuffer` | 0 | Time to keep an early jump press |
+
+`character:step(dt, axisX, jump?, drop?)` advances a positive time step
+with horizontal input from −1 to 1. Pass boolean press edges. Dropping from
+a one-way surface takes priority over jumping and clears both jump windows.
+The returned hit array is reused on the next step.
+
+| Read-only field | Meaning |
+| --- | --- |
+| `collider` | The controlled collider |
+| `grounded`, `ground` | Whether supported and the supporting collider, or nil. Lowest ID breaks ties |
+| `velocityY` | Signed vertical speed |
+| `hitCeiling` | Whether the last step hit a ceiling |
+| `wallNormalX` | Last horizontal blocking normal, or zero |
+
+The controller samples support at creation and each step. Discard it with
+the actor. Removing its collider or clearing the world ends its usable lifetime.
 
 ## Physics
 

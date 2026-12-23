@@ -8,6 +8,8 @@ local collision = Collision.new(options)
 local player = collision:add({
   layer = "player",
   owner = { label = "courier" },
+  group = "courier",
+  collidesWith = { "wall", "target" },
   x = 0,
   y = 0,
   width = 16,
@@ -24,6 +26,24 @@ local wall = collision:add({
 local contacts: { CollisionHit<Layer, Owner> } = {}
 local x, y = collision:move(player, 600, 30, { layers = { "wall" } }, contacts)
 assert(x == 84 and y == 30 and contacts[1].collider == wall)
+
+-- A platform moves before the controller consumes this tick's input.
+local lift = collision:add({
+  layer = "wall",
+  owner = { label = "lift" },
+  x = 40,
+  y = 46,
+  width = 60,
+  height = 4,
+  oneWay = true,
+})
+local character = collision:character(player, { speed = 200, gravity = 900, jumpSpeed = 400 })
+local riders = { player }
+collision:movePlatform(lift, 30, 46, riders)
+character:step(1 / 120, 0)
+assert(player.x == 74 and character.ground == lift)
+character:step(1 / 120, 0, false, true)
+assert(not character.grounded)
 
 -- A collider can carry an ECS entity ID; remove both resources on destruction.
 local entities = ECS.world()

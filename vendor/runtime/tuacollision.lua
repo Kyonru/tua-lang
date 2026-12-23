@@ -188,11 +188,20 @@ local function validateFilter(world, filter)
   end
 end
 
+local function compatible(a, b)
+  return (not a.group or a.group ~= b.group)
+    and (not a._mask or a._mask[b.layer])
+    and (not b._mask or b._mask[a.layer])
+end
+
 local function matches(collider, filter)
   if not filter then
     return true
   end
   if collider == filter.ignore or (collider.sensor and filter.includeSensors == false) then
+    return false
+  end
+  if filter.excludeGroup and collider.group == filter.excludeGroup then
     return false
   end
   local layers = filter.layers
@@ -292,6 +301,30 @@ local function sweep(x, y, width, height, dx, dy, other)
   end
 end
 
+-- Only the top face participates. Test horizontal coverage at impact so
+-- diagonal motion cannot snag a side or land after entering from below.
+local function sweepTop(x, y, width, height, dx, dy, platform)
+  if dy <= 0 then
+    return nil
+  end
+  local distance = platform.y - height - y
+  if y + height == platform.y then
+    distance = 0
+  end
+  if distance < 0 or distance > dy then
+    return nil
+  end
+  local time = distance / dy
+  local at = x + dx * time
+  local right = platform.x + platform.width
+  if
+    (at < right or (at == right and dx < 0))
+    and (at + width > platform.x or (at + width == platform.x and dx > 0))
+  then
+    return time, 0, -1, false
+  end
+end
+
 function Collision.new(options)
   assert(
     type(options) == "table" and type(options.layers) == "table",
@@ -339,6 +372,21 @@ function World:add(spec)
   assert(self.layerSet[spec.layer], "unknown collision layer: " .. tostring(spec.layer))
   assert(spec.owner ~= nil, "collision owner is required")
   assert(spec.sensor == nil or type(spec.sensor) == "boolean", "sensor must be a boolean")
+  assert(spec.oneWay == nil or type(spec.oneWay) == "boolean", "oneWay must be a boolean")
+  assert(not (spec.sensor and spec.oneWay), "a sensor cannot be a one-way platform")
+  assert(
+    spec.group == nil or (type(spec.group) == "string" and spec.group ~= ""),
+    "group must be a nonempty name"
+  )
+  local mask
+  if spec.collidesWith ~= nil then
+    assert(type(spec.collidesWith) == "table", "collidesWith must be a layer array")
+    mask = {}
+    for _, layer in ipairs(spec.collidesWith) do
+      assert(self.layerSet[layer], "unknown collision layer: " .. tostring(layer))
+      mask[layer] = true
+    end
+  end
   self.nextId = self.nextId + 1
   local collider = {
     id = self.nextId,
@@ -349,6 +397,9 @@ function World:add(spec)
     layer = spec.layer,
     owner = spec.owner,
     sensor = spec.sensor == true,
+    oneWay = spec.oneWay == true,
+    group = spec.group,
+    _mask = mask,
   }
   insertIndex(
     self,
@@ -479,7 +530,7 @@ local function responseFor(collider, other, options)
   return response
 end
 
-local function findSweeps(world, collider, x, y, dx, dy, options)
+local function findSweeps(world, collider, x, y, dx, dy, options, carried)
   local width, height = collider.width, collider.height
   local found = candidates(
     world,
@@ -491,10 +542,22 @@ local function findSweeps(world, collider, x, y, dx, dy, options)
   local hits = world.sweepHits
   local count = 0
   for _, other in ipairs(found) do
-    if other ~= collider and matches(other, options) then
+    if
+      other ~= collider
+      and not (carried and (carried[other] == true or carried[other] == collider))
+      and compatible(collider, other)
+      and matches(other, options)
+    then
       local response = responseFor(collider, other, options)
       if response ~= "ignore" then
-        local time, nx, ny, overlapping, cornerY = sweep(x, y, width, height, dx, dy, other)
+        local time, nx, ny, overlapping, cornerY
+        if other.oneWay and response ~= "cross" then
+          if not (options and options.dropThrough) then
+            time, nx, ny, overlapping = sweepTop(x, y, width, height, dx, dy, other)
+          end
+        else
+          time, nx, ny, overlapping, cornerY = sweep(x, y, width, height, dx, dy, other)
+        end
         if time then
           count = count + 1
           local hit = hits[count] or {}
@@ -546,6 +609,10 @@ function World:move(collider, goalX, goalY, options, out)
   rect(goalX, goalY, collider.width, collider.height)
   validateFilter(self, options)
   if options then
+    assert(
+      options.dropThrough == nil or type(options.dropThrough) == "boolean",
+      "dropThrough must be a boolean"
+    )
     assert(not options.response or responses[options.response], "unknown collision response")
     if options.responses then
       for layer, response in pairs(options.responses) do
@@ -631,6 +698,196 @@ function World:move(collider, goalX, goalY, options, out)
   return x, y, out
 end
 
+local function standingOn(actor, surface)
+  return actor ~= surface
+    and not surface.sensor
+    and compatible(actor, surface)
+    and (actor.y == surface.y - actor.height or actor.y + actor.height == surface.y)
+    and actor.x < surface.x + surface.width
+    and actor.x + actor.width > surface.x
+end
+
+local platformFilter = { includeSensors = false }
+
+-- Keep the exact blocking face on constrained axes, just as move does.
+-- Multiplying the time back into a large displacement can overshoot it.
+local function travelLimit(world, body, dx, dy, members, limit, shiftX, shiftY)
+  local hits = findSweeps(world, body, body.x, body.y, dx, dy, platformFilter, members)
+  for _, hit in ipairs(hits) do
+    local other = hit.collider
+    if hit.time <= limit then
+      if hit.time < limit then
+        limit, shiftX, shiftY = hit.time, nil, nil
+      end
+      if hit.overlap then
+        shiftX, shiftY = 0, 0
+      elseif hit.normalX ~= 0 then
+        local edge = hit.normalX < 0 and other.x - body.width or other.x + other.width
+        shiftX = edge - body.x
+      else
+        local edge = hit.normalY < 0 and other.y - body.height or other.y + other.height
+        shiftY = edge - body.y
+      end
+    end
+    hit.collider = nil
+  end
+  return limit, shiftX, shiftY
+end
+
+-- Sweep the entire group before changing any bounds. A ceiling over a
+-- rider shortens the same displacement for everyone, preventing crushing.
+function World:movePlatform(platform, goalX, goalY, riders)
+  requireCollider(self, platform)
+  assert(not platform.sensor, "a sensor cannot carry riders")
+  rect(goalX, goalY, platform.width, platform.height)
+  local dx, dy = goalX - platform.x, goalY - platform.y
+  point(dx, dy)
+  for _, rider in ipairs(riders) do
+    requireCollider(self, rider)
+    assert(rider ~= platform and not rider.sensor, "expected a solid rider")
+    rect(rider.x + dx, rider.y + dy, rider.width, rider.height)
+  end
+  local members = self.platformMembers or {}
+  self.platformMembers = members
+  members[platform] = true
+  local count, limit = 0, 1
+  local shiftX, shiftY
+  for _, rider in ipairs(riders) do
+    if not members[rider] and compatible(rider, platform) then
+      if standingOn(rider, platform) then
+        members[rider] = true
+        count = count + 1
+      elseif platform.oneWay then
+        -- Ignore this pair only during the platform sweep. A rising
+        -- platform stops at a new rider's feet and carries them next tick.
+        members[rider] = platform
+        local time = sweepTop(rider.x, rider.y, rider.width, rider.height, -dx, -dy, platform)
+        if time and time <= limit then
+          limit = time
+          shiftY = rider.y + rider.height - platform.y
+        end
+      end
+    end
+  end
+  for body, carried in pairs(members) do
+    if carried == true then
+      limit, shiftX, shiftY = travelLimit(self, body, dx, dy, members, limit, shiftX, shiftY)
+    end
+  end
+  shiftX = shiftX or dx * limit
+  shiftY = shiftY or dy * limit
+  local x, y = platform.x + shiftX, platform.y + shiftY
+  relocate(self, platform, x, y, platform.width, platform.height)
+  for rider, carried in pairs(members) do
+    if carried == true and rider ~= platform then
+      relocate(self, rider, rider.x + shiftX, y - rider.height, rider.width, rider.height)
+    end
+    members[rider] = nil
+  end
+  return x, y, count
+end
+
+local Character = {}
+Character.__index = Character
+
+local function support(world, actor)
+  local bottom = actor.y + actor.height
+  local found = candidates(world, actor.x, bottom, actor.x + actor.width, bottom)
+  local ground
+  for _, other in ipairs(found) do
+    if standingOn(actor, other) and (not ground or other.id < ground.id) then
+      ground = other
+    end
+  end
+  clearArray(found)
+  return ground
+end
+
+function World:character(actor, options)
+  requireCollider(self, actor)
+  assert(not actor.sensor and not actor.oneWay, "a character needs a solid collider")
+  assert(finite(options.speed) and options.speed >= 0, "speed must be nonnegative")
+  assert(finite(options.gravity) and options.gravity > 0, "gravity must be positive")
+  assert(finite(options.jumpSpeed) and options.jumpSpeed > 0, "jumpSpeed must be positive")
+  local grace, buffer = options.coyoteTime or 0, options.jumpBuffer or 0
+  assert(
+    finite(grace) and grace >= 0 and finite(buffer) and buffer >= 0,
+    "jump windows must be nonnegative"
+  )
+  assert(
+    options.maxFallSpeed == nil or (finite(options.maxFallSpeed) and options.maxFallSpeed > 0),
+    "maxFallSpeed must be positive"
+  )
+  local ground = support(self, actor)
+  return setmetatable({
+    world = self,
+    collider = actor,
+    speed = options.speed,
+    gravity = options.gravity,
+    jumpSpeed = options.jumpSpeed,
+    maxFallSpeed = options.maxFallSpeed or huge,
+    coyoteTime = grace,
+    jumpBuffer = buffer,
+    grace = 0,
+    queued = 0,
+    velocityY = 0,
+    grounded = ground ~= nil,
+    ground = ground,
+    hitCeiling = false,
+    wallNormalX = 0,
+    movement = {},
+    hits = {},
+  }, Character)
+end
+
+function Character:step(dt, axisX, jump, drop)
+  local world, actor = self.world, self.collider
+  requireCollider(world, actor)
+  assert(finite(dt) and dt > 0, "character step needs a positive delta")
+  assert(finite(axisX) and abs(axisX) <= 1, "horizontal input must be between -1 and 1")
+  assert(jump == nil or type(jump) == "boolean", "jump must be a boolean")
+  assert(drop == nil or type(drop) == "boolean", "drop must be a boolean")
+  local ground = support(world, actor)
+  local dropping = drop == true and ground ~= nil and ground.oneWay
+  if ground then
+    self.grace = self.coyoteTime
+  end
+  if jump then
+    self.queued = self.jumpBuffer
+  end
+  if dropping then
+    self.grace, self.queued = 0, 0
+  elseif (jump or self.queued > 0) and (ground or self.grace > 0) then
+    self.velocityY = -self.jumpSpeed
+    self.grace, self.queued = 0, 0
+  end
+  self.movement.dropThrough = dropping
+  self.velocityY = min(self.maxFallSpeed, self.velocityY + self.gravity * dt)
+  world:move(
+    actor,
+    actor.x + axisX * self.speed * dt,
+    actor.y + self.velocityY * dt,
+    self.movement,
+    self.hits
+  )
+  self.hitCeiling, self.wallNormalX = false, 0
+  for _, hit in ipairs(self.hits) do
+    if hit.response ~= "cross" then
+      if hit.normalY ~= 0 then
+        self.velocityY = 0
+        self.hitCeiling = self.hitCeiling or hit.normalY > 0
+      else
+        self.wallNormalX = hit.normalX
+      end
+    end
+  end
+  self.ground = support(world, actor)
+  self.grounded = self.ground ~= nil
+  self.grace = max(0, self.grace - dt)
+  self.queued = max(0, self.queued - dt)
+  return self.hits
+end
+
 local function compareSensorEvents(a, b)
   return a.sensor.id < b.sensor.id
 end
@@ -656,6 +913,7 @@ function World:sensorEvents(collider, filter, out)
     if
       other ~= collider
       and other.sensor
+      and compatible(collider, other)
       and matches(other, filter)
       and overlaps(collider.x, collider.y, collider.width, collider.height, other)
     then

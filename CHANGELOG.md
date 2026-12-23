@@ -67,7 +67,8 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   behind it. Shallow water shows the ground through it, and
   `pond:level()` returns the current height. The island's sea uses it.
 - Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
-  and owners, reusable query and contact outputs, sensors, native fixture
+  and owners, reusable query and contact outputs, sensors, collision groups,
+  one-way and moving platforms, a platformer character controller, native fixture
   ownership, deferred mutation and debug drawing. Two playable workshops
   demonstrate platformer and top-down movement, fast projectiles and native
   rigid bodies.

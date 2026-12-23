@@ -214,4 +214,158 @@ if math.maxinteger then
   debug.sethook()
 end
 w:close()
+-- One-way tops accept downward sweeps, including fast diagonal landings.
+w = world()
+player = add(w, "player", 10, 80, 10, 10)
+local lift = w:add({
+  layer = "wall",
+  owner = "lift",
+  oneWay = true,
+  x = 0,
+  y = 50,
+  width = 80,
+  height = 4,
+})
+x, y = w:move(player, 10, 0, nil, hits)
+assert(y == 0 and #hits == 0)
+x, y = w:move(player, 40, 200, nil, hits)
+assert(y == 40 and x == 40 and hits[1].normalY == -1)
+closeTo(hits[1].time, 0.2)
+x, y = w:move(player, 40, 42, { dropThrough = true }, hits)
+assert(y == 42 and #hits == 0)
+x, y = w:move(player, 40, 100, nil, hits)
+assert(y == 100 and #hits == 0)
+w:update(player, -30, 46)
+x, y = w:move(player, 30, 46, nil, hits)
+assert(x == 30 and y == 46 and #hits == 0)
+w:update(player, -50, 0)
+x, y = w:move(player, 0, 100, nil, hits)
+assert(y == 100 and #hits == 0)
+assert(w:queryPoint(30, 52)[1] == lift)
+
+-- Carry several riders once. The first obstruction limits the whole group.
+w:update(player, 10, 40)
+local buddy = add(w, "player", 40, 40, 10, 10)
+local riders = { player, buddy, player }
+local ceiling = add(w, "wall", 40, 15, 40, 10)
+local carried
+x, y, carried = w:movePlatform(lift, 0, -100, riders)
+assert(x == 0 and y == 35 and carried == 2)
+assert(player.y == 25 and buddy.y == 25)
+w:remove(ceiling)
+local barrier = add(w, "wall", 70, 20, 1, 14)
+x, y, carried = w:movePlatform(lift, 200, 35, riders)
+assert(x == 20 and buddy.x == 60 and player.x == 30)
+assert(w:queryPoint(65, 30)[1] == buddy)
+w:remove(barrier)
+x, y = w:movePlatform(lift, 35, 60, riders)
+assert(x == 35 and y == 60 and player.x == 45 and buddy.y == 50)
+w:remove(buddy)
+assert(not pcall(w.movePlatform, w, lift, 55, 60, riders))
+assert(lift.x == 35 and player.x == 45)
+w:update(player, 45, 10)
+x, y, carried = w:movePlatform(lift, 35, 0, { player })
+assert(y == 20 and carried == 0 and player.y == 10)
+x, y, carried = w:movePlatform(lift, 35, 0, { player })
+assert(y == 0 and carried == 1 and player.y == -10)
+w:close()
+
+w = world()
+lift = add(w, "wall", 0, 10, 1, 1)
+player = add(w, "player", 0, 9, 1, 1)
+add(w, "wall", 4, 9, 1, 1)
+for _ = 1, 3 do
+  x, y = w:movePlatform(lift, 187, 10, { player })
+  assert(x == 3 and player.x == 3)
+end
+w:close()
+
+-- Pair rules apply symmetrically to movement, sensors and carrying.
+w = world()
+local function grouped(layer, left, group, mask, trigger)
+  return w:add({
+    layer = layer,
+    owner = layer,
+    group = group,
+    collidesWith = mask,
+    sensor = trigger,
+    x = left,
+    y = 0,
+    width = 10,
+    height = 10,
+  })
+end
+player = grouped("player", 0, "team", { "wall", "sensor" })
+local ally = grouped("wall", 20, "team")
+grouped("wall", 40, nil, {})
+grouped("enemy", 60)
+grouped("sensor", 20, "team", nil, true)
+wall = grouped("wall", 80)
+x, y = w:move(player, 100, 0, nil, hits)
+assert(x == 70 and #hits == 1 and hits[1].collider == wall)
+w:update(player, 20, 0)
+assert(#w:sensorEvents(player) == 0)
+assert(#w:queryPoint(25, 5) == 3 and #w:queryPoint(25, 5, { excludeGroup = "team" }) == 0)
+w:update(player, 20, -10)
+w:movePlatform(ally, 25, 0, { player })
+assert(player.x == 20)
+assert(not pcall(grouped, "wall", 100, nil, { "unknown" }))
+assert(not pcall(grouped, "wall", 100, ""))
+w:close()
+
+-- Character state, coyote time, buffered input, ceiling and wall contacts.
+w = world()
+player = add(w, "player", 0, 0, 10, 10)
+floor = add(w, "wall", 0, 10, 10, 10)
+local character = w:character(player, {
+  speed = 100,
+  jumpSpeed = 50,
+  gravity = 100,
+  maxFallSpeed = 25,
+  coyoteTime = 0.18,
+  jumpBuffer = 0.16,
+})
+assert(character.grounded and character.ground == floor)
+local contacts = character:step(0.1, 1)
+assert(not character.grounded)
+assert(character:step(0.1, 0, true) == contacts)
+assert(character.velocityY == -40 and player.y == -4)
+character:step(0.1, 0, true)
+assert(character.velocityY == -30)
+ceiling = add(w, "wall", 5, -19, 30, 11)
+wall = add(w, "wall", 23, -10, 10, 20)
+character:step(0.1, 1)
+assert(character.hitCeiling and character.velocityY == 0 and character.wallNormalX == -1)
+w:remove(ceiling)
+w:remove(wall)
+floor = add(w, "wall", 10, 8, 30, 10)
+character:step(0.1, 0)
+character:step(0.1, 0)
+character:step(0.1, 0, true)
+assert(character.velocityY == 25)
+character:step(0.05, 0)
+assert(character.grounded and character.ground == floor)
+character:step(0.05, 0)
+assert(character.velocityY < 0 and not character.grounded)
+w:remove(player)
+assert(not pcall(character.step, character, 0.1, 0))
+w:close()
+
+-- A drop cancels both jump windows. A solid floor still catches the fall.
+w = world()
+player = add(w, "player", 0, 0, 10, 10)
+lift =
+  w:add({ layer = "wall", owner = "top", x = 0, y = 10, width = 40, height = 4, oneWay = true })
+floor = add(w, "wall", 0, 18, 40, 4)
+character = w:character(player, { speed = 10, jumpSpeed = 50, gravity = 100, coyoteTime = 0.25 })
+assert(character.ground == lift)
+character:step(0.1, 0, true, true)
+assert(not character.grounded and player.y == 1)
+character:step(0.1, 0, true)
+assert(player.y == 3)
+character:step(0.3, 0)
+assert(character.ground == floor)
+character:step(0.1, 0, false, true)
+assert(character.ground == floor)
+w:close()
 print("COLLISION_RUNTIME_OK")

@@ -1,6 +1,7 @@
 local game = require("__tua_replay_game")
 local stage = "wall"
 local entered, exited, struck, jumped = false, false, false, false
+local rideOffset, rideStart
 
 local function tap(context, key)
   context.key(key, true)
@@ -76,16 +77,32 @@ local function beforeFrame(context)
       jumped = true
       print("COLLISION_CAPTURE platformer", context.frame)
       tap(context, "f1")
-      drive(context, 0, 0)
-      stage = "done"
+      stage = "land"
     end
+  elseif stage == "land" then
+    drive(context, 206 - player.x, 0)
+    if snapshot.riding then
+      drive(context, 0, 0)
+      rideOffset = player.x - snapshot.lift.x
+      rideStart = snapshot.lift.x
+      stage = "ride"
+    end
+  elseif stage == "ride" then
+    assert(snapshot.riding and math.abs(player.x - snapshot.lift.x - rideOffset) < 0.0001)
+    if snapshot.lift.x > rideStart + 32 then
+      print("COLLISION_CAPTURE riding", context.frame)
+      tap(context, "s")
+      stage = "drop"
+    end
+  elseif stage == "drop" and snapshot.grounded and player.y == 410 then
+    stage = "done"
   end
 end
 
 local function verify()
   assert(
-    entered and exited and struck and jumped,
-    "Both movement profiles, sensor and projectile must be exercised"
+    entered and exited and struck and jumped and stage == "done",
+    "Expected sensor, projectile, jump, platform ride and drop to the floor, reached " .. stage
   )
 end
 

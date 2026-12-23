@@ -12,17 +12,18 @@ fast-moving objects even when the end position would be beyond the wall.
 ## Move and slide
 
 ```luau
-type Layer = "player" | "wall" | "sensor"
+type Layer = "player" | "wall" | "sensor" | "shot"
 type Owner = { name: string }
 
 local options: CollisionOptions<Layer, Owner> = {
-  layers = { "player", "wall", "sensor" },
+  layers = { "player", "wall", "sensor", "shot" },
   cellSize = 64,
 }
 local world = Collision.new(options)
 local player = world:add({
   layer = "player",
   owner = { name = "courier" },
+  group = "courier",
   x = 0,
   y = 0,
   width = 16,
@@ -39,7 +40,7 @@ world:add({
 
 local hits: { CollisionHit<Layer, Owner> } = {}
 local x, y = world:move(player, 400, 30, nil, hits)
-assert(x == 84 and y == 30)
+assert(x == 84 and math.abs(y - 30) < 0.000001)
 assert(hits[1].normalX == -1)
 ```
 
@@ -74,7 +75,106 @@ and use `responses` to override a layer's movement response. Run movement
 inside a fixed simulation tick. Resolve gameplay effects after the sweep,
 when it is safe to remove a collider.
 
-![A jumping player with indexed platform and wall bounds outlined](../assets/examples/collision-platformer.png)
+## Collision groups
+
+Give the player and its shots the same `group` name to prevent friendly
+fire. Use a different name for each team or owner. A layer describes what
+an object is. A group describes which other objects it should pass through.
+
+```luau
+local bullet = world:add({
+  layer = "shot",
+  owner = player.owner,
+  group = "courier",
+  collidesWith = { "player", "wall" },
+  x = player.x,
+  y = player.y,
+  width = 6,
+  height = 4,
+})
+world:move(bullet, 200, bullet.y, { response = "stop" }, hits)
+assert(hits[1].collider.layer == "wall")
+```
+
+The two objects share a starting position. The shot can still hit players
+in other groups. Both objects' `collidesWith` lists must allow the other
+layer. Omitting a list allows all layers, and an empty list allows none.
+The game can narrow this further with a movement filter.
+
+These rules also apply to sensor events and platform rides. Spatial
+queries have no moving object to compare against. Pass
+`{ excludeGroup = "courier" }` to a query to skip that group.
+
+## Platforms and character movement
+
+In the [collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision),
+press **2** for platformer mode. Use **A/D** to move, **Space** to jump
+and **S** to drop. The line under the first ledge shows its travel range.
+
+![The courier riding a moving ledge with collision bounds visible](../assets/examples/collision-platformer.png)
+
+Set `oneWay = true` on a ledge to let a player jump through its underside
+and land on top. For a solid elevator, omit that field. The following
+example starts with the player standing on a lift.
+
+```luau
+type Layer = "player" | "platform"
+local settings: CollisionOptions<Layer, string> = {
+  layers = { "player", "platform" },
+}
+local world = Collision.new(settings)
+local lift = world:add({
+  layer = "platform",
+  owner = "lift",
+  x = 0,
+  y = 80,
+  width = 96,
+  height = 8,
+  oneWay = true,
+})
+local actor = world:add({
+  layer = "player",
+  owner = "courier",
+  x = 24,
+  y = 64,
+  width = 16,
+  height = 16,
+})
+local riders = { actor }
+local character = world:character(actor, {
+  speed = 205,
+  jumpSpeed = 430,
+  gravity = 900,
+  maxFallSpeed = 600,
+  coyoteTime = 0.08,
+  jumpBuffer = 0.10,
+})
+
+local function tick(dt: number, axisX: number, jump: boolean, drop: boolean)
+  world:movePlatform(lift, lift.x + 40 * dt, lift.y, riders)
+  character:step(dt, axisX, jump, drop)
+end
+
+tick(1 / 120, 0, false, false)
+assert(character.ground == lift)
+tick(1 / 120, 0, false, true)
+assert(not character.grounded)
+```
+
+Call `tick` from your [fixed-step simulation](../fixed-step.md). Move
+platforms first, step each character once, then poll sensors. Keep the
+rider list across ticks and remove destroyed actors from it. The platform
+checks which candidates are standing on it. If a rider would hit a ceiling
+or wall, the platform and all riders stop together.
+
+Pass jump and drop presses once per input edge. Coyote time lets a jump
+succeed briefly after walking off a ledge. Jump buffering remembers a
+press made just before landing. Set either window to zero to disable it.
+For your own controller, pass `{ dropThrough = true }` to `world:move`
+for the downward move that takes the player's feet below the ledge.
+
+[Controller options and state](reference.md#character-controller) ·
+[Moving platform limits](reference.md#moving-platforms)
 
 ## Sensors
 
