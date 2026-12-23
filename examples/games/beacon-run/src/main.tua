@@ -25,7 +25,7 @@ end
 
 function love.draw()
   if not tested then
-    stack:draw()
+    flow.draw()
   end
 end
 

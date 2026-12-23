@@ -58,6 +58,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 - Reorganized the example projects into 3D, framework, games, LÖVE and tooling
   collections. Updated documentation, scripts and test fixtures to use the new
   paths, and added a browsable example catalog.
+- Refined Beacon Run with a station deck, distinct actor silhouettes, visual
+  health and cell indicators, pulse recharge, and concise screen controls.
+  The game uses Chakra Petch Bold and SemiBold, plus a full-frame,
+  single-pass comic-print shader.
+  Its documented screenshots come from a replay that collects cells and
+  stuns a drone.
 
 ### Fixed
 

@@ -3,6 +3,9 @@ local Level = require("level")
 local library = require("library")
 local profile = require("profile")
 local document = require("briefing")
+local style = require("style")
+local deck = require("deck")
+local p = style.palette
 
 local stack = Screens.new()
 local uiOwner = Scope.new()
@@ -23,20 +26,50 @@ local won = false
 local liveVisits = 0
 local retiredVisits = 0
 local closed = false
+local frameCanvas: Canvas? = nil
+local printShader: Shader? = nil
 
 local function background()
-  love.graphics.clear(0.035, 0.08, 0.11)
-  love.graphics.setColor(0.10, 0.23, 0.27)
-  love.graphics.rectangle("fill", 0, 0, 800, 9)
+  love.graphics.clear(p.background[1], p.background[2], p.background[3])
 end
 
-local function text(message: string, x: number, y: number, size: number, width: number?)
-  love.graphics.setColor(0.89, 0.95, 0.96)
-  love.graphics.setFont(ui.fonts.manrope(size))
+local function text(
+  message: string,
+  x: number,
+  y: number,
+  size: number,
+  width: number?,
+  value: style.Color?
+)
+  style.color(value or p.paper)
+  local font = if size >= 32 then ui.fonts.chakrabold(size) else ui.fonts.chakrasemibold(size)
+  love.graphics.setFont(font)
   if width then
     love.graphics.printf(message, x, y, width)
   else
     love.graphics.print(message, x, y)
+  end
+end
+
+local function action(key: string, message: string, x: number, y: number, primary: boolean?)
+  local font = ui.fonts.chakrabold(14)
+  local width = math.max(34, font:getWidth(key) + 18)
+  style.fill(primary and p.courier or p.edge, x, y + 2, width, 26)
+  style.label(
+    font,
+    key,
+    x + (width - font:getWidth(key)) / 2,
+    y + 6,
+    primary and p.background or p.paper
+  )
+  text(message, x + width + 14, y, 20, nil, primary and p.paper or p.muted)
+end
+
+local function notice()
+  local message = profile.message()
+  if message ~= "" then
+    style.fill(p.background, 0, 416, 800, 64)
+    text(message, 42, 429, 14, 716, p.cell)
   end
 end
 
@@ -50,21 +83,49 @@ title = {
   end,
   draw = function()
     background()
-    text("BEACON RUN", 42, 65, 40)
-    text("Recover the signal cells before the drones close in.", 42, 134, 22, 716)
-    local progress = profile.snapshot()
-    text(
-      `Best signal score {progress.best}    Stations cleared {progress.cleared}/2    Wins {progress.wins}`,
-      42,
-      224,
-      16
-    )
-    text("Enter  New campaign", 42, 284, 22)
-    if progress.cleared >= 1 then
-      text("C  Continue at station 2", 42, 320, 16)
+    -- A compact illustration built from the actual game shapes.
+    style.fill(p.panel, 497, 0, 303, 480)
+    style.fill(p.edge, 497, 0, 1, 480)
+    love.graphics.push()
+    love.graphics.translate(693, 156)
+    love.graphics.scale(2, 2)
+    deck.gateBay({ x = 0, y = 0 }, 3)
+    love.graphics.pop()
+    love.graphics.push()
+    love.graphics.translate(559, 156)
+    love.graphics.scale(2.2, 2.2)
+    deck.courier({ x = 0, y = 0 }, 0, false)
+    love.graphics.pop()
+    style.color(p.muted, 0.36)
+    love.graphics.line(595, 156, 631, 156)
+    love.graphics.polygon("fill", 628, 151, 635, 156, 628, 161)
+    for index = 1, 3 do
+      love.graphics.push()
+      love.graphics.translate(561 + (index - 1) * 86, 285)
+      love.graphics.scale(1.35, 1.35)
+      deck.cellPad({ x = 0, y = 0, collected = false })
+      love.graphics.pop()
     end
-    text("Escape  Quit", 42, 364, 16)
-    text(profile.message(), 42, 412, 14, 716)
+
+    text("BEACON", 42, 29, 72)
+    text("RUN", 42, 99, 72, nil, p.cell)
+    text("Bring the stations back online.", 44, 194, 20, 410, p.muted)
+    action("Enter", "New campaign", 44, 275, true)
+    local progress = profile.snapshot()
+    if progress.cleared >= 1 then
+      action("C", "Continue at station 2", 44, 317)
+    end
+    action("Esc", "Quit", 44, progress.cleared >= 1 and 366 or 317)
+    local statsLabel = ui.fonts.chakrasemibold(14)
+    local statsValue = ui.fonts.chakrabold(26)
+    style.label(statsLabel, "BEST SCORE", 523, 379, p.muted)
+    style.label(statsValue, tostring(progress.best), 523, 399, p.paper)
+    style.label(statsLabel, "STATIONS", 656, 379, p.muted)
+    style.label(statsValue, `{progress.cleared}/2`, 656, 399, p.paper)
+    if progress.wins > 0 then
+      style.label(statsLabel, `Wins {progress.wins}`, 656, 440, p.muted)
+    end
+    notice()
   end,
   keypressed = function(key, _scancode, repeated)
     if repeated then
@@ -100,18 +161,23 @@ briefing = {
   end,
   draw = function()
     background()
-    text(`STATION {destination} BRIEFING`, 42, 48, 28)
+    text(string.format("STATION %02d", destination), 42, 38, 36)
+    style.fill(p.edge, 42, 94, 716, 1)
     local player = dialogue
     local snapshot = player and player:snapshot()
     local node = snapshot and snapshot.node
     if node then
-      text(node.speaker or "", 42, 120, 22)
-      text(node.text, 42, 164, 20, 716)
-      for index, option in ipairs(node.options) do
-        text(`{index}  {option.text}`, 42, 274 + index * 36, 18, 716)
+      text(node.speaker or "", 42, 121, 16, nil, p.courier)
+      text(node.text, 42, 156, 24, 680)
+      if #node.options > 0 then
+        for index, option in ipairs(node.options) do
+          action(tostring(index), option.text, 42, 268 + (index - 1) * 47, index == 1)
+        end
+      else
+        action("Enter", "Continue", 42, 326, true)
       end
     end
-    text("Enter: continue    1 / 2: reply    Escape: title", 42, 430, 16)
+    action("Esc", "Title", 42, 423)
   end,
   keypressed = function(key, _scancode, repeated)
     if repeated then
@@ -147,7 +213,8 @@ loading = {
     destination = number
     local resources = library.assets:scope(visit:child(), "Loading station " .. number)
     jobs = resources:preload("Station " .. number, {
-      { path = "fonts/manrope.ttf", size = 16 },
+      { path = "fonts/chakrasemibold.ttf", size = 14 },
+      { path = "fonts/chakrabold.ttf", size = 26 },
       "sounds/collect.wav",
       "sounds/pulse.wav",
       "sounds/hurt.wav",
@@ -172,17 +239,16 @@ loading = {
   end,
   draw = function()
     background()
-    text(`Loading station {destination}`, 42, 90, 32)
+    text(string.format("Loading station %02d", destination), 42, 106, 32)
     local job = jobs
     if job then
-      love.graphics.setColor(0.12, 0.22, 0.26)
-      love.graphics.rectangle("fill", 42, 225, 716, 18, 6)
-      love.graphics.setColor(0.38, 0.85, 0.70)
-      love.graphics.rectangle("fill", 42, 225, 716 * job.progress, 18, 6)
-      text(`{job.completed} / {job.total} assets`, 42, 263, 16)
+      style.fill(p.edge, 42, 207, 716, 10)
+      style.fill(p.courier, 42, 207, 716 * job.progress, 10)
+      text(`{math.floor(job.progress * 100)}%`, 42, 229, 20, nil, p.muted)
       if job.failed > 0 then
-        text(job.errors[1].message, 42, 305, 16, 716)
-        text("R: retry    Escape: title", 42, 420, 16)
+        text(job.errors[1].message, 42, 284, 16, 716, p.cell)
+        action("R", "Retry", 42, 391, true)
+        action("Esc", "Title", 225, 391)
       end
     end
   end,
@@ -272,11 +338,15 @@ pause = {
     screen = "paused"
   end,
   draw = function()
-    love.graphics.setColor(0.01, 0.035, 0.05, 0.92)
-    love.graphics.rectangle("fill", 150, 132, 500, 216, 12)
-    text("PAUSED", 184, 166, 32)
-    text("Enter / Esc  Resume", 184, 230, 20)
-    text("R  Restart station    T  Title", 184, 274, 16)
+    style.color(p.background, 0.52)
+    love.graphics.rectangle("fill", 0, 0, 800, 480)
+    style.fill(p.panel, 240, 111, 320, 258)
+    love.graphics.setColor(p.edge[1], p.edge[2], p.edge[3])
+    love.graphics.rectangle("line", 240, 111, 320, 258)
+    text("PAUSED", 268, 129, 40)
+    action("Esc / Enter", "Resume", 268, 192, true)
+    action("R", "Restart station", 268, 241)
+    action("T", "Title", 268, 290)
   end,
   keypressed = function(key, _scancode, repeated)
     if repeated then
@@ -300,16 +370,42 @@ result = {
   end,
   draw = function()
     background()
-    text(if won then "SIGNAL RESTORED" else "SIGNAL LOST", 42, 72, 40)
+    style.fill(p.panel, 497, 0, 303, 480)
+    style.fill(p.edge, 497, 0, 1, 480)
+
+    if won then
+      for index = 1, 2 do
+        love.graphics.push()
+        love.graphics.translate(578 + (index - 1) * 140, 240)
+        love.graphics.scale(1.7, 1.7)
+        deck.gateBay({ x = 0, y = 0 }, 3)
+        love.graphics.pop()
+      end
+    else
+      love.graphics.push()
+      love.graphics.translate(648, 240)
+      love.graphics.scale(3, 3)
+      style.color(p.danger)
+      love.graphics.circle("line", 0, 0, 22)
+      deck.courier({ x = 0, y = 0 }, 0, true)
+      love.graphics.pop()
+    end
+
     text(
-      if won then "Both stations are online." else "The drones reached your courier.",
+      if won then "SIGNAL RESTORED" else "COURIER LOST",
       42,
-      148,
-      22
+      104,
+      48,
+      nil,
+      won and p.courier or p.danger
     )
-    text(if won then "Enter: title" else "Enter: retry station", 42, 260, 22)
-    text("T: title     R: retry station", 42, 310, 16)
-    text(profile.message(), 42, 400, 14, 716)
+    action("Enter", if won then "Title" else "Retry station", 42, 245, true)
+    if won then
+      action("R", "Retry station", 42, 297)
+    else
+      action("T", "Title", 42, 297)
+    end
+    notice()
   end,
   keypressed = function(key, _scancode, repeated)
     if repeated then
@@ -324,10 +420,32 @@ result = {
 }
 
 local function start()
-  for _, size in ipairs({ 14, 16, 18, 20, 22, 28, 32, 40 }) do
-    ui.fonts.manrope(size)
+  for _, size in ipairs({ 14, 16, 20, 24 }) do
+    ui.fonts.chakrasemibold(size)
   end
+  for _, size in ipairs({ 14, 26, 32, 36, 40, 48, 72 }) do
+    ui.fonts.chakrabold(size)
+  end
+  -- One canvas and one shader cover the entire screen stack, including menus.
+  frameCanvas = love.graphics.newCanvas(800, 480, { msaa = 4 })
+  local shader = ui.shaders.screenprint
+  shader:send("resolution", { 800, 480 })
+  printShader = shader
   stack:switch(title)
+end
+
+local function draw()
+  local canvas = assert(frameCanvas)
+  love.graphics.push("all")
+  love.graphics.setCanvas(canvas)
+  stack:draw()
+  love.graphics.pop()
+
+  love.graphics.push("all")
+  love.graphics.setColor(1, 1, 1)
+  love.graphics.setShader(assert(printShader))
+  love.graphics.draw(canvas)
+  love.graphics.pop()
 end
 
 local function snapshot()
@@ -348,9 +466,14 @@ local function close()
   end
   closed = true
   stack:close()
+  if frameCanvas then
+    frameCanvas:release()
+    frameCanvas = nil
+  end
+  printShader = nil
   uiOwner:close()
   assert(liveVisits == 0 and #library.assets:inspect() == 0)
   library.assets:close()
 end
 
-return { stack = stack, start = start, snapshot = snapshot, close = close }
+return { stack = stack, start = start, draw = draw, snapshot = snapshot, close = close }

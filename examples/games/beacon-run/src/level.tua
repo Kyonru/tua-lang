@@ -1,25 +1,11 @@
 local library = require("library")
+local deck = require("deck")
 local WIDTH, HEIGHT = 800, 480
 local PLAYER_RADIUS = 12
 local SPEED = 235
 
-type Point = { x: number, y: number }
-type Cell = { x: number, y: number, collected: boolean }
-type Drone = { x: number, y: number, stun: number }
-type Status = "playing" | "cleared" | "lost"
-export type State = {
-  level: number,
-  player: Point,
-  cells: { Cell },
-  drones: { Drone },
-  health: number,
-  collected: number,
-  score: number,
-  invulnerable: boolean,
-  pulseReady: boolean,
-  pulseAge: number,
-  status: Status,
-}
+type Point = deck.Point
+export type State = deck.State
 export type Run = {
   state: State,
   update: (number) -> (),
@@ -48,8 +34,9 @@ local function new(number: number, view: library.View): Run
       hurt = { source = view.sounds.hurt },
     },
   })
-  -- Hold the font before the loading visit relinquishes its view.
-  local font = view.fonts.manrope(16)
+  -- Hold the HUD fonts before the loading visit relinquishes its view.
+  local small = view.fonts.chakrasemibold(14)
+  local large = view.fonts.chakrabold(26)
   local state: State = {
     level = number,
     player = { x = 70, y = 252 },
@@ -72,6 +59,8 @@ local function new(number: number, view: library.View): Run
   end
   local gate = { x = 730, y = 252 }
   local closed = false
+  local heading = 0
+  local charge = 1
 
   timers:every(5, function()
     if #state.drones < 4 then
@@ -84,12 +73,15 @@ local function new(number: number, view: library.View): Run
     local player = state.player
     local length = math.sqrt(dx * dx + dy * dy)
     if length > 0 then
+      heading = math.atan2(dy, dx)
       player.x = math.max(30, math.min(WIDTH - 30, player.x + dx / length * SPEED * dt))
       player.y = math.max(92, math.min(HEIGHT - 45, player.y + dy / length * SPEED * dt))
     end
     state.pulseAge = math.max(0, state.pulseAge - dt)
+    charge = if state.pulseReady then 1 else math.min(1, charge + dt)
     if clock:pressed("pulse") and state.pulseReady then
       state.pulseReady = false
+      charge = 0
       state.pulseAge = 0.32
       audio:play("pulse")
       for _, drone in ipairs(state.drones) do
@@ -141,73 +133,8 @@ local function new(number: number, view: library.View): Run
   end
 
   local function draw()
-    local player = state.player
-    love.graphics.clear(0.035, 0.08, 0.11)
-    love.graphics.setColor(0.09, 0.17, 0.20)
-    for x = 20, WIDTH - 20, 40 do
-      love.graphics.line(x, 80, x, HEIGHT - 34)
-    end
-    for y = 80, HEIGHT - 34, 40 do
-      love.graphics.line(20, y, WIDTH - 20, y)
-    end
-    love.graphics.setColor(0.16, 0.29, 0.30)
-    love.graphics.rectangle("line", 18, 78, WIDTH - 36, HEIGHT - 112, 8)
-    if state.collected == #state.cells then
-      love.graphics.setColor(0.38, 0.89, 0.67)
-    else
-      love.graphics.setColor(0.35, 0.38, 0.41)
-    end
-    love.graphics.circle("line", gate.x, gate.y, 25)
-    love.graphics.circle("line", gate.x, gate.y, 19)
-    for _, cell in ipairs(state.cells) do
-      if not cell.collected then
-        love.graphics.setColor(0.99, 0.80, 0.39)
-        love.graphics.polygon(
-          "fill",
-          cell.x,
-          cell.y - 10,
-          cell.x + 8,
-          cell.y,
-          cell.x,
-          cell.y + 10,
-          cell.x - 8,
-          cell.y
-        )
-      end
-    end
-    for _, drone in ipairs(state.drones) do
-      if drone.stun > 0 then
-        love.graphics.setColor(0.45, 0.70, 0.83)
-      else
-        love.graphics.setColor(0.94, 0.39, 0.38)
-      end
-      love.graphics.circle("fill", drone.x, drone.y, 11)
-      love.graphics.setColor(0.13, 0.12, 0.17)
-      love.graphics.circle("fill", drone.x, drone.y, 4)
-    end
-    if state.pulseAge > 0 then
-      love.graphics.setColor(0.40, 0.85, 0.92, state.pulseAge / 0.32)
-      love.graphics.circle("line", player.x, player.y, 136 * (1 - state.pulseAge / 0.32))
-    end
-    love.graphics.setColor(0.45, 0.91, 0.94, state.invulnerable and 0.5 or 1)
-    love.graphics.circle("fill", player.x, player.y, PLAYER_RADIUS)
-    love.graphics.setColor(0.95, 0.98, 1)
-    love.graphics.circle("fill", player.x, player.y, 4)
-    love.graphics.setFont(font)
-    love.graphics.print(
-      `STATION {state.level}    CELLS {state.collected}/3    HP {state.health}    SCORE {state.score}`,
-      22,
-      23
-    )
-    love.graphics.setColor(0.63, 0.80, 0.83)
-    love.graphics.print(if state.pulseReady then "Pulse ready" else "Pulse recharging", 22, 51)
-    love.graphics.printf(
-      "WASD / arrows: move    Space: pulse    Esc: pause    R: restart",
-      18,
-      HEIGHT - 27,
-      WIDTH - 36,
-      "center"
-    )
+    deck.draw(state, gate, heading)
+    deck.hud(state, charge, small, large)
   end
 
   return {

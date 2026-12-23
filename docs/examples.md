@@ -42,7 +42,7 @@ Recover three signal cells, stun pursuing drones and unlock the gate in each
 of two stations. The game includes branching dialogue, sound effects, saved
 progress and a pause menu.
 
-![Beacon Run gameplay with signal cells, a drone and the locked gate](assets/examples/beacon-run.png)
+![Colorful comic-print Beacon Run station with a recovered signal cell, a pursuing drone and a locked gate](assets/examples/beacon-run.png)
 
 ```bash
 cd examples/games/beacon-run
@@ -71,6 +71,8 @@ flowchart TD
 | [`flow.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/flow.tua) | [Screens](screens.md) own visits and loading transitions. |
 | [`library.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/library.tua) | [Assets](resources.md) share and preload resources. |
 | [`level.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/level.tua) | [FixedStep](fixed-step.md) drives gameplay at 120 Hz, with [timers](timers.md) for waves and cooldowns. |
+| [`deck.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/deck.tua) | Draws the deck, actors, gate indicators and HUD with ordinary LÖVE graphics primitives. |
+| [`screenprint.glsl`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/assets/shaders/screenprint.glsl) | A [post-processing shader](shaders.md) applies a vivid comic-print grade and selective halftone shading to the complete frame. |
 | [`profile.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/profile.tua) | A versioned [save contract](save-contracts.md) stores progress. |
 | [`briefing.tdialogue`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/briefing.tdialogue) | An authored [dialogue](dialogue/index.md) branches by player choice. |
 
@@ -88,11 +90,12 @@ checkout root, regenerate them with the local compiler and LÖVE:
 python3 scripts/love_replay.py --project examples/games/beacon-run \
   --tua target/debug/tua --love /path/to/love \
   --scenario examples/games/beacon-run/tests/replay.lua \
-  --frames 64 --fps 30 --seed 71 --capture \
+  --frames 104 --fps 30 --seed 71 --capture \
   --output /tmp/beacon-replay
 ```
 
-Use `frames/000047.png` for gameplay and `frames/000064.png` for the pause menu.
+Use `frames/000064.png` for gameplay and `frames/000104.png` for the pause menu.
+The replay collects two cells, stuns a pursuing drone and pauses the station.
 
 Run `tua package` to build `dist/beacon-run.love` and open it with LÖVE.
 See [Packaging Games](packaging.md) for standalone builds.
