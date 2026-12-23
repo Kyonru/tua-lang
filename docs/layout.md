@@ -12,6 +12,7 @@ or [anchor an overlay](#position-groups-and-overlays).
 The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
 [Inspect a layout](#inspect-a-layout) to find out why a panel overflows.
+[Run Moonpost](#run-moonpost) to try these techniques in one game.
 
 Tua bundles `tualayout.lua` when you use `Layout`. In plain Lua, use
 `local Layout = require("tualayout")`. The helper works without LÖVE.
@@ -703,6 +704,27 @@ wrapping changes a size. It can differ from callback calls. `arranged` counts
 nodes whose bounds were written by placement. A cache hit visits only the
 root. Omit the table when you don't need counters.
 
+### Choose rectangles or a tree
+
+Use rectangles when you can describe the positions with a few splits
+and know exactly when to update them. Keep a tree when a change in one
+place affects other parts of the screen, such as a translated clue pushing
+two replies down. Build it once and let `arrange` skip unchanged branches.
+
+Here is the cost of positioning 256 rows of three boxes each on an Apple
+M3 Max with LuaJIT 2.1. The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout.lua)
+checks identical geometry. The direct version tracks changes in game code.
+
+| Approach | Unchanged | One label changes width | All rows resize | Retained memory |
+| --- | ---: | ---: | ---: | ---: |
+| Reused rectangles | 0.020 µs | 0.150 µs | 6.150 µs | 163 KiB |
+| Cached tree | 0.070 µs | 0.315 µs | 33.765 µs | 1,088 KiB |
+
+These are median CPU times per update across 51 batches, excluding drawing.
+The tree visited one node on an unchanged update and five for one label
+change. For long lists of equal-sized items, [use a grid](#scroll-an-inventory)
+to avoid keeping a node for every item.
+
 ## Inspect a layout
 
 When a panel overflows, call `Layout.inspect(root, viewport)` **in place of**
@@ -766,6 +788,29 @@ A cached result can still overflow. **D** returns to ordinary arrangement.
 Inspection copies visible geometry even on cache hits and retains references
 to the live nodes. Release old reports and sample large trees sparingly.
 The guide overlay runs in the example. It sends no reports to VS Code.
+
+## Run Moonpost
+
+In [Moonpost](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/moonpost),
+an owl needs help delivering three letters. Open `examples/framework/moonpost`
+and run `tua dev`. Pick a postcard that matches the clue, then press
+**Enter** to send the letter. Press **H** for another clue.
+
+[![Moonpost showing an owl, a clue and five destination cards with Wildwood selected](assets/examples/moonpost.png)](assets/examples/moonpost.png)
+
+One `Layout.stack` holds the desk and two hidden panels. Try these changes
+while the game runs.
+
+| Try it | What to look for | Source |
+| --- | --- | --- |
+| Press **L** and narrow the window | The longer French clue wraps. The replies move down and the selected card stays stamped. | [Measure the clue](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/src/main.tua) and [keep the dialogue state](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/src/letters.tua) |
+| Click a card as it rises | `Layout.toLocal` maps the pointer into the pose you saw on the last frame. The front card gets the first chance to handle the click. | [Pick a card](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/src/board.tua) |
+| Press **I** and scroll | The [stamp book](assets/examples/moonpost-stamps.png) clips the grid to its viewport. Drawing and picking use the same scroll position. | [Scroll an inventory](#scroll-an-inventory) |
+| Close the book and press **Esc** twice | The pause panel reverses mid-slide. A single offset moves the panel and all its hit areas together. | [Match the drawing transform](#match-the-drawing-transform) |
+
+In the editor, use **Go to Definition** on `arrange` in
+`root:arrange(...)` to read the built-in `LayoutNode` declaration.
+Use it on `root` to find the stack in the game source.
 
 ## Rectangle reference
 

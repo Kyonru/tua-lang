@@ -1,0 +1,330 @@
+local Letters = require("letters")
+local Board = require("board")
+local Art = require("illustration")
+local g = love.graphics
+local title = g.newFont("fonts/lora.ttf", 32)
+local body = g.newFont("fonts/lora.ttf", 22)
+local button = g.newFont("fonts/lora.ttf", 18)
+local small = g.newFont("fonts/spacemono.ttf", 15)
+local night = { 0.065, 0.11, 0.21 }
+local paper = { 1, 0.94, 0.8 }
+local gold = { 1, 0.76, 0.38 }
+local sea = { 0.11, 0.34, 0.38 }
+
+local controls = input({
+  pointer = true,
+  joystick = love.joystick.getJoysticks()[1],
+  controls = {
+    left = { "key:left", "button:dpleft" },
+    right = { "key:right", "button:dpright" },
+    up = { "key:up", "button:dpup" },
+    down = { "key:down", "button:dpdown" },
+    confirm = { "key:return", "key:space", "button:a" },
+    hint = { "key:h", "button:y" },
+    album = { "key:i", "button:x" },
+    language = { "key:l", "button:back" },
+    pause = { "key:escape", "button:start", "button:b" },
+    click = { "mouse:1" },
+  },
+})
+
+local selected, mark, cursor = 3, 1, 1
+local message, send, hint = Letters.read(selected)
+local board = Board.new(function(width: number?, _height: number?)
+  return Layout.measureText(body, message, width)
+end)
+local elapsed, scroll, offset = 0, 0, 0
+local window = ""
+local closing = false
+local hover: number? = nil
+local mx, my = -1, -1
+local function refresh()
+  local prior = message
+  message, send, hint = Letters.read(selected)
+  if prior ~= message then
+    board.question:invalidate()
+  end
+  board.hint:setVisible(hint ~= "")
+end
+local function choose(i: number)
+  selected = i
+  Letters.selectCard()
+  refresh()
+end
+local function arrange(dt: number)
+  local w, h = g.getDimensions()
+  board.arrange(w, h, hover or selected, dt)
+end
+
+function love.load()
+  controls:attach()
+  arrange(0)
+end
+
+local function toggle(kind: string)
+  if window ~= "" then
+    closing = not closing
+    return
+  end
+  window = kind
+  hover = nil
+  board.menu:setVisible(kind == "pause")
+  board.album:setVisible(kind == "album")
+  offset = -g.getHeight()
+  arrange(0)
+  if kind == "album" then
+    cursor = mark
+    scroll = board.stamps:reveal(mark, scroll)
+  end
+end
+local function moveWindow(dt: number)
+  if window == "" then
+    return
+  end
+  local target = closing and -g.getHeight() or 0
+  offset = math.damp(offset, target, 18, dt)
+  if math.abs(offset - target) < 0.5 then
+    offset = 0
+    if closing then
+      window = ""
+      closing = false
+      board.menu:setVisible(false)
+      board.album:setVisible(false)
+    end
+  end
+end
+
+local function albumInput(x: number, y: number, click: boolean)
+  local grid = board.stamps
+  local _, wheel = controls:wheelDelta()
+  scroll = math.clamp(scroll - wheel * 62, 0, grid:scrollLimit())
+  local nextStamp: number? = nil
+  if controls:pressed("left") then
+    nextStamp = grid:neighbor(cursor, "left")
+  elseif controls:pressed("right") then
+    nextStamp = grid:neighbor(cursor, "right")
+  elseif controls:pressed("up") then
+    nextStamp = grid:neighbor(cursor, "up")
+  elseif controls:pressed("down") then
+    nextStamp = grid:neighbor(cursor, "down")
+  elseif click then
+    nextStamp = grid:indexAt(x, y, scroll)
+  end
+  if nextStamp then
+    cursor = nextStamp
+    scroll = grid:reveal(cursor, scroll)
+  end
+  if controls:pressed("confirm") or (click and board.apply.bounds:contains(x, y)) then
+    mark = cursor
+    closing = true
+  elseif controls:pressed("album") or (click and board.albumTitle.bounds:contains(x, y)) then
+    closing = true
+  end
+end
+
+-- Input reads the last presented frame. Move the panel and cards afterwards.
+local function handleInput()
+  local x, y = controls:pointer()
+  local moved = mx ~= x or my ~= y
+  mx, my = x, y
+  local click = controls:pressed("click")
+  if controls:pressed("pause") then
+    toggle("pause")
+  elseif closing then
+    return
+  elseif window == "pause" then
+    if controls:pressed("confirm") or (click and board.resume.bounds:contains(x, y - offset)) then
+      closing = true
+    elseif click and board.quit.bounds:contains(x, y - offset) then
+      love.event.quit()
+    end
+  elseif window == "album" then
+    albumInput(x, y - offset, click)
+  elseif click and board.pause.bounds:contains(x, y) then
+    toggle("pause")
+  elseif controls:pressed("album") or (click and board.book.bounds:contains(x, y)) then
+    toggle("album")
+  elseif controls:pressed("language") or (click and board.language.bounds:contains(x, y)) then
+    Letters.language()
+    refresh()
+  else
+    if moved or click then
+      hover = board.pick(x, y)
+    end
+    if controls:pressed("left") or controls:pressed("right") then
+      hover = nil
+      choose(math.clamp(selected + (controls:pressed("left") and -1 or 1), 1, 5))
+    elseif click and hover then
+      choose(hover)
+    elseif controls:pressed("confirm") or (click and board.send.bounds:contains(x, y)) then
+      Letters.answer(1, selected)
+      refresh()
+    elseif
+      hint ~= "" and (controls:pressed("hint") or (click and board.hint.bounds:contains(x, y)))
+    then
+      Letters.answer(2, selected)
+      refresh()
+    end
+  end
+end
+
+function love.update(dt: number)
+  controls:update()
+  handleInput()
+  moveWindow(dt)
+  if window == "" then
+    elapsed += dt
+  end
+  arrange(dt)
+end
+
+local function label(r: LayoutRect, text: string, font: Font)
+  g.setFont(font)
+  g.printf(text, r.x, math.floor(r.y + (r.height - font:getHeight()) / 2), r.width, "center")
+end
+local function action(r: LayoutRect, text: string, primary: boolean, modal: boolean?)
+  local active = not closing and (modal or window == "") and r:contains(mx, my - offset)
+  g.setColor(active and sea or primary and night or paper)
+  g.rectangle("fill", r.x, r.y, r.width, r.height, 6, 6)
+  g.setColor((active or primary) and paper or sea)
+  label(r, text, button)
+end
+local function toolbar(r: LayoutRect)
+  g.setColor(r:contains(mx, my) and window == "" and sea or night)
+  g.rectangle("fill", r.x, r.y, r.width, r.height, 7, 7)
+  g.setColor(paper)
+end
+
+local function drawDesk()
+  local text = Letters.text()
+  Art.night(board.screen.width, board.screen.height, elapsed)
+  Art.owl(board.speaker.bounds, elapsed)
+  local name = board.title.bounds
+  g.setColor(paper)
+  g.setFont(title)
+  g.print("Moonpost", name.x, name.y)
+  g.setColor(gold)
+  g.setFont(small)
+  g.print(Letters.sent() .. " / 3", name.x + 182, name.y + 13)
+  local book = board.book.bounds
+  toolbar(book)
+  Art.stamp(mark, book.x + 24, book.y + 22, 0.4)
+  g.setFont(button)
+  g.print(text.stamps, book.x + 51, book.y + 10)
+  toolbar(board.language.bounds)
+  label(board.language.bounds, string.upper(I18n.getLocale()), small)
+  toolbar(board.pause.bounds)
+  local px, py = board.pause.bounds:center()
+  g.rectangle("fill", px - 7, py - 8, 5, 16, 1, 1)
+  g.rectangle("fill", px + 2, py - 8, 5, 16, 1, 1)
+  local note = board.note.bounds
+  g.rectangle("fill", note.x, note.y, note.width, note.height, 12, 12)
+  g.polygon("fill", note.x + 3, note.y + 44, note.x - 18, note.y + 55, note.x + 3, note.y + 67)
+  local q = board.question.bounds
+  g.setColor(night)
+  g.setFont(body)
+  g.printf(message, q.x, q.y, q.width)
+  action(board.send.bounds, send, true)
+  if hint ~= "" then
+    action(board.hint.bounds, hint, false)
+  end
+  local front = hover or selected
+  local last = board.hand.count + 1
+  for i = 1, last do
+    if i ~= front then
+      local id = i == last and front or i
+      local p = board.poses[id]
+      g.push()
+      g.translate(p.x, p.y)
+      g.rotate(p.angle)
+      g.translate(-p.pivotX, -p.pivotY)
+      Art.card(id, text.places[id], selected == id, mark)
+      g.pop()
+    end
+  end
+end
+
+local slot = Layout.rect(0, 0, 0, 0)
+local function drawAlbum()
+  local text = Letters.text()
+  local heading = board.albumTitle.bounds
+  g.setColor(night)
+  label(heading, text.album, body)
+  local x, y = heading.x + heading.width - 14, heading.y + 22
+  g.setLineWidth(2)
+  g.line(x - 7, y - 7, x + 7, y + 7)
+  g.line(x - 7, y + 7, x + 7, y - 7)
+  g.setLineWidth(1)
+  local grid = board.stamps
+  local v = grid.viewport
+  g.setScissor(v.x, v.y + offset, v.width, v.height)
+  local first, last = grid:visibleRange(scroll)
+  for i = first, last do
+    grid:cell(i, scroll, slot)
+    g.setColor(i == cursor and sea or night)
+    g.rectangle("fill", slot.x, slot.y, slot.width, slot.height, 6, 6)
+    if i == cursor then
+      g.setColor(gold)
+      g.setLineWidth(3)
+      g.rectangle("line", slot.x + 2, slot.y + 2, slot.width - 4, slot.height - 4, 5, 5)
+      g.setLineWidth(1)
+    end
+    local cx, cy = slot:center()
+    Art.stamp(i, cx, cy, 0.96)
+  end
+  g.setScissor()
+  local limit = grid:scrollLimit()
+  if limit > 0 then
+    local thumb = v.height * v.height / grid.contentHeight
+    g.setColor(sea)
+    g.rectangle(
+      "fill",
+      v.x + v.width + 9,
+      v.y + (v.height - thumb) * scroll / limit,
+      4,
+      thumb,
+      2,
+      2
+    )
+  end
+  action(board.apply.bounds, text.apply .. "  " .. cursor, true, true)
+end
+
+function love.draw()
+  drawDesk()
+  if window ~= "" then
+    local text = Letters.text()
+    g.setColor(0.035, 0.05, 0.14, 0.75)
+    g.rectangle("fill", board.screen:unpack())
+    g.push()
+    g.translate(0, offset)
+    local panel = window == "album" and board.album.bounds or board.menu.bounds
+    g.setColor(paper)
+    g.rectangle("fill", panel.x, panel.y, panel.width, panel.height, 12, 12)
+    if window == "album" then
+      drawAlbum()
+    else
+      g.setColor(night)
+      label(board.pauseTitle.bounds, text.pause, title)
+      action(board.resume.bounds, text.resume, true, true)
+      action(board.quit.bounds, text.quit, false, true)
+    end
+    g.pop()
+  end
+end
+
+function love.quit()
+  controls:detach()
+  Letters.dispose()
+  Art.dispose()
+  title:release()
+  button:release()
+  small:release()
+  body:release()
+end
+return {
+  board = board,
+  snapshot = function()
+    return selected, hover, window, offset, cursor, mark, scroll, Letters.sent(), message, closing
+  end,
+}

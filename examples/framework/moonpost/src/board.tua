@@ -1,0 +1,128 @@
+-- Every rectangle, including the hidden windows, belongs to this one stack.
+local function new(measure: LayoutMeasure)
+  local title = Layout.box()
+  local book = Layout.box({ width = 144 })
+  local language = Layout.box({ width = 52 })
+  local pause = Layout.box({ width = 46 })
+  local hud = Layout.row({ height = 44, gap = 10, children = { title, book, language, pause } })
+
+  local speaker = Layout.box()
+  local question = Layout.box({ height = Layout.fit, measure = measure })
+  local send = Layout.box({ height = 44 })
+  local hint = Layout.box({ height = 36 })
+  local note = Layout.column({
+    maxWidth = 460,
+    height = Layout.fit,
+    padding = 24,
+    gap = 10,
+    children = { question, send, hint },
+  })
+  local counter =
+    Layout.row({ align = "center", maxWidth = 940, gap = 20, children = { speaker, note } })
+  local hand = Layout.fan({
+    count = 5,
+    itemWidth = 152,
+    itemHeight = 182,
+    spacing = 162,
+    height = 232,
+    tilt = 0.14,
+    lift = 30,
+    curve = 20,
+  })
+  local desk = Layout.column({
+    align = "top",
+    padding = { left = 34, right = 34, top = 20, bottom = 24 },
+    children = { hud, counter, hand },
+  })
+
+  local stamps = Layout.grid({ count = 48, cellWidth = 92, cellHeight = 96, gap = 10 })
+  local apply = Layout.box({ height = 44 })
+  local albumTitle = Layout.box({ height = 44 })
+  local album = Layout.column({
+    visible = false,
+    anchor = "center",
+    width = 446,
+    height = 460,
+    padding = 24,
+    gap = 12,
+    children = { albumTitle, stamps, apply },
+  })
+  local resume = Layout.box({ height = 46 })
+  local quit = Layout.box({ height = 40 })
+  local pauseTitle = Layout.box({ height = 52 })
+  local menu = Layout.column({
+    visible = false,
+    anchor = "center",
+    width = 320,
+    height = Layout.fit,
+    padding = 26,
+    gap = 12,
+    children = { pauseTitle, resume, quit },
+  })
+  local root = Layout.stack({ children = { desk, album, menu } })
+  local screen = Layout.rect(0, 0, 0, 0)
+  local card = Layout.rect(0, 0, hand.itemWidth, hand.itemHeight)
+  local poses: { { x: number, y: number, angle: number, pivotX: number, pivotY: number } } = {}
+  local front = 3
+  local function arrange(w: number, h: number, focus: number, dt: number)
+    local resized = screen.width ~= w or screen.height ~= h
+    hand:setFocus(focus)
+    front = focus
+    local fits = root:arrange(Layout.rect(0, 0, w, h, screen))
+    for i = 1, hand.count do
+      local x, y, angle, ox, oy = hand:pose(i)
+      local p = poses[i]
+      if p and not resized then
+        p.x = math.damp(p.x, x, 20, dt)
+        p.y = math.damp(p.y, y, 20, dt)
+        p.angle = math.damp(p.angle, angle, 20, dt)
+      elseif p then
+        p.x, p.y, p.angle = x, y, angle
+      else
+        poses[i] = { x = x, y = y, angle = angle, pivotX = ox, pivotY = oy }
+      end
+    end
+    return fits
+  end
+  local function inside(i: number, x: number, y: number)
+    local px, py = Layout.toLocal(x, y, poses[i])
+    return px ~= nil and py ~= nil and card:contains(px, py)
+  end
+  local function pick(x: number, y: number): number?
+    if inside(front, x, y) then
+      return front
+    end
+    for i = hand.count, 1, -1 do
+      if i ~= front and inside(i, x, y) then
+        return i
+      end
+    end
+    return nil
+  end
+  return {
+    root = root,
+    screen = screen,
+    arrange = arrange,
+    title = title,
+    book = book,
+    language = language,
+    pause = pause,
+    speaker = speaker,
+    note = note,
+    question = question,
+    send = send,
+    hint = hint,
+    hand = hand,
+    poses = poses,
+    pick = pick,
+    menu = menu,
+    pauseTitle = pauseTitle,
+    resume = resume,
+    quit = quit,
+    album = album,
+    albumTitle = albumTitle,
+    stamps = stamps,
+    apply = apply,
+  }
+end
+return { new = new }

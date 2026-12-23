@@ -340,7 +340,9 @@ pub fn builtin_definition_document(uri: &str) -> Option<String> {
         .strip_suffix(".luau")
         .and_then(|name| name.split_once('.'))
     {
-        if let Some((source, _)) = crate::analysis::luau_sprite_schema::field_document(owner, field)
+        if let Some((source, _)) =
+            crate::analysis::luau_definitions::layout_field_document(owner, field)
+                .or_else(|| crate::analysis::luau_sprite_schema::field_document(owner, field))
         {
             return Some(source.to_owned());
         }

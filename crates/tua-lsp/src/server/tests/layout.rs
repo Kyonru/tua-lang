@@ -22,6 +22,9 @@ hand:setFocus(1)
 local wheel = Layout.arc({ count = 4 })
 wheel:arrange(panel)
 local x, y = wheel:pose(2)
+local mine = { inspect = function() return true end }
+local Layout = mine
+assert(Layout.inspect())
 return panel:contains(10, 10)
 "#;
     project.write("src/main.tua", source);
@@ -116,4 +119,54 @@ return panel:contains(10, 10)
     }
     server.send(hover_request(13, &uri, source, "available"));
     assert_hover_contains(server.output(), 13, "number");
+    server.send(signature_help_request(
+        14,
+        &uri,
+        source,
+        "Layout.inspect(hud, ",
+    ));
+    let signature = response_with_id(server.output(), 14);
+    assert_eq!(signature["result"]["activeParameter"], 1, "{signature}");
+    assert_signature_label(
+        server.output(),
+        14,
+        "(root: LayoutNode, viewport: LayoutRect) -> LayoutInspection",
+    );
+    server.send(definition_request(15, &uri, source, "hud:arrange", 1));
+    assert_definition_text(server.output(), 15, &uri, source, "hud");
+    for (id, needle, owner, member) in [
+        (16, "Layout.inspect(hud", "Layout", "inspect"),
+        (18, "slots:neighbor", "LayoutGrid", "neighbor"),
+        (20, "hud:arrange", "LayoutNode", "arrange"),
+        (22, "panel:contains", "LayoutRect", "contains"),
+    ] {
+        server.send(definition_request(
+            id,
+            &uri,
+            source,
+            needle,
+            needle.find(member).unwrap() + 1,
+        ));
+        let location = response_with_id(server.output(), id)["result"].clone();
+        let target = format!("tua:/builtins/{owner}.{member}.luau");
+        assert_eq!(
+            location["uri"],
+            target,
+            "{:?}",
+            response_with_id(server.output(), id)
+        );
+        server.send(builtin_document_request(id + 1, &target));
+        let document = response_with_id(server.output(), id + 1)["result"]
+            .as_str()
+            .unwrap();
+        assert_eq!(range_text(document, &location["range"]), member);
+    }
+    server.send(definition_request(
+        24,
+        &uri,
+        source,
+        "assert(Layout.inspect",
+        15,
+    ));
+    assert_definition_text(server.output(), 24, &uri, source, "inspect");
 }

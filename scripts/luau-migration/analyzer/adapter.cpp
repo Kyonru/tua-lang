@@ -3848,6 +3848,22 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     }
                 }
             }
+            if (nativeGame && hoverSelection && expr && query.value("operation", "") == "definition" &&
+                roles.value(entry, "authored") == "authored" && result.contains("type"))
+            {
+                if (const auto field = expr->as<AstExprIndexName>())
+                    if (const auto receiver = module->astTypes.find(field->expr))
+                        if (const auto owner = tua_editor::layoutFieldOwner(frontend.globals, *receiver, field->index.value))
+                        {
+                            const auto mapped = projection.modules.find(entry);
+                            const auto exact = projection.applied && mapped != projection.modules.end() ?
+                                tua_editor::exactProjectedSpan(mapped->second, field->indexLocation) :
+                                std::optional<Json>(span(field->indexLocation));
+                            if (exact)
+                                result["schemaField"] = {{"owner", owner}, {"field", field->index.value},
+                                    {"span", *exact}, {"type", result.at("type")}};
+                        }
+            }
             if ((poolGraphAvailable || spriteAvailable) && roles.value(entry, "authored") == "authored" &&
                 !query.value("complete", false) && !cancellation->requested() &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))

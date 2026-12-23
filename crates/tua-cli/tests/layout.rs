@@ -104,4 +104,21 @@ fn layout_is_typed_optional_and_runs_on_emitted_lua() {
         assert!(result.status.success(), "{result:?}");
         assert!(!runtime.exists(), "{source}");
     }
+
+    let replacement = "return { rect = function() return { width = 73 } end }\n";
+    fs::write(project.path().join("src/tualayout.lua"), replacement).unwrap();
+    for prefix in ["", "local Layout = require(\"tualayout\")\n"] {
+        let source = format!("{prefix}assert(Layout.rect(0, 0, 1, 1).width == 73)\n");
+        let result = run("build", &source);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(fs::read_to_string(&runtime).unwrap(), replacement);
+        if let Some(lua) = support::lua_executable() {
+            let result = Command::new(lua)
+                .arg("main.lua")
+                .current_dir(&build)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+        }
+    }
 }

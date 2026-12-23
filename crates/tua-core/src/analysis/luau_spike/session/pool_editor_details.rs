@@ -21,7 +21,13 @@ impl LuauSchemaField {
             crate::analysis::luau_definitions::luau_object_pool_field_document(&self.field)?
         } else {
             let (source, span) =
-                crate::analysis::luau_sprite_schema::field_document(&self.owner, &self.field)?;
+                crate::analysis::luau_definitions::layout_field_document(&self.owner, &self.field)
+                    .or_else(|| {
+                        crate::analysis::luau_sprite_schema::field_document(
+                            &self.owner,
+                            &self.field,
+                        )
+                    })?;
             (source.to_owned(), span)
         };
         Some((

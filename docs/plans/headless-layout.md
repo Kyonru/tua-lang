@@ -6,8 +6,8 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.9](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
-Later milestones and performance targets remain proposals.
+The feature branch implements [F8.1–F8.10](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
+[Live editor inspection](#f8-11) remains a proposal.
 
 Let a game describe where things belong and draw them however it likes.
 The first useful result should be a centered pause panel that stays centered
@@ -230,17 +230,32 @@ Use the [example catalogue](headless-layout-design.md#examples) to choose
 scenarios and the [integration table](headless-layout-design.md#integration)
 to check which helpers each one needs.
 
-- [ ] Use **one layout tree** in a playable workshop for the HUD, pause
+- [x] Use **one layout tree** in a playable workshop for the HUD, pause
   panel, inventory, dialogue choices and card hand. Keep all drawing in
   game code. Replay resize, locale change, scrolling, card hover and panel
   animation. Check drawn bounds and hit results at intermediate frames.
-- [ ] Verify implicit use, explicit imports, local shadowing, project module
+- [x] Verify implicit use, explicit imports, local shadowing, project module
   replacement and omission from unused builds. Check type errors, completion,
   hover, signature help and navigation. Exercise emitted Lua headlessly and
   run the workshop in stock LÖVE.
-- [ ] Publish a small runnable feature example, a guide starting with one
+- [x] Publish a small runnable feature example, a guide starting with one
   panel and a reference covering sizing, invalidation, ownership, transforms
   and limits. Include the measured tradeoffs of direct and retained layouts.
+
+**Evidence.** [Moonpost](../layout.md#run-moonpost) uses a single stack
+for all five parts of the screen. The [headless test](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/board.lua)
+checks four viewport sizes, 60 unchanged frames per size, all 48 stamp
+positions and both languages on emitted Lua. The [90-frame replay](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/replay.lua)
+on LÖVE 11.5 clicks a moving card, a scrolling grid cell and a moving
+pause button at coordinates recorded during drawing. It also changes the
+window size and language, reverses the pause animation, delivers all three
+letters and restarts the route.
+
+The [CLI tests](https://github.com/Kyonru/tua-lang/blob/main/crates/tua-cli/tests/layout.rs)
+exercise module selection and emitted behavior. The [language server tests](https://github.com/Kyonru/tua-lang/blob/main/crates/tua-lsp/src/server/tests/layout.rs)
+check completion, hover, signature help and definition targets. Built-in
+members open their declaring record. A local table named `Layout` still
+opens its own source. See the [cost comparison](#f810-measurements).
 
 ### F8.11 · Inspect live layouts from the editor {#f8-11}
 
@@ -402,6 +417,25 @@ batches of 100,000 ordinary passes or eight inspection passes. Collection
 stops during each batch. Measurements include the loop and assertions and
 exclude rendering, native allocations, transport and collection time.
 Runtime and benchmark SHA-256 prefixes were `bacd251bf21c` and `b8b67128d5b5`.
+
+### F8.10 measurements {#f810-measurements}
+
+Repeat of the [F8.3 benchmark](#f83-measurements) on Apple M3 Max, macOS
+arm64 and LuaJIT 2.1.1700008891 with the JIT enabled for layout. Each cell
+shows median / p95 CPU microseconds per update over 51 batches of 200
+updates after 200 warmups. Each approach positions the same 256 toolbars.
+
+| Approach | Unchanged | One label | Width change | Retained memory |
+| --- | ---: | ---: | ---: | ---: |
+| Hand-positioned | 0.020 / 0.030 | 0.070 / 0.085 | 2.735 / 2.860 | 163 KiB |
+| Reused rectangles | 0.020 / 0.025 | 0.150 / 0.160 | 6.150 / 6.895 | 163 KiB |
+| Cached tree | 0.070 / 0.075 | 0.315 / 0.340 | 33.765 / 36.175 | 1,088 KiB |
+
+A width change visited all 1,025 nodes. A single label change visited five
+and measured three. Unchanged updates visited only the root. The separate
+GC-stopped batch measured 0 B/update for all three approaches. These
+measurements exclude rendering and the game's input and animation code.
+Lower-power hardware remains untested.
 
 ## Design references
 

@@ -115,6 +115,27 @@ inline PropertyOrigins propertyOrigins(TypeId type, const Name& name)
     return result;
 }
 
+// Only a single, checked declaration in the bundled Layout contract can
+// open its schema. An authored table with the same name stays source-backed.
+inline const char* layoutFieldOwner(GlobalTypes& globals, TypeId receiver, const Name& name)
+{
+    const auto origins = propertyOrigins(receiver, name);
+    if (origins.unresolved || origins.locations.size() != 1 || origins.locations.front().module != "@host")
+        return nullptr;
+    const auto& origin = origins.locations.front();
+    if (const auto layout = tua_ecs_spike::lookupHostBinding(globals, "Layout");
+        layout && propertyOrigins(*layout, name).identifies(origin))
+        return "Layout";
+    // Look up base types before intersections so inherited methods point
+    // to their declaring record, including through aliases.
+    for (const char* owner : {"LayoutRect", "LayoutNode", "LayoutBox", "LayoutGroup", "LayoutGrid",
+             "LayoutFan", "LayoutArc", "LayoutEntry", "LayoutInspection", "LayoutAxisInfo", "LayoutStats"})
+        if (const auto alias = globals.globalScope->lookupType(owner);
+            alias && propertyOrigins(alias->type, name).identifies(origin))
+            return owner;
+    return nullptr;
+}
+
 inline std::optional<Location> exactPropertyName(const std::string& text, const Name& name, const Location& location)
 {
     const size_t begin = tua_domain_spike::offset(text, location.begin);

@@ -164,16 +164,17 @@ placements. Direct GPU upload counts remain unmeasured.
 ## F8 · Headless layout helpers {#f8-headless-layout-helpers}
 
 **Proposed for 1.1.0 or later.** Follow the [F8 implementation plan](headless-layout.md)
-for the ten milestones, design decisions and performance checks.
+for the milestones, design decisions and performance checks.
 
 Start with a single rectangle that a game can position, draw and hit-test.
 Reuse the same geometry in cached layouts for HUDs, menus, localized dialogue,
 inventories and animated card hands. Games own rendering, styling and interaction.
 General widgets and themes remain deferred.
 
-Qualify the helpers together in [one playable example](headless-layout.md#f8-10)
-and [compare their cost](headless-layout.md#performance) with direct positioning
-on desktop and lower-power hardware.
+The feature branch combines these helpers in [Moonpost](../layout.md#run-moonpost)
+and [compares layout costs](headless-layout.md#f810-measurements) on desktop.
+Testing on lower-power hardware and [live inspection in the editor](headless-layout.md#f8-11)
+remain open.
 
 ## F9 · Networking and multiplayer {#f9-networking-and-multiplayer}
 
