@@ -1,0 +1,106 @@
+-- Layout owns the destinations. This table owns the poses that are on screen.
+type Pose = {
+  x: number,
+  y: number,
+  angle: number,
+  fromX: number,
+  fromY: number,
+  fromAngle: number,
+}
+
+local function new(hand: LayoutFan, wheel: LayoutArc, order: { number })
+  local poses: { Pose } = {}
+  local blend = Motion.spring(1, { frequency = 5, damping = 1 })
+  local group = Tween.group()
+  local panel = { x = 0, y = 0 }
+  local slide: Tween? = nil
+  local stopped = false
+
+  -- Sample the visible hand before starting a new move, even if the previous
+  -- one was interrupted. Each card keeps its pose when the order changes.
+  local function retarget()
+    for _, id in ipairs(order) do
+      local p = poses[id]
+      p.fromX, p.fromY, p.fromAngle = p.x, p.y, p.angle
+    end
+    blend:reset(0)
+    blend.target = 1
+  end
+
+  local function finishSlide()
+    slide = nil
+  end
+
+  local function resize()
+    local cx, cy = wheel.bounds:center()
+    if #poses == 0 then
+      -- The first frame is already in place.
+      panel.x, panel.y = cx, cy
+      for i, id in ipairs(order) do
+        local x, y, angle = hand:pose(i)
+        poses[id] = { x = x, y = y, angle = angle, fromX = x, fromY = y, fromAngle = angle }
+      end
+      return
+    end
+    retarget()
+    if slide then
+      slide:stop()
+    end
+    slide = group:to(panel, 0.2, { x = cx, y = cy }):ease("quadout"):oncomplete(finishSlide)
+  end
+
+  local function update(dt: number, held: number?)
+    if stopped then
+      return
+    end
+    if slide then
+      group:update(dt)
+    end
+    if blend:isSleeping() then
+      return
+    end
+    local t = blend:update(dt)
+    for i, id in ipairs(order) do
+      if id ~= held then
+        local p = poses[id]
+        local x, y, angle = hand:pose(i)
+        p.x = math.lerp(p.fromX, x, t)
+        p.y = math.lerp(p.fromY, y, t)
+        p.angle = math.lerp(p.fromAngle, angle, t)
+      end
+    end
+  end
+
+  local function pose(index: number)
+    local p = poses[order[index]]
+    return p.x, p.y, p.angle, hand.itemWidth / 2, hand.itemHeight / 2
+  end
+
+  local function offset()
+    local x, y = wheel.bounds:center()
+    return panel.x - x, panel.y - y
+  end
+
+  local function dispose()
+    stopped = true
+    if slide then
+      slide:stop()
+      slide = nil
+    end
+  end
+
+  return {
+    resize = resize,
+    retarget = retarget,
+    update = update,
+    pose = pose,
+    offset = offset,
+    drag = function(id: number, x: number, y: number)
+      local p = poses[id]
+      p.x, p.y = x, y
+    end,
+    dispose = dispose,
+  }
+end
+
+return { new = new }

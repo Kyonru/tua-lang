@@ -22,6 +22,9 @@ love build
 Press **Esc** to quit. Try assigning **Gale** to the second card and moving
 it to the right. Select another card, then come back to see the same glyph.
 
+[Watch the five-second replay](../../../docs/assets/examples/night-passage.mp4)
+or try reversing a resize while the wheel is still moving.
+
 ## Follow a card
 
 1. [main.tua](src/main.tua) gives every card a stable ID and a box in a
@@ -32,7 +35,10 @@ it to the right. Select another card, then come back to see the same glyph.
    It picks again only on pointer movement or a press.
 3. Dragging compares the card center with the resting slots. The game
    moves the ID and its box together. Layout keeps focus on the same box.
-4. [atlas.tua](src/atlas.tua) paints the landscape images once, redraws the
+4. [presentation.tua](src/presentation.tua) moves the hand with one spring
+   and the entire wheel with one tween. It supplies the positions for drawing
+   and picking. [Follow the animation](../../../docs/layout.md#animate-a-layout).
+5. [atlas.tua](src/atlas.tua) paints the landscape images once, redraws the
    star chart on resize and draws the selected card last.
 
 The bundled [Lora](src/fonts/lora-OFL.txt) and [Space Mono](src/fonts/spacemono-OFL.txt)
@@ -41,11 +47,20 @@ fonts use the SIL Open Font License.
 ## Replay
 
 From the repository root, choose an unused output folder and the path to
-your LÖVE executable. Frame 2 supplies the guide image.
+your LÖVE executable. Frame 2 supplies the guide image. The first
+command checks the built example on a screen stack without opening a window.
+The last command records the five-second guide clip and needs FFmpeg.
 
 ```sh
+lua examples/framework/night-passage/tests/presentation.lua
+
 python3 scripts/love_replay.py --project examples/framework/night-passage \
-  --scenario examples/framework/night-passage/tests/replay.lua --frames 90 \
+  --scenario examples/framework/night-passage/tests/replay.lua --frames 132 --fps 30 \
   --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
   --capture --output target/night-passage
+
+python3 scripts/love_replay.py --project examples/framework/night-passage \
+  --scenario examples/framework/night-passage/tests/hand.lua --frames 150 --fps 30 \
+  --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
+  --video --output target/night-passage-hand
 ```

@@ -6,7 +6,7 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.6](../layout.md), from rectangles to card hands and radial menus.
+The feature branch implements [F8.1–F8.7](../layout.md), from rectangles to animated card hands and radial menus.
 Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
@@ -138,9 +138,9 @@ and [scroll measurements](#f85-measurements).
 
 See the [fan and arc guide](../layout.md#fan-out-a-hand-of-cards) and
 [Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage).
-Its 90-frame LÖVE replay covers a stationary pointer, overlapping cards,
+Its LÖVE replay covers a stationary pointer, overlapping cards,
 dragging, keyboard reordering, all six sectors and a resize from 1100 × 720
-to 720 × 680. The example applies target poses immediately.
+to 720 × 680.
 
 - [x] Compute arc and fan positions, angles and pivots for individual indices
   or a retained group. Define angle units, direction and endpoint spacing for
@@ -153,11 +153,19 @@ to 720 × 680. The example applies target poses immediately.
 
 ### F8.7 · Animate without fighting layout {#f8-7}
 
-- [ ] Keep target geometry separate from the transform currently drawn.
+See [Animate a layout](../layout.md#animate-a-layout) and the
+[headless screen test](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/night-passage/tests/presentation.lua).
+Night Passage uses a shared spring for all seven cards and a private tween
+group for the wheel. The 132-frame native replay changes direction halfway
+through a resize and picks moving items. The headless test closes the screen
+during both transitions at 30, 60, 120 and 144 Hz.
+[Update measurements](#f87-measurements) exclude drawing.
+
+- [x] Keep target geometry separate from the transform currently drawn.
   Let games apply targets immediately or drive presentation with existing
   [Tween](../tweening.md) groups or [Motion](../motion/index.md) springs.
   Avoid allocating an animator per child.
-- [ ] Animate a panel and its children, then resize or reverse the transition
+- [x] Animate a panel and its children, then resize or reverse the transition
   halfway through. Retarget from the visible pose without snapping. Check
   scene teardown while the animation is active.
 
@@ -296,6 +304,30 @@ and after construction. Warm heap growth with collection stopped measured
 0.00 bytes per scroll. This excludes native allocations, rendering and
 lower-power devices. Runtime and benchmark SHA-256 prefixes were
 `d420769d357f` and `e364897627e3`.
+
+### F8.7 measurements {#f87-measurements}
+
+Build [Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage)
+first. Run `luajit benchmarks/layout-motion.lua` from the repository root.
+The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout-motion.lua)
+updates the emitted presentation at a simulated 60 Hz, then reads one card
+and the wheel offset. Each active workload changes its target every 12 ticks.
+Times include arranging the tree on a change. Across 60 additional updates
+with fixed targets, layout measured and arranged zero nodes.
+
+| Workload | Median / p95 CPU per tick | Observed Lua heap growth per tick |
+| --- | ---: | ---: |
+| Resting hand | 0.052 / 0.054 µs | 0.00 B |
+| Alternate focus between two cards | 0.241 / 0.258 µs | 0.00 B |
+| Alternate between 840 and 1100 units wide | 0.322 / 0.395 µs | 84.60 B |
+
+Each resize starts one new panel tween. Local Apple M3 Max, macOS arm64,
+LÖVE LuaJIT 2.1.1700008891, JIT enabled except for the driver loop. Each row
+uses 51 batches of 1,200 ticks after 1,200 warmup ticks. Heap growth was
+sampled over a separate batch with collection stopped. This excludes input,
+canvas recreation, native allocations, rendering and lower-power hardware.
+Benchmark and emitted presentation SHA-256 prefixes were `038797aedc0d` and
+`4273f8336df3`.
 
 ## Design references
 

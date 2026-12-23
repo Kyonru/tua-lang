@@ -283,7 +283,7 @@ An uncapped fit width requests one unbroken line. Use a fill width or set
 
 In [Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage),
 hover over a card to raise it, then drag it to change the order. Click the
-wheel to give the selected card a new ability.
+wheel to give the selected card a new ability. [See how the hand moves](#animate-a-layout).
 
 ![A curved hand of seven landscape cards with The Tide raised below a six-ability wheel](assets/examples/night-passage.png)
 
@@ -399,6 +399,73 @@ space to expand, so give the group a fixed or fill size.
   Queries return five numbers directly, with no pose table.
 - Child bounds stay axis-aligned inside each slot. A child's `anchor` or
   the group's `align` places a smaller child. The game applies any rotation.
+
+## Animate a layout
+
+[Watch the five-second hand replay](assets/examples/night-passage.mp4).
+The selected card follows the pointer during a drag. Its neighbors move
+toward their new slots. On release, the card settles from the point where
+the player let go.
+
+Keep **where an item belongs** separate from **where it is drawn**.
+Use `bounds` or `pose(i)` directly for instant placement. To animate, keep
+the displayed position in game state. Use it for drawing and picking.
+
+### Slide a panel with one tween
+
+Move a whole panel by the difference between its visible center and its
+layout center. Apply that offset once to the parent when drawing. Subtract
+the same offset from pointer coordinates before testing its children.
+
+```tua
+local ui = Tween.group()
+local menu = Layout.arc({ count = 6, radius = 90 })
+menu:arrange(Layout.rect(0, 0, 800, 300))
+local x, y = menu.bounds:center()
+local shown = { x = x, y = y }
+local slide: Tween? = nil
+
+local function resize(width: number)
+  menu:arrange(Layout.rect(0, 0, width, 300))
+  local cx, cy = menu.bounds:center()
+  if slide then
+    slide:stop()
+  end
+  slide = ui:to(shown, 0.2, { x = cx, y = cy }):ease("quadout")
+end
+
+resize(600)
+ui:update(0.1)
+assert(shown.x == 325)
+resize(800)
+assert(shown.x == 325)
+ui:update(0.2)
+assert(shown.x == 400)
+```
+
+Advance the [tween group](tweening.md#groups) once per frame. Stopping a
+slide leaves the current position intact, so the next slide can start
+there. Stop any active slide when the screen closes. If a
+[screen visit](screens.md) owns the presentation, register its cleanup
+with `visit:defer`.
+
+### Move a hand with one spring
+
+The [Night Passage presentation code](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/night-passage/src/presentation.tua)
+keeps one set of coordinates per card ID and shares a single
+[Motion spring](motion/springs.md) across all seven cards.
+
+1. On a focus change, reorder or resize, arrange the tree and save each
+   card's displayed center and angle. Reset the spring to zero and set
+   its target to one.
+2. Each frame, use the spring value to interpolate from those saved values
+   to the new poses. Skip the held card so it tracks the pointer directly.
+3. On release, save the current poses again. Once the spring sleeps, the
+   hand needs no more updates until something changes.
+
+This approach preserves position on interruption and restarts the shared
+spring's velocity. For a single continuously moving target where momentum
+matters, use `Motion.spring2` and change its target without resetting it.
 
 ## Position groups and overlays
 

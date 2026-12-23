@@ -1,5 +1,6 @@
 -- Card IDs stay fixed. Only their positions in the hand change.
 local Art = require("atlas")
+local Presentation = require("presentation")
 local order = { 1, 2, 3, 4, 5, 6, 7 }
 local abilities = { 3, 5, 2, 1, 4, 6, 3 }
 local selected = 4
@@ -27,6 +28,7 @@ local tableTop = Layout.column({
   gap = 12,
   children = { wheel, hand },
 })
+local view = Presentation.new(hand, wheel, order)
 local screen = Layout.rect(0, 0, 0, 0)
 local controls = input({
   pointer = true,
@@ -42,13 +44,14 @@ local controls = input({
   },
 })
 local dragging = false
-local dragX, dragY, grabX, grabY = 0, 0, 0, 0
+local grabX, grabY = 0, 0
 local lastX, lastY = -1, -1
 
 local function resize()
   local w, h = love.graphics.getDimensions()
   if screen.width ~= w or screen.height ~= h then
     tableTop:arrange(Layout.rect(0, 0, w, h, screen))
+    view.resize()
     Art.resize(w, h, wheel)
   end
 end
@@ -63,9 +66,13 @@ local function position()
 end
 
 local function selectCard(index: number)
+  if selected == order[index] then
+    return
+  end
   selected = order[index]
   hand:setFocus(cards[selected])
   tableTop:arrange(screen)
+  view.retarget()
 end
 
 local function moveCard(index: number)
@@ -75,12 +82,13 @@ local function moveCard(index: number)
     table.insert(order, index, selected)
     hand:insert(cards[selected], index)
     tableTop:arrange(screen)
+    view.retarget()
   end
 end
 
 -- Undo the draw rotation around the center before checking local bounds.
 local function inside(i: number, x: number, y: number): boolean
-  local cx, cy, angle, ox, oy = hand:pose(i)
+  local cx, cy, angle, ox, oy = view.pose(i)
   local dx, dy = x - cx, y - cy
   local c, s = math.cos(angle), math.sin(angle)
   return math.abs(dx * c + dy * s) < ox and math.abs(dy * c - dx * s) < oy
@@ -102,7 +110,8 @@ end
 -- Each direction owns a sector. Leave the middle free for the ability name.
 local function chooseAbility(x: number, y: number)
   local cx, cy = wheel.bounds:center()
-  local dx, dy = x - cx, y - cy
+  local tx, ty = view.offset()
+  local dx, dy = x - cx - tx, y - cy - ty
   local distance = math.sqrt(dx * dx + dy * dy)
   if distance < 70 or distance > 152 then
     return
@@ -127,7 +136,7 @@ local function pointer()
     if hit then
       selectCard(hit)
       if press then
-        local cx, cy = hand:pose(hit)
+        local cx, cy = view.pose(hit)
         grabX, grabY = x - cx, y - cy
         dragging = true
       end
@@ -137,18 +146,24 @@ local function pointer()
   end
   lastX, lastY = x, y
   if dragging then
-    dragX, dragY = x - grabX, y - grabY
-    -- Compare against resting slots so opening the fan cannot move a drop target.
-    local target = 1
-    for i = 2, #order do
-      local previous = hand:pose(i - 1, true)
-      local current = hand:pose(i, true)
-      if dragX > (previous + current) / 2 then
-        target = i
+    local dragX, dragY = x - grabX, y - grabY
+    view.drag(selected, dragX, dragY)
+    if moved and not press then
+      -- Stable resting slots keep moving neighbors from changing the drop target.
+      local target = 1
+      for i = 2, #order do
+        local previous = hand:pose(i - 1, true)
+        local current = hand:pose(i, true)
+        if dragX > (previous + current) / 2 then
+          target = i
+        end
       end
+      moveCard(target)
     end
-    moveCard(target)
     dragging = controls:down("grab")
+    if not dragging then
+      view.retarget()
+    end
   end
 end
 
@@ -157,9 +172,7 @@ function love.load()
   resize()
 end
 
-function love.update(dt: number)
-  resize()
-  controls:update()
+local function handleInput()
   if controls:pressed("quit") then
     love.event.quit()
   end
@@ -184,35 +197,34 @@ function love.update(dt: number)
   end
 end
 
+function love.update(dt: number)
+  resize()
+  controls:update()
+  handleInput()
+  view.update(dt, dragging and selected or nil)
+end
+
 function love.draw()
   resize()
-  Art.tableTop(wheel, abilities[selected])
+  Art.tableTop(wheel, abilities[selected], view.offset())
   for i, id in ipairs(order) do
     if id ~= selected then
-      Art.card(id, abilities[id], false, hand:pose(i))
+      Art.card(id, abilities[id], false, view.pose(i))
     end
   end
-  local x, y, angle, ox, oy = hand:pose(position())
-  Art.card(
-    selected,
-    abilities[selected],
-    true,
-    dragging and dragX or x,
-    dragging and dragY or y,
-    angle,
-    ox,
-    oy
-  )
+  Art.card(selected, abilities[selected], true, view.pose(position()))
 end
 
 function love.quit()
   controls:detach()
+  view.dispose()
   Art.dispose()
 end
 
 return {
   hand = hand,
   wheel = wheel,
+  view = view,
   snapshot = function()
     return selected, position(), abilities[selected], dragging
   end,

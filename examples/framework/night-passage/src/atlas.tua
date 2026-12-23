@@ -30,6 +30,7 @@ local horizons = {
 }
 local faces: { Image } = {}
 local chart: Canvas? = nil
+local chartView = g.newQuad(0, 0, 1, 1, 1, 1)
 local turn = 2 * math.pi
 
 local function star(x: number, y: number, r: number)
@@ -196,6 +197,7 @@ local function resize(w: number, h: number, wheel: LayoutArc)
     chart:release()
   end
   local canvas = g.newCanvas(w, h)
+  canvas:setWrap("mirroredrepeat", "mirroredrepeat")
   chart = canvas
   g.push("all")
   g.setCanvas(canvas)
@@ -235,11 +237,16 @@ local function resize(w: number, h: number, wheel: LayoutArc)
 end
 
 local rings = { 68, 73, 110, 116, 148 }
-local function tableTop(wheel: LayoutArc, ability: number)
+local function tableTop(wheel: LayoutArc, ability: number, tx: number, ty: number)
   if chart then
     g.setColor(1, 1, 1)
-    g.draw(chart)
+    -- Keep the engraved curves centered behind the dial during a slide.
+    local w, h = chart:getDimensions()
+    chartView:setViewport(-tx, -ty, w, h, w, h)
+    g.draw(chart, chartView, 0, 0)
   end
+  g.push()
+  g.translate(tx, ty)
   local x, y = wheel.bounds:center()
   g.setLineWidth(1)
   g.setColor(0.7, 0.59, 0.4)
@@ -263,10 +270,15 @@ local function tableTop(wheel: LayoutArc, ability: number)
     seal(px, py, i, i == ability, 1)
   end
   g.setFont(small)
-  g.print("Q  /  E", x - 249, y - 17)
-  g.print("Ability", x - 249, y + 2)
-  g.print("A  /  D", x + 198, y - 17)
-  g.print("Reorder", x + 198, y + 2)
+  local room = math.min(x + tx, g.getWidth() - x - tx)
+  local distance = math.clamp(room - 64, 165, 198)
+  if room >= 218 then
+    g.print("Q  /  E", x - distance - 51, y - 17)
+    g.print("Ability", x - distance - 51, y + 2)
+    g.print("A  /  D", x + distance, y - 17)
+    g.print("Reorder", x + distance, y + 2)
+  end
+  g.pop()
 end
 
 local function card(
@@ -311,6 +323,7 @@ local function dispose()
   for _, face in ipairs(faces) do
     face:release()
   end
+  chartView:release()
   title:release()
   small:release()
   label:release()
