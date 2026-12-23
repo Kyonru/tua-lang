@@ -376,6 +376,7 @@
 ---@field move fun(self: SceneCharacter, delta: ScenePoint, grounded?: boolean, filter?: SceneQueryFilter): SceneCapsuleMotion
 ---@field support fun(self: SceneCharacter, maxDrop: number, filter?: SceneQueryFilter): SceneCapsuleSupport?
 ---@field tryHeight fun(self: SceneCharacter, height: number, filter?: SceneQueryFilter): boolean
+---@field place fun(self: SceneCharacter, feet: ScenePoint, filter?: SceneQueryFilter): boolean Move the capsule's feet to a point without sweeping, unless it would overlap a solid there.
 
 ---@class SceneCapsuleContact
 ---@field instance SceneInstance
@@ -1808,6 +1809,20 @@ function Primitive:translateWithRiders(delta, candidates)
     updateCharacter(item, translated(item.shape.feet), item.shape.radius, item.shape.height)
   end
   return fraction
+end
+
+-- Teleport the capsule, for example into or out of a vehicle. Unlike move, it
+-- does not sweep, so it passes through anything between the two points.
+function Character:place(feet, filter)
+  local item = characterItem(self)
+  checkPoint(feet)
+  local shape = item.shape
+  local placed = { feet = copyPoint(feet), radius = shape.radius, height = shape.height }
+  if self.world:overlapCapsule(placed, characterFilter(self, filter)) then
+    return false
+  end
+  updateCharacter(item, placed.feet, shape.radius, shape.height)
+  return true
 end
 
 function Character:tryHeight(height, filter)

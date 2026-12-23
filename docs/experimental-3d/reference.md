@@ -165,6 +165,7 @@ character handle. Tua erases annotations from emitted Lua.
 | `move(delta: ScenePoint, grounded: boolean?, filter: SceneQueryFilter?)` | [`SceneCapsuleMotion`](records/queries.md#scenecapsulemotion) | Commit motion to the collider and return contacts. |
 | `support(maxDrop: number, filter: SceneQueryFilter?)` | [`SceneCapsuleSupport?`](records/queries.md#scenecapsulesupport) | Walkable support below the feet, or nil. |
 | `tryHeight(height: number, filter: SceneQueryFilter?)` | `boolean` | Resize at the feet if clearance permits. Returns success. |
+| `place(feet: ScenePoint, filter: SceneQueryFilter?)` | `boolean` | Teleport the feet without sweeping. Returns false, and stays, if the capsule would overlap a solid there. |
 
 ### SceneSphereMonitor
 

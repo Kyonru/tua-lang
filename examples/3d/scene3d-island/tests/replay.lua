@@ -2,8 +2,10 @@
 -- cycle the pixel view, toggle tilt-shift and depth of field, change how much
 -- stays in focus, refocus with a click, page through the settings menu and
 -- change the sea, orbit with a drag, change the lighting, hide the HUD and
--- move the sun. verify() also checks the menu and the sea settings, runs the
--- hiker's moves in fresh islands and counts shadow passes per profile.
+-- move the sun, then talk to the keeper, take the boat out and step off at
+-- sea. verify() also checks the menu, the sea settings, the conversation
+-- and the boat, runs the hiker's moves in fresh islands and counts shadow
+-- passes per profile.
 local function verifyLens()
   local lens = require("lens")
   local settings = lens.defaults()
@@ -470,13 +472,214 @@ local function verifySea()
   island.world:release()
 end
 
+-- The keeper's conversation: a first press finishes revealing a line, the
+-- replies wrap, declining keeps the boat, and asking how she handles still
+-- leads to the offer. Later talks start at the offer or the greeting.
+local function verifyTalk()
+  local Talk = require("talk")
+  local talk = Talk.create()
+  local function settle()
+    Talk.update(talk, 10)
+  end
+  Talk.start(talk)
+  Talk.update(talk, 0.1)
+  assert(talk.active and talk.shown < #talk.text, "a line reveals over time")
+  Talk.confirm(talk)
+  assert(talk.shown == #talk.text and talk.text:find("look after"), "a press finishes the line")
+  assert(talk.speaker == "Odile", "the keeper speaks")
+  Talk.confirm(talk)
+  settle()
+  assert(talk.text:find("take her out"), "the keeper offers the boat")
+  Talk.confirm(talk)
+  settle()
+  local node = talk.player:snapshot().node
+  assert(node and #node.options == 3 and node.options[1].id == "keeper.take")
+  assert(talk.text:find("take her out"), "the offer stays above the replies")
+  Talk.move(talk, -1)
+  assert(talk.choice == 3, "the replies wrap")
+  Talk.confirm(talk)
+  settle()
+  assert(talk.text:find("when you want her") and not talk.lent, "declining keeps the boat")
+  Talk.confirm(talk)
+  settle()
+  assert(not talk.active, "the conversation ends")
+
+  Talk.start(talk)
+  settle()
+  assert(talk.text:find("Changed your mind"), "a second talk returns to the offer")
+  Talk.confirm(talk)
+  settle()
+  Talk.move(talk, 1)
+  Talk.confirm(talk)
+  settle()
+  assert(talk.text:find("throttle"), "the keeper explains the boat")
+  Talk.confirm(talk)
+  settle()
+  assert(talk.text:find("Cut the engine"))
+  Talk.confirm(talk)
+  settle()
+  Talk.confirm(talk)
+  settle()
+  assert(talk.lent and talk.text:find("yours for the day"), "the keeper lends the boat")
+  Talk.confirm(talk)
+  settle()
+  assert(not talk.active)
+  Talk.start(talk)
+  settle()
+  assert(talk.text:find("Enjoying the sea"), "once lent, the keeper greets the sailor")
+  Talk.close(talk)
+  assert(not talk.active, "the conversation can be left early")
+  Talk.release(talk)
+end
+
+-- The boat: an empty boat stays at anchor, full throttle settles at the top
+-- speed, the engine off coasts to a stop and cannot turn, the rudder turns
+-- an underway boat, the beach and the pillar stop it, it floats on the
+-- swells, and its wake fades once it stops.
+local function verifyBoat()
+  local island = require("island").create()
+  local Boat = require("boat")
+  local Sea = require("sea")
+  local water = island.water
+  local calm = {
+    x = 0,
+    z = 0,
+  }
+  local breeze = Sea.wind(Sea.defaults())
+  local boat = Boat.create(island.world, island.boatAsset, island.mooring, island.mooringYaw)
+  local function run(intent, seconds, wind)
+    for _ = 1, math.floor(seconds * 60 + 0.5) do
+      water:update(1 / 60, wind)
+      Boat.update(boat, intent, water, wind, 1 / 60)
+    end
+  end
+  local function moveTo(x, z, heading)
+    boat.x, boat.z, boat.heading, boat.vx, boat.vz, boat.turn = x, z, heading, 0, 0, 0
+    boat.power = 0
+  end
+  run({
+    aboard = false,
+    throttle = 1,
+    steer = 1,
+  }, 3, breeze)
+  local mooring = island.mooring
+  assert(
+    math.abs(boat.x - mooring.x) + math.abs(boat.z - mooring.z) < 1e-9,
+    "an empty boat stays at anchor"
+  )
+  local ahead = {
+    aboard = true,
+    throttle = 1,
+    steer = 0,
+  }
+  local top = 0
+  for _ = 1, 240 do
+    run(ahead, 1 / 60, calm)
+    top = math.max(top, Boat.speed(boat))
+  end
+  assert(top <= Boat.MAX_SPEED + 1e-9, "the boat holds its top speed")
+  assert(top > Boat.MAX_SPEED * 0.9, ("full throttle nears the top speed: %f"):format(top))
+  Boat.toggleEngine(boat)
+  run(ahead, 6, calm)
+  assert(math.abs(Boat.speed(boat)) < 0.3, "with the engine off the boat coasts to a stop")
+  local heading = boat.heading
+  run({
+    aboard = true,
+    throttle = 0,
+    steer = 1,
+  }, 1, calm)
+  assert(math.abs(boat.heading - heading) < 0.05, "without way on the rudder barely turns")
+  Boat.toggleEngine(boat)
+  run({
+    aboard = true,
+    throttle = 1,
+    steer = 1,
+  }, 1.5, calm)
+  local turned = (boat.heading - heading) % (2 * math.pi)
+  assert(turned > 0.4 and turned < math.pi, ("the rudder turns the boat: %f"):format(turned))
+  -- Running at the south beach, the hull stops in water, off the sand.
+  moveTo(0, -30, 0)
+  run(ahead, 10, calm)
+  assert(island.height(boat.x, boat.z) < -0.2, "the hull stops before it runs aground")
+  assert(boat.z < -10 and math.abs(Boat.speed(boat)) < 1, "the beach stops the boat")
+  -- The pillar stands in deep water and stops the boat too.
+  moveTo(-17, -2, 0)
+  run(ahead, 4, calm)
+  assert(boat.z < 7 - 0.8 - 0.4, ("the pillar stops the boat: %f"):format(boat.z))
+  assert(#boat.wake.arms[1].marks > 0 and boat.wake.count > 0, "an underway boat leaves a wake")
+  -- Stopped in calm water it only rocks a little; the wake fades.
+  local sea = Sea.defaults()
+  sea.swells = false
+  Sea.apply(water, sea)
+  moveTo(-25, 0, 0)
+  local low, high, tilt = math.huge, -math.huge, 0
+  for _ = 1, 180 do
+    run({
+      aboard = false,
+      throttle = 0,
+      steer = 0,
+    }, 1 / 60, calm)
+    low, high = math.min(low, boat.y), math.max(high, boat.y)
+    tilt = math.max(tilt, math.abs(boat.pitch), math.abs(boat.roll))
+  end
+  assert(high - low > 0.01 and high - low < 0.15, "a still boat bobs gently")
+  assert(tilt < 0.08, "a still boat in calm water barely tilts")
+  assert(boat.wake.count == 0, "the wake fades once the boat stops")
+  -- On swells the hull follows the water under it.
+  sea.swells = true
+  Sea.apply(water, sea)
+  local apart = 0
+  for _ = 1, 240 do
+    run({
+      aboard = false,
+      throttle = 0,
+      steer = 0,
+    }, 1 / 60, breeze)
+    apart = math.max(apart, math.abs(boat.y - water:level(boat.x, boat.z)))
+  end
+  assert(apart < 0.15, ("the hull rides the swells: %f"):format(apart))
+  Boat.release(boat)
+  water:release()
+  island.world:release()
+end
+
+-- The running game, which main.tua returns for this test.
+local function game()
+  return package.loaded.__tua_replay_game
+end
+
+-- Stand the hiker on the dock, `along` units from the shore end.
+local function standOnDock(along)
+  local running = game()
+  local c, s = math.cos(0.55), math.sin(0.55)
+  local x, z = along * c, along * s
+  local feet = {
+    x = x,
+    y = math.max(0.38, running.island.height(x, z)) + 0.05,
+    z = z,
+  }
+  assert(running.hiker.body:place(feet), "the dock has room for the hiker")
+  running.hiker.feet = running.hiker.body:shape().feet
+end
+
 local function verify()
   local island = require("island")
   assert(island.height(0, 0) > 2, "the hill rises in the middle")
   assert(island.height(20, 20) < 0, "the corners are under water")
+  -- The replayed keys talked to the keeper, took the boat out, cut the
+  -- engine and stepped off into the sea.
+  local running = game()
+  assert(running.talk.lent and not running.talk.active, "the keeper lent the boat")
+  assert(running.hiker.mode == "swim", "the hiker stepped off into the sea")
+  local mooring = running.island.mooring
+  local away = math.sqrt((running.boat.x - mooring.x) ^ 2 + (running.boat.z - mooring.z) ^ 2)
+  assert(away > 5, "the boat left its mooring")
+  assert(not running.boat.engine, "X turned the engine off")
   verifyLens()
   verifyMenu()
   verifySea()
+  verifyTalk()
+  verifyBoat()
   verifySun()
   verifyHiker()
   verifyProfiles()
@@ -518,6 +721,22 @@ local TAPS = {
   [285] = "p",
   [287] = "p",
   [290] = "tab",
+  -- Beside the keeper: talk, finish and continue two lines, look at the
+  -- second reply, take the boat, and finish the conversation.
+  [320] = "return",
+  [330] = "return",
+  [332] = "return",
+  [334] = "return",
+  [336] = "return",
+  [338] = "down",
+  [340] = "up",
+  [342] = "return",
+  [344] = "return",
+  [346] = "return",
+  -- At the end of the dock: board, drive out, cut the engine and step off.
+  [370] = "return",
+  [480] = "x",
+  [560] = "return",
 }
 
 local function beforeFrame(context)
@@ -573,6 +792,18 @@ local function beforeFrame(context)
     context.key("right", false)
     context.key("down", false)
     context.key("lshift", false)
+  elseif frame == 310 then
+    standOnDock(10.3)
+  elseif frame == 360 then
+    standOnDock(16)
+  elseif frame == 380 then
+    context.key("up", true)
+  elseif frame == 420 then
+    context.key("right", true)
+  elseif frame == 440 then
+    context.key("right", false)
+  elseif frame == 470 then
+    context.key("up", false)
   end
 end
 

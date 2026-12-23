@@ -26,6 +26,8 @@ local FACE = 17
 local DARK = 18
 local SHADE = 19
 local GLASS = 20
+local BLUE = 21
+local YELLOW = 22
 
 local COLORS = {
   { 0.95, 0.86, 0.64 },
@@ -48,6 +50,8 @@ local COLORS = {
   { 0.28, 0.25, 0.33 },
   { 0.3, 0.3, 0.4 },
   { 0.55, 0.93, 0.85 },
+  { 0.30, 0.52, 0.76 },
+  { 0.99, 0.80, 0.28 },
 }
 
 local CELLS = 44
@@ -207,17 +211,116 @@ local function dock(mesh: lowpoly.Builder)
   end
 end
 
--- The hiker is a separate model with its feet at the origin, facing +Z,
--- so the game can move and turn it.
-local function hiker(mesh: lowpoly.Builder)
+type Look = {
+  coat: number,
+  hat: number,
+  -- The radius of the hat's brim.
+  brim: number,
+  pack: number?,
+}
+
+-- A person with their feet at the origin, facing +Z: legs, a coat, a head
+-- and a hat, and a pack for the hiker. Each person is a separate model, so
+-- the game can move and turn it.
+local function figure(mesh: lowpoly.Builder, look: Look)
   lowpoly.box(mesh, point(-0.12, 0.25, 0), point(0.16, 0.5, 0.2), DARK)
   lowpoly.box(mesh, point(0.12, 0.25, 0), point(0.16, 0.5, 0.2), DARK)
-  lowpoly.cone(mesh, point(0, 0.45, 0), 0.3, 0.75, 6, JACKET, 0.18, 0.3)
-  lowpoly.box(mesh, point(0, 0.85, -0.26), point(0.36, 0.5, 0.24), AUTUMN)
+  lowpoly.cone(mesh, point(0, 0.45, 0), 0.3, 0.75, 6, look.coat, 0.18, 0.3)
+  local pack = look.pack
+  if pack then
+    lowpoly.box(mesh, point(0, 0.85, -0.26), point(0.36, 0.5, 0.24), pack)
+  end
   local random = love.math.newRandomGenerator(5)
   lowpoly.blob(mesh, point(0, 1.42, 0), point(0.42, 0.44, 0.42), FACE, random, 0.04)
   lowpoly.box(mesh, point(0, 1.44, 0.2), point(0.08, 0.08, 0.08), DARK)
-  lowpoly.cone(mesh, point(0, 1.55, 0), 0.27, 0.28, 6, ROOF, 0.05)
+  lowpoly.cone(mesh, point(0, 1.55, 0), look.brim, 0.28, 6, look.hat, 0.05)
+end
+
+local function quad(
+  mesh: lowpoly.Builder,
+  a: ScenePoint,
+  b: ScenePoint,
+  c: ScenePoint,
+  d: ScenePoint,
+  swatch: number,
+  inside: ScenePoint
+)
+  lowpoly.triangle(mesh, a, b, c, swatch, inside)
+  lowpoly.triangle(mesh, a, c, d, swatch, inside)
+end
+
+-- Half-widths of the hull at the deck and the keel, from the stern forward.
+local STATIONS = {
+  {
+    z = -1.25,
+    deck = 0.55,
+    keel = 0.36,
+  },
+  {
+    z = -0.4,
+    deck = 0.62,
+    keel = 0.44,
+  },
+  {
+    z = 0.5,
+    deck = 0.55,
+    keel = 0.34,
+  },
+  {
+    z = 1.05,
+    deck = 0.3,
+    keel = 0.1,
+  },
+}
+-- Heights of the deck, the stripe between the hull's two colors and the
+-- keel, with the waterline at zero.
+local DECK = 0.38
+local STRIPE = 0.12
+local KEEL = -0.22
+-- Where the hiker stands, behind the console.
+local HELM = point(0, DECK, -0.3)
+
+-- A small decked motorboat with its waterline at the origin, facing +Z: a
+-- two-tone hull with a raked bow, a console with a windscreen, a bench and an
+-- outboard motor on the stern.
+local function boat(mesh: lowpoly.Builder)
+  local inside = point(0, 0.05, 0)
+  local band = (DECK - STRIPE) / (DECK - KEEL)
+  local function side(s: number, index: number): (ScenePoint, ScenePoint, ScenePoint)
+    local station = STATIONS[index]
+    if not station then
+      -- The stem rakes forward from the keel to the deck.
+      return point(0, DECK, 1.5), point(0, STRIPE, 1.5 - 0.3 * band), point(0, KEEL, 1.2)
+    end
+    local stripe = station.deck + (station.keel - station.deck) * band
+    return point(s * station.deck, DECK, station.z),
+      point(s * stripe, STRIPE, station.z),
+      point(s * station.keel, KEEL, station.z)
+  end
+  for index = 1, #STATIONS do
+    local leftTop, leftStripe, leftKeel = side(-1, index)
+    local rightTop, rightStripe, rightKeel = side(1, index)
+    local nextLeftTop, nextLeftStripe, nextLeftKeel = side(-1, index + 1)
+    local nextRightTop, nextRightStripe, nextRightKeel = side(1, index + 1)
+    quad(mesh, leftTop, nextLeftTop, nextLeftStripe, leftStripe, WALL, inside)
+    quad(mesh, leftStripe, nextLeftStripe, nextLeftKeel, leftKeel, BLUE, inside)
+    quad(mesh, rightTop, nextRightTop, nextRightStripe, rightStripe, WALL, inside)
+    quad(mesh, rightStripe, nextRightStripe, nextRightKeel, rightKeel, BLUE, inside)
+    quad(mesh, leftKeel, rightKeel, nextRightKeel, nextLeftKeel, BLUE, inside)
+    quad(mesh, leftTop, rightTop, nextRightTop, nextLeftTop, PLANK, inside)
+  end
+  local leftTop, leftStripe, leftKeel = side(-1, 1)
+  local rightTop, rightStripe, rightKeel = side(1, 1)
+  quad(mesh, leftTop, rightTop, rightStripe, leftStripe, WALL, inside)
+  quad(mesh, leftStripe, rightStripe, rightKeel, leftKeel, BLUE, inside)
+  -- The console and its windscreen, and a bench behind the helm.
+  lowpoly.box(mesh, point(0, DECK + 0.25, 0.35), point(0.7, 0.5, 0.36), WALL)
+  lowpoly.box(mesh, point(0, DECK + 0.62, 0.47), point(0.62, 0.24, 0.05), GLASS)
+  lowpoly.box(mesh, point(0, DECK + 0.12, -0.85), point(0.9, 0.24, 0.3), PLANK)
+  -- The outboard motor: a shaft into the water under a red cowling.
+  lowpoly.box(mesh, point(0, DECK - 0.3, -1.38), point(0.1, 0.7, 0.1), DARK)
+  lowpoly.box(mesh, point(0, DECK + 0.18, -1.38), point(0.26, 0.36, 0.3), DARK)
+  lowpoly.box(mesh, point(0, DECK + 0.42, -1.38), point(0.3, 0.16, 0.36), ROOF)
 end
 
 -- A broad leaf the hiker holds overhead to glide. Its stem ends at the
@@ -369,6 +472,14 @@ export type Island = {
   glassAsset: SceneModelAsset,
   glassSpots: { ScenePoint },
   height: (x: number, z: number) -> number,
+  -- The boat keeper's feet on the dock.
+  keeper: ScenePoint,
+  -- The boat's model, where it waits off the end of the dock and which way
+  -- it faces, and where the hiker stands on its deck.
+  boatAsset: SceneModelAsset,
+  mooring: ScenePoint,
+  mooringYaw: number,
+  helm: ScenePoint,
 }
 
 local function create(): Island
@@ -382,8 +493,21 @@ local function create(): Island
   cabin(mesh)
   dock(mesh)
   pillar(mesh)
-  local figure = lowpoly.builder(colors)
-  hiker(figure)
+  local person = lowpoly.builder(colors)
+  figure(person, {
+    coat = JACKET,
+    hat = ROOF,
+    brim = 0.27,
+    pack = AUTUMN,
+  })
+  local keeperMesh = lowpoly.builder(colors)
+  figure(keeperMesh, {
+    coat = BLUE,
+    hat = YELLOW,
+    brim = 0.36,
+  })
+  local boatMesh = lowpoly.builder(colors)
+  boat(boatMesh)
   local disc = lowpoly.builder(colors)
   blob(disc)
   local leaf = lowpoly.builder(colors)
@@ -413,7 +537,7 @@ local function create(): Island
   local hikerAsset: SceneModelAsset = {
     parts = {
       {
-        mesh = lowpoly.build(figure),
+        mesh = lowpoly.build(person),
         material = material,
       },
     },
@@ -508,6 +632,28 @@ local function create(): Island
     })
   end
   dockBox(13.65, 0, 0.32, point(5.5, 0.12, 1.6))
+  -- The keeper stands to one side near the foot of the dock, facing the
+  -- shore, and leaves room to walk past.
+  local alongX, alongZ = math.cos(0.55), math.sin(0.55)
+  local keeper = point(11.7 * alongX + 0.5 * alongZ, 0.38, 11.7 * alongZ - 0.5 * alongX)
+  local keeperAsset: SceneModelAsset = {
+    parts = {
+      {
+        mesh = lowpoly.build(keeperMesh),
+        material = material,
+      },
+    },
+  }
+  world:addModel(keeperAsset, {
+    position = keeper,
+    yaw = math.atan2(-alongX, -alongZ),
+  })
+  world:addBox({
+    center = point(keeper.x, keeper.y + 0.85, keeper.z),
+    size = point(0.5, 1.7, 0.5),
+    visible = false,
+    layer = "props",
+  })
   for _, obstacle in ipairs(obstacles) do
     world:addBox({
       center = obstacle.center,
@@ -549,6 +695,19 @@ local function create(): Island
       point(2.5, height(2.5, -4) + 0.6, -4),
     },
     height = height,
+    keeper = keeper,
+    boatAsset = {
+      parts = {
+        {
+          mesh = lowpoly.build(boatMesh),
+          material = material,
+        },
+      },
+    },
+    -- Off the end of the dock, in deep enough water, bow out to sea.
+    mooring = point(18.1 * alongX, 0, 18.1 * alongZ),
+    mooringYaw = math.atan2(alongX, alongZ),
+    helm = HELM,
   }
 end
 

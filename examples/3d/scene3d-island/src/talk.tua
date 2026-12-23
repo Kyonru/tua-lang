@@ -1,0 +1,150 @@
+-- Conversations with the boat keeper, played by Tua's Dialogue player. The
+-- script in keeper.tdialogue owns the lines and replies; this module
+-- reveals each line, keeps the selected reply, and notes when the keeper
+-- lends the boat.
+local document = require("keeper")
+local Hud = require("hud")
+
+export type Talk = {
+  player: DialoguePlayer,
+  active: boolean,
+  -- Characters of the current line revealed so far, and the visit that
+  -- showed it, so a new line starts its reveal again.
+  shown: number,
+  visit: number,
+  -- The last line spoken, which stays above the replies.
+  speaker: string?,
+  text: string,
+  -- The selected reply.
+  choice: number,
+  -- Whether the hiker has met the keeper, and whether the keeper has lent
+  -- the boat.
+  met: boolean,
+  lent: boolean,
+}
+
+-- Characters revealed per second.
+local REVEAL = 45
+-- The line that lends the boat.
+local LEND = "keeper.lend"
+
+local function create(): Talk
+  return {
+    player = Dialogue.new(document),
+    active = false,
+    shown = 0,
+    visit = -1,
+    speaker = nil,
+    text = "",
+    choice = 1,
+    met = false,
+    lent = false,
+  }
+end
+
+-- Start a conversation: a first meeting, the offer again, or a greeting
+-- once the boat is lent.
+local function start(talk: Talk)
+  local entry = if talk.lent then "again" elseif talk.met then "offer" else "first"
+  talk.met = true
+  talk.player:start(entry)
+  talk.active = true
+  talk.visit = -1
+end
+
+-- Reveal the current line, and close the panel when the conversation ends.
+local function update(talk: Talk, dt: number)
+  if not talk.active then
+    return
+  end
+  local snapshot = talk.player:snapshot()
+  local node = snapshot.node
+  if not node or (snapshot.state ~= "awaiting_advance" and snapshot.state ~= "awaiting_choice") then
+    talk.active = false
+    return
+  end
+  if snapshot.visit ~= talk.visit then
+    talk.visit = snapshot.visit
+    talk.choice = 1
+    if node.kind == "line" then
+      talk.speaker, talk.text, talk.shown = node.speaker, node.text, 0
+      if node.textId == LEND then
+        talk.lent = true
+      end
+    end
+  end
+  talk.shown = math.min(#talk.text, talk.shown + REVEAL * dt)
+end
+
+-- The confirm button finishes revealing the line, then continues or picks
+-- the selected reply.
+local function confirm(talk: Talk)
+  local snapshot = talk.player:snapshot()
+  local node = snapshot.node
+  if not talk.active or not node then
+    return
+  end
+  if talk.shown < #talk.text then
+    talk.shown = #talk.text
+  elseif snapshot.state == "awaiting_advance" then
+    talk.player:advance()
+  elseif snapshot.state == "awaiting_choice" then
+    local reply = node.options[talk.choice]
+    if reply then
+      -- The player receives the reply's stable ID, not its text.
+      talk.player:choose(reply.id)
+    end
+  end
+end
+
+-- Move the reply selection up or down, wrapping around.
+local function move(talk: Talk, step: number)
+  local node = talk.player:snapshot().node
+  if talk.active and node and #node.options > 0 then
+    talk.choice = (talk.choice - 1 + step) % #node.options + 1
+  end
+end
+
+-- Leave the conversation early.
+local function close(talk: Talk)
+  if talk.active then
+    talk.player:cancel()
+    talk.active = false
+  end
+end
+
+local function draw(talk: Talk, continueKey: string)
+  if not talk.active then
+    return
+  end
+  local node = talk.player:snapshot().node
+  local replies = {}
+  if node then
+    for _, option in ipairs(node.options) do
+      table.insert(replies, option.text)
+    end
+  end
+  Hud.conversation({
+    speaker = talk.speaker,
+    text = talk.text,
+    shown = talk.shown,
+    replies = replies,
+    selected = talk.choice,
+    continueKey = continueKey,
+  })
+end
+
+local function release(talk: Talk)
+  talk.player:dispose()
+end
+
+return {
+  create = create,
+  start = start,
+  update = update,
+  confirm = confirm,
+  move = move,
+  close = close,
+  draw = draw,
+  release = release,
+}

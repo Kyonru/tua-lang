@@ -822,6 +822,19 @@ do
   assert(actor:tryHeight(2, { ignore = roof }) and actor:shape().height == 2)
   ray.origin = { x = 5, y = 3, z = 0 }
   assert(space:raycast(ray, 1, actors).instance == actor)
+  -- place teleports past solids, standing on the ground, but refuses a spot
+  -- that overlaps one.
+  local feetY = actor:shape().feet.y
+  assert(not actor:place({ x = 2, y = feetY, z = 0 }), "place refuses an overlap")
+  assert(actor:shape().feet.x == 5, "a refused place leaves the capsule")
+  assert(actor:place({ x = -3, y = feetY, z = 0 }), "place passes other solids")
+  assert(actor:shape().feet.x == -3 and actor:support(0).instance == ground)
+  ray.origin = { x = -3, y = 3, z = 0 }
+  assert(space:raycast(ray, 1, actors).instance == actor, "queries find the placed capsule")
+  assert(not actor:place({ x = 5, y = feetY, z = 0 }), "the roof blocks the tall capsule")
+  assert(actor:place({ x = 5, y = feetY, z = 0 }, { ignore = roof }))
+  assert(not pcall(actor.place, actor, { x = 0 / 0, y = 0, z = 0 }), "place needs a finite point")
+  ray.origin = { x = 5, y = 3, z = 0 }
   space:remove(actor)
   assert(not space:raycast(ray, 2, actors))
   assert(not pcall(actor.move, actor, delta))

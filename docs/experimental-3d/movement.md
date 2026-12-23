@@ -77,7 +77,7 @@ if wantsToStand and body:tryHeight(2) then
 end
 ```
 
-`body:move(delta, grounded?, filter?)` updates the collider before returning. Pass true for grounded movement to enable the configured steps and ground following. The default drop and step height are zero. `body:support(maxDrop, filter?)` uses the configured slope limit. `body:tryHeight(height, filter?)` resizes at the feet when there is clearance. All three skip the character itself and honor the caller’s query filter. `body:shape()` returns a snapshot for drawing or inspection. Editing a snapshot or movement result leaves the collider at its committed pose.
+`body:move(delta, grounded?, filter?)` updates the collider before returning. Pass true for grounded movement to enable the configured steps and ground following. The default drop and step height are zero. `body:support(maxDrop, filter?)` uses the configured slope limit. `body:tryHeight(height, filter?)` resizes at the feet when there is clearance. All three skip the character itself and honor the caller’s query filter. `body:place(feet, filter?)` teleports the capsule, for example out of a vehicle or to a checkpoint. It passes through anything between the two points, and returns false without moving when the capsule would overlap a solid at the new spot. Standing on the ground does not count as overlapping. `body:shape()` returns a snapshot for drawing or inspection. Editing a snapshot or movement result leaves the collider at its committed pose.
 
 Raycasts and volume queries against a character use the cylindrical middle and both spherical ends. Set `sensor = true` for a character that should appear only in queries that include sensors. A moving solid character sees other solids at their current poses. Movement order belongs to the game. Remove the character at despawn with `world:remove(body)`. Removing it or releasing the world invalidates the handle.
 
@@ -94,6 +94,20 @@ The island example's `src/hiker.tua` builds an adventure controller on one chara
 | Swim | The water's current `pond:level()`. Deep water holds the feet at a fixed depth below it, and a floor contact in the shallows walks the hiker out. |
 
 A grounded move that rises without finding support has slid up a face too steep to stand on. The controller undoes it, as it does a move wedged into a corner, so pushing into a cliff never walks up it. Capsule and sphere queries skip solids whose bounds lie outside the swept volume, so props elsewhere in the world add little to each query.
+
+### Drive a boat
+
+The island's `src/boat.tua` moves a boat without a character collider. Two spheres along the keel stand in for the hull:
+
+| Step | What the boat does |
+| --- | --- |
+| Drive | The engine pushes along the heading. Drag grows with speed, so full throttle settles at the top speed. The keel damps sideways speed, so the boat carves turns instead of sliding. |
+| Steer | The rudder turns the boat in proportion to the water flowing past it, from the hull's speed or the engine's own stream. A stopped boat with its engine off does not turn. |
+| Turn | Before the heading changes, `world:overlapSphere` tests both spheres at the turned position. A turn that would push the hull into a solid waits. |
+| Travel | `world:sweepSphere` sweeps both spheres along the move and stops at the first contact, which bounces the boat off the beach, the dock or a rock. The spheres reach below the keel, so the hull stops in water before it touches the seabed. |
+| Float | `pond:level(x, z)` at the bow, the stern and both sides sets the hull's height, pitch and roll through springs, with a slow rock on top. |
+
+The hiker's collider waits where they boarded. Stepping off uses `world:supportCapsule` to find the dock or ground beside the boat, then `body:place(feet)` to put the collider there, or puts it in the sea beside the boat to swim.
 
 ## Sweeping player cover
 

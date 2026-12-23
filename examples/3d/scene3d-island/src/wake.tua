@@ -1,0 +1,284 @@
+-- A boat's foam wake in a cartoon style: two arms that peel off the bow
+-- into a widening V, and a short band of churned water behind the stern.
+-- The boat drops a mark on each trail every short distance it travels.
+-- Marks drift apart and narrow until they vanish, and the ribbons between
+-- them lie on the water and ride its swells. One mesh holds every ribbon;
+-- each update rewrites its vertices.
+
+export type Mark = {
+  x: number,
+  z: number,
+  -- The unit direction the mark drifts in, and its speed.
+  dx: number,
+  dz: number,
+  drift: number,
+  age: number,
+  -- Full width, varied a little from mark to mark so the edges look lumpy.
+  width: number,
+}
+
+export type Trail = {
+  -- Oldest first.
+  marks: { Mark },
+  -- Seconds a mark lasts, and how much mark widths vary around their
+  -- average: the churn behind the stern is lumpier than the arms.
+  life: number,
+  lumps: number,
+}
+
+-- Where a trail starts this update, at the bow's sides or the stern.
+export type Source = {
+  left: ScenePoint,
+  right: ScenePoint,
+  stern: ScenePoint,
+  -- The boat's speed along its heading, and how hard the engine pushes,
+  -- from 0 to 1.
+  speed: number,
+  power: number,
+}
+
+export type Wake = {
+  arms: { Trail },
+  stern: Trail,
+  -- Distance travelled since the last marks dropped.
+  travelled: number,
+  random: RandomGenerator,
+  texture: Image,
+  mesh: Mesh,
+  asset: SceneMeshAsset,
+  -- Vertex rows, reused between updates; only the first `count` are drawn.
+  rows: { { number } },
+  count: number,
+}
+
+-- Distance between marks, and the slowest speed that leaves a wake.
+local SPACING = 0.35
+local SLOWEST = 0.8
+-- How long arm and stern marks last, and how wide they start.
+local ARM_LIFE = 2.4
+local STERN_LIFE = 0.8
+local ARM_WIDTH = 0.5
+local STERN_WIDTH = 0.75
+-- The arms spread at this fraction of the boat's speed, which opens the V
+-- to about 20 degrees on each side.
+local SPREAD = 0.36
+-- Height of the ribbons above the water, so they stay on top of it between
+-- the vertices of the wave grid.
+local LIFT = 0.07
+local MARKS = 64
+local VERTICES = 3 * MARKS * 6
+local ORIGIN: SceneMeshPose = {
+  position = {
+    x = 0,
+    y = 0,
+    z = 0,
+  },
+}
+
+local function trail(life: number, lumps: number): Trail
+  return {
+    marks = {},
+    life = life,
+    lumps = lumps,
+  }
+end
+
+local function create(): Wake
+  local data = love.image.newImageData(1, 1)
+  data:setPixel(0, 0, 1, 1, 1, 1)
+  local texture = love.graphics.newImage(data)
+  data:release()
+  local mesh = love.graphics.newMesh({
+    { "VertexPosition", "float", 3 },
+    { "VertexTexCoord", "float", 2 },
+    { "VertexNormal", "float", 3 },
+  }, VERTICES, "triangles", "stream")
+  mesh:setTexture(texture)
+  local rows = {}
+  for index = 1, VERTICES do
+    rows[index] = { 0, 0, 0, 0.5, 0.5, 0, 1, 0 }
+  end
+  return {
+    arms = {
+      trail(ARM_LIFE, 0.5),
+      trail(ARM_LIFE, 0.5),
+    },
+    stern = trail(STERN_LIFE, 1),
+    travelled = 0,
+    random = love.math.newRandomGenerator(11),
+    texture = texture,
+    mesh = mesh,
+    -- The ribbons are in world space, anywhere on the sea.
+    asset = Scene3D.adoptMesh(mesh, {
+      x = 60,
+      y = 4,
+      z = 60,
+    }),
+    rows = rows,
+    count = 0,
+  }
+end
+
+local function drop(
+  wake: Wake,
+  into: Trail,
+  at: ScenePoint,
+  dx: number,
+  dz: number,
+  drift: number,
+  width: number
+)
+  local marks = into.marks
+  if #marks >= MARKS then
+    table.remove(marks, 1)
+  end
+  table.insert(marks, {
+    x = at.x,
+    z = at.z,
+    dx = dx,
+    dz = dz,
+    drift = drift,
+    age = 0,
+    width = width * (1 + into.lumps * (wake.random:random() - 0.5)),
+  })
+end
+
+local function age(into: Trail, dt: number)
+  local marks = into.marks
+  while marks[1] and marks[1].age + dt >= into.life do
+    table.remove(marks, 1)
+  end
+  local slowing = math.exp(-0.7 * dt)
+  for _, mark in ipairs(marks) do
+    mark.age = mark.age + dt
+    mark.x = mark.x + mark.dx * mark.drift * dt
+    mark.z = mark.z + mark.dz * mark.drift * dt
+    mark.drift = mark.drift * slowing
+  end
+end
+
+-- A mark swells to full width just after it drops, then narrows to nothing.
+local function widthAt(mark: Mark, life: number): number
+  local t = mark.age / life
+  return mark.width * math.min(1, 0.35 + t * 4.5) * (1 - t)
+end
+
+local function vertex(wake: Wake, x: number, y: number, z: number)
+  local count = wake.count + 1
+  if count > VERTICES then
+    return
+  end
+  local row = wake.rows[count]
+  row[1], row[2], row[3] = x, y, z
+  wake.count = count
+end
+
+-- Add one ribbon through the marks, ending at the source point `head`.
+local function ribbon(wake: Wake, into: Trail, head: ScenePoint?, water: SceneWaterSurface)
+  local marks = into.marks
+  local points: { { number } } = {}
+  for _, mark in ipairs(marks) do
+    table.insert(points, { mark.x, mark.z, widthAt(mark, into.life) })
+  end
+  if head and #points > 0 then
+    table.insert(points, { head.x, head.z, points[#points][3] * 0.6 })
+  end
+  if #points < 2 then
+    return
+  end
+  -- Each point's edges sit across the direction between its neighbors.
+  local edges: { { number } } = {}
+  for index, p in ipairs(points) do
+    local before = points[math.max(1, index - 1)]
+    local after = points[math.min(#points, index + 1)]
+    local tx, tz = after[1] - before[1], after[2] - before[2]
+    local length = math.sqrt(tx * tx + tz * tz)
+    local nx, nz = 0, 0
+    if length > 1e-6 then
+      nx, nz = -tz / length, tx / length
+    end
+    local half = p[3] / 2
+    local ax, az = p[1] + nx * half, p[2] + nz * half
+    local bx, bz = p[1] - nx * half, p[2] - nz * half
+    edges[index] = {
+      ax,
+      water:level(ax, az) + LIFT,
+      az,
+      bx,
+      water:level(bx, bz) + LIFT,
+      bz,
+    }
+  end
+  for index = 1, #edges - 1 do
+    local a, b = edges[index], edges[index + 1]
+    vertex(wake, a[1], a[2], a[3])
+    vertex(wake, b[1], b[2], b[3])
+    vertex(wake, b[4], b[5], b[6])
+    vertex(wake, a[1], a[2], a[3])
+    vertex(wake, b[4], b[5], b[6])
+    vertex(wake, a[4], a[5], a[6])
+  end
+end
+
+-- Advance the marks, drop new ones as the boat moves, and rebuild the
+-- ribbons on the water.
+local function update(wake: Wake, source: Source, water: SceneWaterSurface, dt: number)
+  for _, arm in ipairs(wake.arms) do
+    age(arm, dt)
+  end
+  age(wake.stern, dt)
+  local speed = math.abs(source.speed)
+  local moving = speed > SLOWEST
+  if moving then
+    wake.travelled = wake.travelled + speed * dt
+  end
+  if moving and wake.travelled >= SPACING then
+    wake.travelled = wake.travelled % SPACING
+    -- The arms drift out sideways, away from the middle of the bow.
+    local mx = (source.left.x + source.right.x) / 2
+    local mz = (source.left.z + source.right.z) / 2
+    local strength = math.min(1, speed / 5)
+    for index, side in ipairs({ source.left, source.right }) do
+      local ox, oz = side.x - mx, side.z - mz
+      local length = math.max(1e-6, math.sqrt(ox * ox + oz * oz))
+      drop(
+        wake,
+        wake.arms[index],
+        side,
+        ox / length,
+        oz / length,
+        SPREAD * speed,
+        ARM_WIDTH * (0.5 + 0.5 * strength)
+      )
+    end
+    if source.power > 0.1 then
+      drop(wake, wake.stern, source.stern, 0, 0, 0, STERN_WIDTH * strength)
+    end
+  end
+  wake.count = 0
+  ribbon(wake, wake.arms[1], if moving then source.left else nil, water)
+  ribbon(wake, wake.arms[2], if moving then source.right else nil, water)
+  ribbon(wake, wake.stern, if moving and source.power > 0.1 then source.stern else nil, water)
+  if wake.count >= 3 then
+    wake.mesh:setVertices(wake.rows, 1, wake.count)
+    wake.mesh:setDrawRange(1, wake.count)
+  end
+end
+
+local function draw(wake: Wake, frame: SceneFrame)
+  if wake.count >= 3 then
+    frame:mesh(wake.asset, ORIGIN)
+  end
+end
+
+local function release(wake: Wake)
+  wake.asset:release()
+  wake.texture:release()
+end
+
+return {
+  create = create,
+  update = update,
+  draw = draw,
+  release = release,
+}

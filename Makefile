@@ -700,7 +700,7 @@ scene3d-island-replay: ## Replay the Scene3D island lens example in stock LÖVE 
 	TUA_LUAU_NATIVE_DIR="$(or $(TUA_LUAU_NATIVE_DIR),$(TUA_LUAU_SPIKE_NATIVE))" $(CARGO) build --package tua-cli
 	@run_dir=$$(mktemp -d "$(CURDIR)/target/scene3d-island-replay.XXXXXX"); \
 	python3 scripts/love_replay.py --tua "$(DEBUG_TUA)" --love "$(LOVE)" --project examples/3d/scene3d-island \
-		--scenario examples/3d/scene3d-island/tests/replay.lua --frames 300 --fps 60 --output "$$run_dir/scene3d-island" && \
+		--scenario examples/3d/scene3d-island/tests/replay.lua --frames 600 --fps 60 --output "$$run_dir/scene3d-island" && \
 	echo "Scene3D island replay passed: $$run_dir"
 
 .PHONY: build-pause-input

@@ -2,8 +2,9 @@
 -- and swims. The game passes an Intent each update. An update moves the
 -- capsule once, or not at all while the hiker stands still, and reads the
 -- contacts of that move to change mode. When the hiker casts no shadow, a
--- dark disc stays on the ground under it instead.
-export type Mode = "ground" | "air" | "glide" | "climb" | "swim"
+-- dark disc stays on the ground under it instead. A riding hiker stands on
+-- a boat: the game places the model, and the capsule waits until they leave.
+export type Mode = "ground" | "air" | "glide" | "climb" | "swim" | "ride"
 
 export type Intent = {
   -- World-space direction to move, of length up to one.
@@ -535,9 +536,60 @@ local function swimStep(hiker: Hiker, intent: Intent, sea: number, dt: number)
   tryGrab(hiker, intent, wall, GRAB_DELAY, dt)
 end
 
+-- Step aboard: the hiker stops and the game places them each update.
+local function board(hiker: Hiker)
+  hiker.mode = "ride"
+  hiker.velocity = point(0, 0, 0)
+  hiker.wall = nil
+  hiker.squash = 0
+  local glider = hiker.glider
+  if glider then
+    hiker.world:remove(glider)
+    hiker.glider = nil
+  end
+end
+
+-- Stand the riding hiker at a point on the deck, turned with the boat.
+local function ride(hiker: Hiker, feet: ScenePoint, yaw: number, pitch: number, roll: number)
+  hiker.feet = feet
+  hiker.yaw = yaw
+  hiker.model:setTransform({
+    position = feet,
+    yaw = yaw,
+    pitch = pitch,
+    roll = roll,
+  })
+  local blob = hiker.blob
+  if blob then
+    blob:setTransform({
+      position = point(feet.x, feet.y + 0.04, feet.z),
+      yaw = yaw,
+      pitch = pitch,
+      roll = roll,
+    })
+  end
+end
+
+-- Step off the boat onto ground at `feet`, or into the sea to swim. Returns
+-- false, and keeps the hiker aboard, when the capsule does not fit there.
+local function leave(hiker: Hiker, feet: ScenePoint, swimming: boolean): boolean
+  if not hiker.body:place(feet, FILTER) then
+    return false
+  end
+  hiker.feet = hiker.body:shape().feet
+  hiker.mode = if swimming then "swim" else "ground"
+  hiker.ground = UP
+  hiker.stride = 0
+  pose(hiker, 0)
+  return true
+end
+
 -- Move the hiker for one update. Sea is the current water height. Returns
--- whether the hiker moved.
+-- whether the hiker moved. A riding hiker does not move here.
 local function update(hiker: Hiker, intent: Intent, sea: number, dt: number): boolean
+  if hiker.mode == "ride" then
+    return false
+  end
   local before = hiker.feet
   hiker.buffered = intent.jump and BUFFER or math.max(0, hiker.buffered - dt)
   hiker.coyote = math.max(0, hiker.coyote - dt)
@@ -574,8 +626,13 @@ return {
   create = create,
   setShadow = setShadow,
   update = update,
+  board = board,
+  ride = ride,
+  leave = leave,
   addStamina = addStamina,
   chest = chest,
   FLOAT = FLOAT,
+  RADIUS = RADIUS,
+  FILTER = FILTER,
   START_STAMINA = START_STAMINA,
 }

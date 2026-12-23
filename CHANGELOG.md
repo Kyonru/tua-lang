@@ -63,7 +63,10 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   keyboard and mouse or a gamepad. Switch between
   four lighting profiles, or change shadow settings one at a time. The HUD
   shows the controls for the device in use, the frame time and the shadow
-  passes per second.
+  passes per second. A keeper on the dock talks through a dialogue script
+  and lends the hiker a motorboat. It has a throttle, a rudder that turns it
+  only while water flows past, a top speed and an engine to switch off,
+  floats on the swells, and leaves a foam wake.
 - Add Scene3D shadow settings. `world.sun:setShadows(settings)` turns shadows
   off, changes the shadow map size, or switches to hard edges with one depth
   comparison per pixel. `world.sun:getShadows()` returns the current
@@ -81,6 +84,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   both, and its swimmer rides the swells. `pond:setShore(settings)` changes
   the shore settings while the game runs, and `pond:getShore()` returns
   them.
+- Add `character:place(feet, filter?)` to Scene3D. It teleports a character's
+  capsule, for example out of a vehicle, and refuses a spot where the
+  capsule would overlap a solid.
 - Give a screen its own `controls` player or list of players. `Screens` handles
   event forwarding, polling, overlay input and cleanup on scene changes.
 - Capture quick keyboard, mouse, gamepad and joystick button taps with

@@ -18,6 +18,18 @@ export type Panel = {
   rows: { Row },
 }
 
+-- A conversation line, revealed up to `shown` characters, and the replies
+-- to choose from once it is complete.
+export type Conversation = {
+  speaker: string?,
+  text: string,
+  shown: number,
+  replies: { string },
+  selected: number,
+  -- The key that continues, shown once the line is revealed.
+  continueKey: string,
+}
+
 local PANEL = { 0.11, 0.1, 0.16, 0.76 }
 local KEYCAP = { 1, 1, 1, 0.16 }
 local LABEL = { 1, 1, 1, 1 }
@@ -224,9 +236,107 @@ local function draw(left: Panel?, right: Panel?, hints: string, top: number)
   love.graphics.setFont(previous)
 end
 
+-- A small prompt above a point on screen, such as "Enter  Talk".
+local function prompt(x: number, y: number, key: string, action: string)
+  local font = fontFor(love.graphics.getHeight())
+  local previous = love.graphics.getFont()
+  love.graphics.setFont(font)
+  local size = font:getHeight()
+  local pad = math.floor(size * 0.5)
+  local radius = math.floor(size * 0.4)
+  local keyWidth = font:getWidth(key) + pad * 2
+  local width = pad + keyWidth + pad + font:getWidth(action) + pad
+  local height = size + pad * 2
+  local left, top = math.floor(x - width / 2), math.floor(y - height)
+  box(left, top, width, height, radius)
+  love.graphics.setColor(KEYCAP)
+  love.graphics.rectangle(
+    "fill",
+    left + pad * 0.5,
+    top + pad * 0.5,
+    keyWidth,
+    size + pad,
+    radius,
+    radius
+  )
+  love.graphics.setColor(LABEL)
+  love.graphics.print(key, left + pad * 1.5, top + pad)
+  love.graphics.setColor(ACTIVE)
+  love.graphics.print(action, left + pad + keyWidth + pad, top + pad)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setFont(previous)
+end
+
+-- A conversation panel across the bottom of the screen, above the hint
+-- strip: the speaker, the line wrapped to the panel, then the replies with
+-- the selected one highlighted.
+local function conversation(view: Conversation)
+  local screenWidth, screenHeight = love.graphics.getDimensions()
+  local font = fontFor(screenHeight)
+  local previous = love.graphics.getFont()
+  love.graphics.setFont(font)
+  local size = font:getHeight()
+  local pad = math.floor(size * 0.6)
+  local line = math.floor(size * 1.4)
+  local radius = math.floor(size * 0.4)
+  local width = math.min(screenWidth - pad * 2, size * 40)
+  local inner = width - pad * 2
+  -- Wrap the whole line once, so words do not jump between rows as they
+  -- appear.
+  local _, wrapped = font:getWrap(view.text, inner)
+  local rows = wrapped :: { string }
+  local complete = view.shown >= #view.text
+  local replies = if complete then view.replies else {}
+  local height = pad * 2 + line + #rows * line + (#replies > 0 and pad + #replies * line or 0)
+  local left = math.floor((screenWidth - width) / 2)
+  local top = screenHeight - (pad + size + pad * 2) - pad - height
+  box(left, top, width, height, radius)
+  love.graphics.setColor(ACTIVE)
+  love.graphics.print(view.speaker or "", left + pad, top + pad)
+  love.graphics.setColor(LABEL)
+  local remaining = math.floor(view.shown)
+  for index, row in ipairs(rows) do
+    if remaining <= 0 then
+      break
+    end
+    love.graphics.print(row:sub(1, remaining), left + pad, top + pad + index * line)
+    -- Wrapping drops the space between rows.
+    remaining = remaining - #row - 1
+  end
+  local y = top + pad + (#rows + 1) * line + pad
+  for index, reply in ipairs(replies) do
+    if index == view.selected then
+      love.graphics.setColor(KEYCAP)
+      love.graphics.rectangle(
+        "fill",
+        left + pad * 0.5,
+        y - pad * 0.3,
+        width - pad,
+        size + pad * 0.6,
+        radius,
+        radius
+      )
+      love.graphics.setColor(ACTIVE)
+    else
+      love.graphics.setColor(DIM)
+    end
+    love.graphics.print(reply, left + pad * 1.5, y)
+    y = y + line
+  end
+  if complete and #replies == 0 then
+    love.graphics.setColor(DIM)
+    local more = view.continueKey .. " >"
+    love.graphics.print(more, left + width - pad - font:getWidth(more), top + height - pad - size)
+  end
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setFont(previous)
+end
+
 return {
   draw = draw,
   pips = pips,
   status = status,
   tabs = tabs,
+  prompt = prompt,
+  conversation = conversation,
 }

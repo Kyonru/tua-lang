@@ -5,10 +5,12 @@ the beach, along the trail and out onto the dock, past pines, round trees,
 rocks and a cabin under a snowy peak. The hiker jumps, glides on a leaf,
 climbs steep faces until their stamina runs out, and swims. Five pieces of
 sea glass lie around the island, and each one found adds a pip of stamina:
-enough, with one piece, to climb the crag to the summit. Swells roll across
-the sea with the wind, so the waterline climbs the beach and falls back
-unevenly, and a swimmer rides them. Wave caps drift with them, and foam
-rings the sand, the dock posts and the rocks.
+enough, with one piece, to climb the crag to the summit. The keeper on the
+dock talks through a Tua dialogue script and can lend the hiker a motorboat
+to drive around the island. Swells roll across the sea with the wind, so
+the waterline climbs the beach and falls back unevenly, and a swimmer or the
+boat rides them. Wave caps drift with them, foam rings the sand, the dock
+posts and the rocks, and the boat leaves a foam wake.
 Everything is built in code from flat-colored triangles. The scene shows the Scene3D
 [pixel view, tilt-shift and depth of field](../../../docs/experimental-3d/lens.md),
 and it plays with a keyboard and mouse or a gamepad, including on a handheld.
@@ -31,6 +33,10 @@ When using a Tua compiler built in this checkout, run
 | --- | --- | --- |
 | Arrows or WASD | D-pad or left stick | Walk or swim. Keep pushing into a steep face to climb it |
 | Space | Bottom face button | Jump. Hold while falling to glide |
+| Enter | Bottom face button | Talk to the keeper, board the boat, or step off it |
+| Up, Down, aboard | D-pad, aboard | Open and close the throttle; down goes astern |
+| Left, Right, aboard | D-pad, aboard | Steer the boat |
+| X, aboard | Left face button, aboard | Turn the engine off or on |
 | Q, E | L2, R2 | Turn the camera around the hiker |
 | Q + E + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
 | Page Up, Page Down | L1, R1 | Turn between play and the settings pages |
@@ -83,6 +89,27 @@ device in use. During play with the keyboard, the lens and light settings
 stay on screen with their keys; with a gamepad, play shows only the page
 tabs, the frame time and the hints.
 
+## The keeper and the boat
+
+`src/keeper.tdialogue` holds the keeper's lines and replies, and
+`src/talk.tua` plays them with the `Dialogue` builtin. The first talk
+offers the boat, with replies to take it, ask how it handles, or decline.
+Later talks start at the named entry points `offer` and `again`. The game
+lends the boat when the conversation reaches the line `keeper.lend`. During
+a conversation, up and down pick a reply, the confirm button first finishes
+revealing a line and then continues, and the right face button or
+Backspace leaves.
+
+Once the boat is lent, walk or swim up to it and press the confirm button to
+board. The engine pushes the boat along its heading up to a top speed, the
+rudder turns it only while water flows past, and with the engine off it
+coasts to a stop and drifts with the wind. The camera swings behind the
+moving boat unless you turn it. The boat floats on the swells and rocks
+gently when still, and two foam arms spread behind its bow in a V around a
+short churn from the motor. Pressing the confirm button again steps off
+onto the dock or a beach beside the boat, or into the sea. Left empty, the
+boat stays where it was.
+
 ## Lighting profiles
 
 `src/lighting.tua` keeps four profiles as plain tables. Each applies
@@ -106,15 +133,19 @@ for what each setting costs.
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
 | `src/island.tua` | Shapes the island and its crag, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
-| `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model and swaps its shadow for a disc |
+| `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
+| `src/boat.tua` | Drives, steers and floats the boat, and keeps its hull off solids with two swept spheres |
+| `src/wake.tua` | Drops foam marks behind the boat and draws the wake as ribbons on the water |
+| `src/keeper.tdialogue` | The keeper's conversation |
+| `src/talk.tua` | Plays the conversation, reveals its lines and lends the boat |
 | `src/seaglass.tua` | Places the sea glass, finds the pieces the hiker reaches with a sensor sphere, and spins the rest |
 | `src/lens.tua` | The lens settings |
 | `src/sunlight.tua` | Moves the sun and warms its color near the horizon |
 | `src/lighting.tua` | The lighting profiles and the settings that change them |
 | `src/menu.tua` | The settings pages: turns between them and routes the D-pad to the selected setting |
 | `src/sea.tua` | The wind and the shore water settings that the sea page changes |
-| `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips and the sea glass count |
-| `src/main.tua` | Input, the settings pages, the camera that follows the hiker, and focus easing |
+| `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips, the status line, prompts and the conversation panel |
+| `src/main.tua` | Input, the settings pages, talking, boarding and driving, the camera that follows the hiker, and focus easing |
 
 The terrain triangles split each cell the same way as `Scene3D.heightfield`.
 A hidden heightfield with the same heights carries the hiker and answers
@@ -129,9 +160,12 @@ terrain ends.
 ## Test
 
 From the repository root, `make scene3d-island-replay` replays the keyboard
-and mouse controls in LÖVE, including a turn through the settings pages. It
+and mouse controls in LÖVE, including a turn through the settings pages, a
+talk with the keeper, and a drive in the boat that ends with a swim. It
 opens a window. The replay also checks how the menu turns pages and picks
-settings, and the hiker's moves: the height of a jump, a glide lasting longer
+settings; the conversation's replies and entry points; the boat's top speed,
+coasting, steering, stops at the beach and the pillar, floating and wake;
+and the hiker's moves: the height of a jump, a glide lasting longer
 than a fall, a swim out to sea and back, walking off the dock, climbing onto
 the cabin roof and up the pillar, the crag needing one pip more than the
 hiker starts with, and finding sea glass. It walks the hiker under each

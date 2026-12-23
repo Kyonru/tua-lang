@@ -2,7 +2,11 @@
 -- arrow keys or the D-pad, and jump with Space or the bottom face button; hold
 -- it while falling to glide. Push into a steep face to climb it, and walk into
 -- deep water to swim. Turn the camera around the hiker with Q and E or L2 and
--- R2. Hold both and use the arrows or D-pad to tilt the camera.
+-- R2. Hold both and use the arrows or D-pad to tilt the camera. Talk to the
+-- keeper on the dock with Enter or the bottom face button; once they lend
+-- the boat, the same button boards it and steps off again. Aboard, up and
+-- down open and close the throttle, left and right steer, and X or the
+-- left face button turns the engine off and on.
 -- On a gamepad, L1 and R1 turn between play and pages of lens, light, sea
 -- and view settings, where the D-pad picks and changes a setting. The
 -- keyboard changes the lens and light settings with their own keys, and Page
@@ -12,6 +16,8 @@ local lens = require("lens")
 local Hiker = require("hiker")
 local Hud = require("hud")
 local Menu = require("menu")
+local Boat = require("boat")
+local Talk = require("talk")
 local Sea = require("sea")
 local SeaGlass = require("seaglass")
 local Lighting = require("lighting")
@@ -36,6 +42,8 @@ local light = Lighting.defaults(love.graphics.getHeight())
 local sea = Sea.defaults()
 local hiker = Hiker.create(island.world, island.hikerAssets, island.start, island.startYaw)
 local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
+local boat = Boat.create(island.world, island.boatAsset, island.mooring, island.mooringYaw)
+local talk = Talk.create()
 -- Seconds left to announce the last piece of sea glass found.
 local announce = 0
 -- Shadow passes per second, sampled twice a second for the HUD.
@@ -88,6 +96,7 @@ local controls = input({
     resolution = { "key:2" },
     edges = { "key:3" },
     hikerShadow = { "key:4" },
+    engine = { "key:x", "button:x" },
     leftShoulder = { "button:leftshoulder" },
     select = { "button:back" },
     quit = { "key:escape", "button:guide" },
@@ -106,6 +115,84 @@ end
 
 local function relight()
   Lighting.apply(island.world, hiker, light)
+end
+
+type Interaction = "talk" | "board" | "leave"
+
+local function flatDistance(a: ScenePoint, x: number, z: number): number
+  return math.sqrt((a.x - x) ^ 2 + (a.z - z) ^ 2)
+end
+
+-- What the confirm button does during play right now, if anything.
+local function interaction(): Interaction?
+  local mode = hiker.mode
+  if mode == "ride" then
+    return "leave"
+  end
+  local feet = hiker.feet
+  if mode == "ground" and flatDistance(feet, island.keeper.x, island.keeper.z) < 1.8 then
+    return "talk"
+  end
+  if
+    talk.lent
+    and (mode == "ground" or mode == "swim")
+    and flatDistance(feet, boat.x, boat.z) < 2.6
+  then
+    return "board"
+  end
+  return nil
+end
+
+-- Step off the boat onto the dock or ground beside it, or else into the
+-- sea next to it.
+local function disembark()
+  local fx, fz = math.sin(boat.heading), math.cos(boat.heading)
+  local level = island.water:level()
+  local directions = {
+    { fz, -fx },
+    { -fz, fx },
+    { -fx, -fz },
+    { fx, fz },
+  }
+  for _, reach in ipairs({ 1.6, 2.3 }) do
+    for _, direction in ipairs(directions) do
+      local x, z = boat.x + direction[1] * reach, boat.z + direction[2] * reach
+      local above = math.max(level, island.height(x, z)) + 1.2
+      local support = island.world:supportCapsule({
+        feet = {
+          x = x,
+          y = above,
+          z = z,
+        },
+        radius = Hiker.RADIUS,
+        height = 1.75,
+      }, 3, math.rad(50), Hiker.FILTER)
+      -- Land, or water shallow enough to stand in.
+      if support and above - support.gap > level - 0.8 then
+        if
+          Hiker.leave(hiker, {
+            x = x,
+            y = above - support.gap,
+            z = z,
+          }, false)
+        then
+          return
+        end
+      end
+    end
+  end
+  for _, direction in ipairs(directions) do
+    local x, z = boat.x + direction[1] * 1.4, boat.z + direction[2] * 1.4
+    if
+      Hiker.leave(hiker, {
+        x = x,
+        y = level - Hiker.FLOAT,
+        z = z,
+      }, true)
+    then
+      return
+    end
+  end
 end
 
 local function onOff(enabled: boolean): string
@@ -485,7 +572,7 @@ function love.load()
   })
   connect()
   Sunlight.apply(island.world, sun)
-  Lighting.apply(island.world, hiker, light)
+  relight()
   aim()
   focusDepth = camera:project(target).depth
   lens.apply(camera, settings, focusDepth, love.graphics.getHeight())
@@ -554,7 +641,12 @@ function love.update(dt: number)
   end
   -- L1 and R1 turn the pages, Start jumps between play and the last
   -- settings page, and the right face button returns to play.
-  if controls:pressed("nextPage") then
+  -- A conversation keeps the play page.
+  if talk.active then
+    if controls:pressed("cancel") then
+      Talk.close(talk)
+    end
+  elseif controls:pressed("nextPage") then
     Menu.turn(menu, 1)
   elseif controls:pressed("previousPage") then
     Menu.turn(menu, -1)
@@ -564,6 +656,7 @@ function love.update(dt: number)
     Menu.close(menu)
   end
   local playing = Menu.playing(menu)
+  local riding = hiker.mode == "ride"
 
   -- Keys change each setting directly, on any page.
   if controls:pressed("pixels") then
@@ -632,6 +725,17 @@ function love.update(dt: number)
       Menu.accept(menu)
     end
     x, y = 0, 0
+  elseif talk.active then
+    -- In a conversation, up and down pick a reply and confirm continues.
+    if controls:pressed("forward") then
+      Talk.move(talk, -1)
+    elseif controls:pressed("back") then
+      Talk.move(talk, 1)
+    end
+    if controls:pressed("accept") or controls:pressed("jump") then
+      Talk.confirm(talk)
+    end
+    x, y = 0, 0
   elseif controls:down("sunModifier") then
     -- Shift with the arrows moves the sun instead.
     if x ~= 0 or y ~= 0 then
@@ -640,14 +744,54 @@ function love.update(dt: number)
     end
     x, y = 0, 0
   end
+  -- The confirm button talks, boards or steps off when one is at hand.
+  local action = if playing and not talk.active then interaction() else nil
+  local acted = action ~= nil and controls:pressed("accept")
+  if acted then
+    if action == "talk" then
+      Talk.start(talk)
+    elseif action == "board" then
+      Hiker.board(hiker)
+    else
+      disembark()
+    end
+  end
+  Talk.update(talk, dt)
+  riding = hiker.mode == "ride"
+
   orbit.yaw = orbit.yaw + turning * TURN_SPEED * dt
+  -- Aboard, up and down drive and left and right steer, and the camera
+  -- swings behind the moving boat unless the player turns it.
+  local wind = Sea.wind(sea)
+  local helm: Boat.Intent = {
+    aboard = riding,
+    throttle = if riding then -y else 0,
+    steer = if riding then x else 0,
+  }
+  if riding and playing and controls:pressed("engine") then
+    Boat.toggleEngine(boat)
+  end
+  Boat.update(boat, helm, island.water, wind, dt)
+  if riding then
+    Hiker.ride(hiker, Boat.toWorld(boat, island.helm), boat.heading, boat.pitch, boat.roll)
+    local underway = math.abs(Boat.speed(boat))
+    if underway > 0.3 then
+      focusPoint = nil
+    end
+    if turning == 0 and underway > 1 then
+      local behind = -boat.heading - orbit.yaw
+      behind = (behind + math.pi) % (2 * math.pi) - math.pi
+      orbit.yaw = orbit.yaw + behind * (1 - math.exp(-1.5 * dt))
+    end
+    x, y = 0, 0
+  end
   -- Move relative to the camera: up walks away from it. Only the play page
   -- walks and jumps.
   local c, s = math.cos(orbit.yaw), math.sin(orbit.yaw)
   local intent: Hiker.Intent = {
     x = c * x + s * y,
     z = s * x - c * y,
-    jump = playing and controls:pressed("jump"),
+    jump = playing and not acted and not talk.active and controls:pressed("jump"),
     hold = playing and controls:down("jump"),
   }
   -- A swimmer rides the swells at their feet.
@@ -680,7 +824,7 @@ function love.update(dt: number)
     settings.bandCenter = settings.bandCenter + (band - settings.bandCenter) * follow
   end
   lens.apply(camera, settings, focusDepth, height)
-  island.water:update(dt, Sea.wind(sea))
+  island.water:update(dt, wind)
 
   passes.elapsed = passes.elapsed + dt
   if passes.elapsed >= 0.5 then
@@ -697,9 +841,39 @@ function love.draw()
   love.graphics.draw(mesh)
   aim()
   island.world:draw(camera, "solid", function(frame: SceneFrame)
+    Boat.draw(boat, frame)
     frame:water(island.water, 1)
   end)
   local playing = Menu.playing(menu)
+  -- Gamepad buttons are named by position, since labels differ by brand.
+  local gamepad = controls.config.joystick ~= nil and controls:getActiveDevice() ~= "kbm"
+  local confirmKey = gamepad and "Bottom" or "Enter"
+  -- Conversations and prompts belong to play, so they show without the HUD.
+  if playing then
+    Talk.draw(talk, confirmKey)
+    local action = if talk.active then nil else interaction()
+    local over: ScenePoint? = nil
+    if action == "talk" then
+      over = {
+        x = island.keeper.x,
+        y = island.keeper.y + 2.2,
+        z = island.keeper.z,
+      }
+    elseif action == "board" then
+      over = {
+        x = boat.x,
+        y = boat.y + 1.4,
+        z = boat.z,
+      }
+    end
+    if over then
+      local spot = camera:project(over)
+      local x, y = spot.x, spot.y
+      if spot.visible and x and y then
+        Hud.prompt(x, y, confirmKey, if action == "talk" then "Talk" else "Board")
+      end
+    end
+  end
   -- The settings pages always draw, so the HUD can be shown again from them.
   if playing and not showHud then
     return
@@ -716,17 +890,36 @@ function love.draw()
       Hud.pips(x, y, hiker.stamina, hiker.staminaMax)
     end
   end
-  Hud.status(
-    announce > 0 and ("Sea glass found · %d stamina pips"):format(hiker.staminaMax)
-      or ("Sea glass %d/%d"):format(glass.found, glass.total)
-  )
-  -- Gamepad buttons are named by position, since labels differ by brand.
-  local gamepad = controls.config.joystick ~= nil and controls:getActiveDevice() ~= "kbm"
+  local riding = hiker.mode == "ride"
+  local nearBoat = not talk.lent and flatDistance(hiker.feet, boat.x, boat.z) < 3
+  if announce > 0 then
+    Hud.status(("Sea glass found · %d stamina pips"):format(hiker.staminaMax))
+  elseif riding then
+    Hud.status(
+      ("Engine %s · %d%% speed · Sea glass %d/%d"):format(
+        boat.engine and "on" or "off",
+        math.floor(math.abs(Boat.speed(boat)) / Boat.MAX_SPEED * 100 + 0.5),
+        glass.found,
+        glass.total
+      )
+    )
+  elseif nearBoat and not talk.active then
+    Hud.status("The keeper on the dock can lend you this boat")
+  elseif not talk.active then
+    Hud.status(("Sea glass %d/%d"):format(glass.found, glass.total))
+  end
   local hints: string
   if not playing then
     hints = gamepad
         and "D-pad choose and change · Bottom select · Right back · L1 R1 pages · L2 R2 turn · Menu quit"
       or "Arrows choose and change · Enter select · Backspace back · Page Up Page Down pages · Esc quit"
+  elseif talk.active then
+    hints = gamepad and "D-pad choose a reply · Bottom continue · Right leave"
+      or "Up Down choose a reply · Enter or Space continue · Backspace leave"
+  elseif riding then
+    hints = gamepad
+        and "D-pad drive and steer · Left engine · Bottom step off · L2 R2 turn · L1 R1 settings · Menu quit"
+      or "Arrows drive and steer · X engine · Enter step off · Q E turn · Drag orbit · Wheel zoom · Page Down settings · Esc quit"
   elseif gamepad then
     hints =
       "D-pad walk · Bottom jump/glide · L2 R2 turn · L2+R2+D-pad tilt · L1 R1 settings · Menu quit"
@@ -753,6 +946,10 @@ function love.draw()
       rows = list,
     }
   end
+  if talk.active then
+    Hud.draw(nil, nil, hints, 0)
+    return
+  end
   if playing and not gamepad then
     -- The keyboard plays with every setting on its own key.
     Hud.draw(rows(2, true, false), rows(3, true, false), hints, 0)
@@ -769,6 +966,16 @@ function love.draw()
 end
 
 function love.quit()
+  Talk.release(talk)
+  Boat.release(boat)
   island.water:release()
   island.world:release()
 end
+
+-- The replay test reads the game's state; LÖVE ignores this.
+return {
+  island = island,
+  hiker = hiker,
+  boat = boat,
+  talk = talk,
+}

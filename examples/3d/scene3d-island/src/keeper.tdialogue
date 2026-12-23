@@ -1,0 +1,48 @@
+@dialogue 1
+@character Keeper "Odile"
+@entry offer
+@entry again
+
+[first]
+// @id keeper.hello
+Keeper: Oh, hello! I look after the little boat at the end of the dock.
+// @id keeper.offer
+Keeper: She's quick enough to circle the whole island. Want to take her out?
+// @id keeper.take
+-> I'd love to. [target:lend]
+// @id keeper.ask
+-> How does she handle? [target:handling]
+// @id keeper.decline
+-> Maybe later. [target:later]
+
+[offer]
+// @id keeper.offer.again
+Keeper: Changed your mind about the boat?
+// @id keeper.take.again
+-> Yes, I'll take her. [target:lend]
+// @id keeper.ask.again
+-> How does she handle? [target:handling]
+// @id keeper.decline.again
+-> Not yet. [target:later]
+
+[handling]
+// @id keeper.throttle
+Keeper: Push ahead to open the throttle. She only turns well once she's moving.
+// @id keeper.engine
+Keeper: Cut the engine to drift, and the wind will carry you along.
+// @id keeper.take.after
+-> Sounds fun. I'll take her. [target:lend]
+// @id keeper.decline.after
+-> I'll think about it. [target:later]
+
+[lend]
+// @id keeper.lend
+Keeper: She's yours for the day. Step aboard at the end of the dock. (end)
+
+[later]
+// @id keeper.later
+Keeper: She'll be here when you want her. (end)
+
+[again]
+// @id keeper.again
+Keeper: Enjoying the sea? Keep her off the rocks and she'll take you anywhere. (end)

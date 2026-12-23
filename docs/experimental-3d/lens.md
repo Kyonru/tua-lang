@@ -30,13 +30,17 @@ From the Tua checkout, run `cd examples/3d/scene3d-island`, then `tua dev`.
 A hiker stands on the beach in a pixel view with tilt-shift. Walk them around
 the island, onto the dock, and between the trees and the cabin. They can
 jump, glide, climb and swim, and each piece of sea glass they find adds
-climbing stamina. The camera follows and turns around them. Depth of field
+climbing stamina. The keeper on the dock can lend them a boat to drive
+around the island. The camera follows and turns around them. Depth of field
 and the tilt-shift band stay on the hiker.
 
 | Keyboard | Gamepad | Action |
 | --- | --- | --- |
 | Arrows or WASD | D-pad or left stick | Walk or swim. Keep pushing into a steep face to climb it |
 | Space | Bottom face button | Jump. Hold while falling to glide |
+| **Enter** | Bottom face button | Talk to the keeper, board the boat, or step off it |
+| Arrows, aboard | D-pad, aboard | Open and close the throttle, and steer |
+| **X**, aboard | Left face button, aboard | Turn the engine off or on |
 | **Q**, **E** | L2, R2 | Turn the camera around the hiker |
 | **Q** + **E** + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
 | **P** | Lens page | Cycle the pixel view: an eighth, a sixth, a quarter, a third and half of the window height, then full resolution |

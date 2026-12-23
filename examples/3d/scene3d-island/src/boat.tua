@@ -1,0 +1,349 @@
+-- A small motorboat. The engine pushes it along its heading up to a top
+-- speed, the rudder turns it while water flows past, and the keel stops it
+-- sliding sideways. With the engine off it coasts to a stop and drifts with
+-- the wind. Left empty, it stays at anchor. It floats on the water: it rises and falls with the swells,
+-- tilts to follow them, and rocks gently when it sits still.
+local Wake = require("wake")
+
+export type Intent = {
+  -- Whether anyone is aboard. An empty boat stays at anchor.
+  aboard: boolean,
+  -- From -1, full astern, to 1, full ahead.
+  throttle: number,
+  -- From -1 to 1; positive turns the bow toward the screen's right when the
+  -- camera looks along the boat.
+  steer: number,
+}
+
+export type Boat = {
+  world: SceneWorld,
+  model: SceneModelInstance,
+  -- Position on the water and heading: the bow points along
+  -- (sin heading, cos heading).
+  x: number,
+  z: number,
+  heading: number,
+  vx: number,
+  vz: number,
+  -- How fast the heading turns, in radians per second.
+  turn: number,
+  engine: boolean,
+  -- The throttle the engine delivers, easing toward the intent.
+  power: number,
+  -- How the hull floats, and how fast each part changes.
+  y: number,
+  pitch: number,
+  roll: number,
+  vy: number,
+  vpitch: number,
+  vroll: number,
+  clock: number,
+  -- The resting water level, where the hull meets solids.
+  rest: number,
+  wake: Wake.Wake,
+}
+
+-- Acceleration at full throttle, in units per second squared, and the top
+-- speed it settles at ahead. Water drag grows with speed, so the boat
+-- reaches the top speed and holds it.
+local THRUST = 5
+local MAX_SPEED = 7
+local DRAG = THRUST / MAX_SPEED
+-- Going astern pushes this fraction as hard.
+local ASTERN = 0.45
+-- How quickly the keel stops sideways sliding, per second.
+local KEEL = 4
+-- The turn rate with the rudder over, once the boat moves at
+-- RUDDER_SPEED. Below that the rudder has less water to push against,
+-- except for the engine's own stream over it.
+local RUDDER = 1.7
+local RUDDER_SPEED = 2.5
+-- At top speed and full rudder, the hull banks about 0.15 radians.
+local BANK = 0.013
+-- The wind pushes the hull to this fraction of its speed.
+local WIND_PUSH = 0.15
+-- How far from the island's center the boat can go.
+local LIMIT = 36
+-- Two spheres along the keel stand in for the hull against the seabed and
+-- other solids. Their bottoms sit below the keel, so the hull stops before
+-- it touches the ground.
+local PROBE = 0.7
+local PROBE_RADIUS = 0.55
+local PROBE_LIFT = 0.1
+local BOUNCE = 0.2
+-- Where the hull samples the water to float.
+local BOW = 1.1
+local BEAM = 0.55
+local FILTER: SceneQueryFilter = {
+  mask = {
+    ground = true,
+    props = true,
+    trees = true,
+  },
+}
+
+local function point(x: number, y: number, z: number): ScenePoint
+  return {
+    x = x,
+    y = y,
+    z = z,
+  }
+end
+
+local function forward(boat: Boat): (number, number)
+  return math.sin(boat.heading), math.cos(boat.heading)
+end
+
+-- The two sphere centers along the keel for a given position and heading.
+local function probes(boat: Boat, x: number, z: number, heading: number): { ScenePoint }
+  local fx, fz = math.sin(heading), math.cos(heading)
+  local y = boat.rest + PROBE_LIFT
+  return {
+    point(x + fx * PROBE, y, z + fz * PROBE),
+    point(x - fx * PROBE, y, z - fz * PROBE),
+  }
+end
+
+-- The local axes for a heading, pitch and roll, as Scene3D turns a model.
+local function axes(boat: Boat): (ScenePoint, ScenePoint, ScenePoint)
+  local cy, sy = math.cos(boat.heading), math.sin(boat.heading)
+  local cp, sp = math.cos(boat.pitch), math.sin(boat.pitch)
+  local cr, sr = math.cos(boat.roll), math.sin(boat.roll)
+  return point(cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr),
+    point(-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr),
+    point(sy * cp, -sp, cy * cp)
+end
+
+-- A point given in the boat's own frame, in world space.
+local function toWorld(boat: Boat, offset: ScenePoint): ScenePoint
+  local ax, ay, az = axes(boat)
+  return point(
+    boat.x + ax.x * offset.x + ay.x * offset.y + az.x * offset.z,
+    boat.y + ax.y * offset.x + ay.y * offset.y + az.y * offset.z,
+    boat.z + ax.z * offset.x + ay.z * offset.y + az.z * offset.z
+  )
+end
+
+local function pose(boat: Boat)
+  boat.model:setTransform({
+    position = point(boat.x, boat.y, boat.z),
+    yaw = boat.heading,
+    pitch = boat.pitch,
+    roll = boat.roll,
+  })
+end
+
+local function create(
+  world: SceneWorld,
+  asset: SceneModelAsset,
+  mooring: ScenePoint,
+  heading: number
+): Boat
+  local boat: Boat = {
+    world = world,
+    model = world:addModel(asset, { position = mooring, yaw = heading }),
+    x = mooring.x,
+    z = mooring.z,
+    heading = heading,
+    vx = 0,
+    vz = 0,
+    turn = 0,
+    engine = true,
+    power = 0,
+    y = mooring.y,
+    pitch = 0,
+    roll = 0,
+    vy = 0,
+    vpitch = 0,
+    vroll = 0,
+    clock = 0,
+    rest = mooring.y,
+    wake = Wake.create(),
+  }
+  -- The shadow would fall under the water, and a casting model that bobs
+  -- would redraw the shadow map every frame.
+  boat.model:setCastShadow(false)
+  return boat
+end
+
+-- Speed along the heading; negative going astern.
+local function speed(boat: Boat): number
+  local fx, fz = forward(boat)
+  return boat.vx * fx + boat.vz * fz
+end
+
+-- Push out of a solid the hull started inside, for example after the water
+-- level fell, and stop moving into it.
+local function settle(boat: Boat)
+  for _, center in ipairs(probes(boat, boat.x, boat.z, boat.heading)) do
+    for _, contact in ipairs(boat.world:overlapSphere(center, PROBE_RADIUS, FILTER)) do
+      local n = contact.normal
+      local across = math.sqrt(n.x * n.x + n.z * n.z)
+      if across > 1e-3 then
+        local nx, nz = n.x / across, n.z / across
+        boat.x = boat.x + nx * (contact.penetration + 0.01)
+        boat.z = boat.z + nz * (contact.penetration + 0.01)
+        local into = boat.vx * nx + boat.vz * nz
+        if into < 0 then
+          boat.vx, boat.vz = boat.vx - into * nx, boat.vz - into * nz
+        end
+      end
+    end
+  end
+end
+
+-- Move by the velocity for dt, stopping at the first solid either sphere
+-- meets and bouncing off it a little.
+local function travel(boat: Boat, dt: number)
+  local dx, dz = boat.vx * dt, boat.vz * dt
+  if dx * dx + dz * dz < 1e-12 then
+    return
+  end
+  local first: SceneCapsuleContact? = nil
+  for _, center in ipairs(probes(boat, boat.x, boat.z, boat.heading)) do
+    local hit = boat.world:sweepSphere(center, PROBE_RADIUS, point(dx, 0, dz), FILTER)
+    if hit and (not first or hit.fraction < first.fraction) then
+      first = hit
+    end
+  end
+  if not first then
+    boat.x, boat.z = boat.x + dx, boat.z + dz
+    return
+  end
+  local fraction = math.max(0, first.fraction - 0.01)
+  boat.x, boat.z = boat.x + dx * fraction, boat.z + dz * fraction
+  local n = first.normal
+  local across = math.sqrt(n.x * n.x + n.z * n.z)
+  if across > 1e-3 then
+    local nx, nz = n.x / across, n.z / across
+    local into = boat.vx * nx + boat.vz * nz
+    if into < 0 then
+      boat.vx = (boat.vx - (1 + BOUNCE) * into * nx) * 0.8
+      boat.vz = (boat.vz - (1 + BOUNCE) * into * nz) * 0.8
+    end
+  else
+    boat.vx, boat.vz = 0, 0
+  end
+end
+
+-- Turn by the turn rate, unless the turned hull would overlap a solid.
+local function steer(boat: Boat, dt: number)
+  local heading = boat.heading + boat.turn * dt
+  for _, center in ipairs(probes(boat, boat.x, boat.z, heading)) do
+    if #boat.world:overlapSphere(center, PROBE_RADIUS, FILTER) > 0 then
+      boat.turn = 0
+      return
+    end
+  end
+  boat.heading = heading % (2 * math.pi)
+end
+
+-- Ease a value toward a target like a damped spring.
+local function spring(value: number, rate: number, target: number, dt: number): (number, number)
+  local stiffness = 40
+  rate = rate + (stiffness * (target - value) - 9 * rate) * dt
+  return value + rate * dt, rate
+end
+
+-- Rise, fall and tilt with the water under the hull, and rock gently.
+local function float(boat: Boat, water: SceneWaterSurface, dt: number)
+  local fx, fz = forward(boat)
+  -- The model's local +X side.
+  local sx, sz = fz, -fx
+  local bow = water:level(boat.x + fx * BOW, boat.z + fz * BOW)
+  local stern = water:level(boat.x - fx * BOW, boat.z - fz * BOW)
+  local side = water:level(boat.x + sx * BEAM, boat.z + sz * BEAM)
+  local otherSide = water:level(boat.x - sx * BEAM, boat.z - sz * BEAM)
+  local clock = boat.clock + dt
+  boat.clock = clock
+  local pace = math.max(0, math.min(1, speed(boat) / MAX_SPEED))
+  local surface = (bow + stern + side + otherSide) / 4
+  local bob = 0.03 * math.sin(clock * 1.9) + 0.015 * math.sin(clock * 3.1 + 0.7)
+  -- Underway, the bow rises and the hull banks into the turn.
+  local pitch = math.atan2(stern - bow, 2 * BOW) - 0.09 * pace + 0.02 * math.sin(clock * 1.6)
+  local bank = math.max(-0.18, math.min(0.18, -BANK * boat.turn * speed(boat)))
+  local roll = math.atan2(side - otherSide, 2 * BEAM) + bank + 0.03 * math.sin(clock * 1.3 + 1)
+  boat.y, boat.vy = spring(boat.y, boat.vy, surface + bob + 0.03 * pace, dt)
+  boat.pitch, boat.vpitch = spring(boat.pitch, boat.vpitch, pitch, dt)
+  boat.roll, boat.vroll = spring(boat.roll, boat.vroll, roll, dt)
+end
+
+-- Steer and drive the boat for one update, float it and update its wake.
+-- Wind is the world-space wind velocity.
+local function update(
+  boat: Boat,
+  intent: Intent,
+  water: SceneWaterSurface,
+  wind: SceneWaterWind,
+  dt: number
+)
+  local fx, fz = forward(boat)
+  local sx, sz = fz, -fx
+  local ahead = boat.vx * fx + boat.vz * fz
+  local sideways = boat.vx * sx + boat.vz * sz
+  -- Nobody at the helm leaves the throttle closed and the rudder amidships.
+  local helm = intent.aboard and boat.engine
+  local wanted = if helm then math.max(-1, math.min(1, intent.throttle)) else 0
+  boat.power = boat.power + (wanted - boat.power) * (1 - math.exp(-3 * dt))
+  local thrust = if boat.power >= 0 then boat.power * THRUST else boat.power * THRUST * ASTERN
+  ahead = ahead + (thrust - DRAG * ahead) * dt
+  ahead = math.max(-MAX_SPEED * ASTERN, math.min(MAX_SPEED, ahead))
+  sideways = sideways * math.exp(-KEEL * dt)
+  -- The wind adds a slow drift toward where it blows, once the anchor is up.
+  local push = if intent.aboard then WIND_PUSH * DRAG * dt else 0
+  local windX, windZ = wind.x * push, wind.z * push
+  boat.vx = ahead * fx + sideways * sx + windX
+  boat.vz = ahead * fz + sideways * sz + windZ
+  -- The rudder bites with water flowing past it, from the hull's speed or
+  -- the engine's stream. Going astern turns the other way.
+  local flow = math.min(1, math.abs(ahead) / RUDDER_SPEED + math.abs(boat.power) * 0.4)
+  local direction = if ahead < -0.1 then -1 else 1
+  local rudder = if intent.aboard then math.max(-1, math.min(1, intent.steer)) else 0
+  local target = rudder * RUDDER * flow * direction
+  boat.turn = boat.turn + (target - boat.turn) * (1 - math.exp(-5 * dt))
+  settle(boat)
+  steer(boat, dt)
+  travel(boat, dt)
+  -- Turn back at the edge of the sea.
+  local reach = math.sqrt(boat.x * boat.x + boat.z * boat.z)
+  if reach > LIMIT then
+    local nx, nz = boat.x / reach, boat.z / reach
+    boat.x, boat.z = nx * LIMIT, nz * LIMIT
+    local outward = boat.vx * nx + boat.vz * nz
+    if outward > 0 then
+      boat.vx, boat.vz = boat.vx - outward * nx, boat.vz - outward * nz
+    end
+  end
+  float(boat, water, dt)
+  pose(boat)
+  Wake.update(boat.wake, {
+    left = toWorld(boat, point(0.45, 0, 0.75)),
+    right = toWorld(boat, point(-0.45, 0, 0.75)),
+    stern = toWorld(boat, point(0, 0, -1.35)),
+    speed = speed(boat),
+    power = math.max(0, boat.power),
+  }, water, dt)
+end
+
+local function toggleEngine(boat: Boat)
+  boat.engine = not boat.engine
+end
+
+local function draw(boat: Boat, frame: SceneFrame)
+  Wake.draw(boat.wake, frame)
+end
+
+local function release(boat: Boat)
+  Wake.release(boat.wake)
+end
+
+return {
+  MAX_SPEED = MAX_SPEED,
+  create = create,
+  update = update,
+  speed = speed,
+  toWorld = toWorld,
+  toggleEngine = toggleEngine,
+  draw = draw,
+  release = release,
+}
