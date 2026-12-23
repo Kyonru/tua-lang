@@ -4,17 +4,10 @@ extern float hasReflection;
 extern vec3 eye;
 extern vec2 windDirection, extent;
 extern float phase, windStrength, daylight;
-#ifdef SHORE
-// Current height of the surface above its resting level.
-extern float rise;
-#endif
 
 vec4 effect(vec4 tint, Image state, vec2 uv, vec2 screen) {
   vec3 sampleData = Texel(state, uv).rgb;
   float depth = sampleData.r;
-#ifdef SHORE
-  depth += rise;
-#endif
   float ripple = sampleData.g - 0.502;
   vec2 p = (uv - 0.5) * extent;
   float along = dot(p, windDirection);
@@ -24,12 +17,18 @@ vec4 effect(vec4 tint, Image state, vec2 uv, vec2 screen) {
   float curl = sin(across * 4.4 - along * 1.7 + phase * 0.3);
   float wave = sin(swell + curl * 0.6);
 
+#ifdef SHORE
+  // The scene's water pass shades the shallows from the depth behind the
+  // moving surface and draws the waves.
+  vec3 water = vec3(0.06, 0.36, 0.45);
+#else
   // A brushed jade shelf, a turquoise middle band and a deep blue-green center.
   float pigment = depth + bend * 0.022 + curl * 0.012;
   vec3 water = mix(vec3(0.53, 0.70, 0.42), vec3(0.18, 0.64, 0.56),
                    smoothstep(0.06, 0.12, pigment));
   water = mix(water, vec3(0.055, 0.44, 0.46), smoothstep(0.19, 0.25, pigment));
   water = mix(water, vec3(0.045, 0.30, 0.37), smoothstep(0.40, 0.46, pigment));
+#endif
 
   vec3 normal = normalize(vec3((sampleData.b - 0.502) * 1.6 - windDirection.x * wave * 0.085 * windStrength,
                                1.0, ripple * 1.6 - windDirection.y * wave * 0.085 * windStrength));
@@ -43,9 +42,13 @@ vec4 effect(vec4 tint, Image state, vec2 uv, vec2 screen) {
   float grazing = 1.0 - clamp(-dot(incoming, normal), 0.0, 1.0);
   water = mix(water, reflected, 0.10 + 0.70 * grazing * grazing);
 
+#ifdef SHORE
+  float fleck = 0.0;
+#else
   // Broken strokes across sunlit crests; raindrop and wading slopes catch the same light.
   float fleck = smoothstep(0.78, 0.94, wave + ripple * 3.0)
               * smoothstep(0.30, 0.65, curl) * windStrength;
+#endif
   float glint = max(fleck, smoothstep(0.035, 0.12, ripple));
   water = mix(water, vec3(0.81, 0.95, 0.82), glint * (0.39 + 0.35 * clamp(daylight, 0.0, 1.0)));
 #ifndef SHORE
@@ -72,6 +75,45 @@ end
 
 local function finite(n)
   return type(n) == "number" and n == n and math.abs(n) < math.huge
+end
+
+-- Shore surfaces share two tiling noise textures: a wave pattern in red and
+-- a two-channel pull that bends it. They are built once, on first use.
+local waveNoise, wavePull
+
+local function waveTextures()
+  if waveNoise then
+    return waveNoise, wavePull
+  end
+  local size = 128
+  local tau = 2 * math.pi
+  local noise = love.math.noise
+  -- Sampling 4D noise on two circles makes the texture wrap in both directions.
+  -- A frequency gives the number of features across one tile.
+  local function tiled(col, row, frequency, seed)
+    local a, b = col / size * tau, row / size * tau
+    local r = frequency / tau
+    return noise(seed + r * math.cos(a), r * math.sin(a), seed + r * math.cos(b), r * math.sin(b))
+  end
+  local pattern = love.image.newImageData(size, size)
+  pattern:mapPixel(function(col, row)
+    local value = 0.6 * tiled(col, row, 5, 3)
+      + 0.3 * tiled(col, row, 10, 17)
+      + 0.1 * tiled(col, row, 20, 41)
+    return value, value, value, 1
+  end)
+  local pull = love.image.newImageData(size, size)
+  pull:mapPixel(function(col, row)
+    return tiled(col, row, 3, 59), tiled(col, row, 3, 83), 0, 1
+  end)
+  waveNoise, wavePull = love.graphics.newImage(pattern), love.graphics.newImage(pull)
+  pattern:release()
+  pull:release()
+  for _, image in ipairs({ waveNoise, wavePull }) do
+    image:setWrap("repeat", "repeat")
+    image:setFilter("linear", "linear")
+  end
+  return waveNoise, wavePull
 end
 
 local function create(spec, indexedMesh)
@@ -216,7 +258,7 @@ local function create(spec, indexedMesh)
   end
   local dirty = true
   local phase, directionX, directionZ, windStrength = 0, 1, 0, 0
-  local washTime, shoreClock = 0, 0
+  local washTime, shoreClock, waveScroll = 0, 0, 0
   local function update(_, dt, wind)
     assert(live and finite(dt) and dt >= 0, "expected a live surface and nonnegative dt")
     local wx, wz = 0, 0
@@ -235,8 +277,8 @@ local function create(spec, indexedMesh)
       shoreClock = (shoreClock + dt) % (40 * math.pi)
       rise = shoreRise * washLevel(washTime / shorePeriod)
       center.y = level + rise
-      -- Repaint the depth bands without uploading the wave grid again.
-      version = version + 1
+      -- Waves drift downwind, faster in a stronger wind.
+      waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength)) % 1
     end
     elapsed = math.min(0.15, elapsed + dt)
     while elapsed >= 0.05 do
@@ -294,9 +336,6 @@ local function create(spec, indexedMesh)
       shader:send("windDirection", direction)
       shader:send("windStrength", windStrength)
       shader:send("phase", phase)
-      if shore then
-        shader:send("rise", rise)
-      end
       g.draw(image, 0, 0, 0, surfaceScale, surfaceScale)
       g.pop()
     end
@@ -309,13 +348,20 @@ local function create(spec, indexedMesh)
       frame:_shore(self)
     end
   end
-  local foamSettings, extent = { 0, 0, 0, 0 }, { rx * 2, rz * 2 }
+  local foamSettings, flow = { 0, 0, 0, 0 }, { 1, 0, 0, 0 }
+  local pattern, pull
+  if shore then
+    pattern, pull = waveTextures()
+  end
   -- Settings for the scene's depth-reading water pass.
   local function bindShore(_, target)
     foamSettings[1], foamSettings[2] = shoreFoam, shoreClarity
     foamSettings[3], foamSettings[4] = shoreClock, light
+    flow[1], flow[2], flow[3], flow[4] = directionX, directionZ, waveScroll, windStrength
     target:send("shoreFoam", foamSettings)
-    target:send("waterExtent", extent)
+    target:send("waveFlow", flow)
+    target:send("waveNoise", pattern)
+    target:send("wavePull", pull)
   end
   local function release()
     if not live then return end

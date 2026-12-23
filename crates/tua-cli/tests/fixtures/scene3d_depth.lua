@@ -1317,16 +1317,47 @@ local function verifyShoreWater()
     local screen = camera:project({ x = x, y = 0, z = z })
     return pixels:getPixel(math.floor(screen.x), math.floor(screen.y))
   end
+  local function foamy(r, green, b)
+    return math.min(r, green, b) > 0.85
+  end
+  -- Walk from `from` toward `to` and return the first foam.
   local function foamBetween(pixels, from, to)
     for step = 0, 40 do
       local x = from + (to - from) * step / 40
-      local r, green, b = at(pixels, x, 0)
-      if math.min(r, green, b) > 0.85 then
+      if foamy(at(pixels, x, 0)) then
         return x
       end
     end
   end
-  -- A wash starts at its lowest point, 0.2 under the resting level.
+  -- The red level of the water at X, read beside any wave crest.
+  local function waterAt(pixels, x)
+    for step = 0, 20 do
+      local z = (step % 2 == 0 and 1 or -1) * step * 0.05
+      local r, green, b = at(pixels, x, z)
+      if not foamy(r, green, b) then
+        return r
+      end
+    end
+  end
+  -- Sample open water away from the shore for wave crests.
+  local function crests(pixels)
+    local mask, count = {}, 0
+    for i = 0, 31 do
+      for j = 0, 31 do
+        local crest = foamy(at(pixels, -3.8 + i * 0.045, -3.9 + j * 0.25))
+        mask[#mask + 1] = crest
+        if crest then
+          count = count + 1
+        end
+      end
+    end
+    return mask, count
+  end
+  -- A steady wind raises more crests. A zero-time update sets it without
+  -- moving the water, and a wash starts at its lowest point, 0.2 under the
+  -- resting level.
+  local wind = { x = 2.5, z = 0 }
+  pond:update(0, wind)
   assert(math.abs(pond:level() + 0.2) < 1e-9)
   assert(pond:depthAt(0.5, 0) == 0)
   local bare = capture(camera, false)
@@ -1334,23 +1365,31 @@ local function verifyShoreWater()
   local sandR, sandG, sandB = at(bare, 2, 0)
   local dryR, dryG, dryB = at(wet, 2, 0)
   assert(dryR == sandR and dryG == sandG and dryB == sandB, "dry sand stays untouched")
-  -- The surface meets the bed at x = -0.8, and the band is 0.15 deep there.
-  local foam = foamBetween(wet, -1.8, -0.6)
-  assert(foam and foam > -1.7 and foam < -0.7, "foam marks the waterline")
-  local deep = at(wet, -3.6, 0)
-  local shallow = at(wet, -2, 0)
+  -- The surface meets the bed at x = -0.8, where the foam is solid.
+  local foam = foamBetween(wet, -0.6, -1.8)
+  assert(foam and foam > -1 and foam < -0.7, "foam marks the waterline")
+  local deep = waterAt(wet, -3.6)
+  local shallow = waterAt(wet, -2)
   assert(
     shallow > deep + 0.05 and shallow < at(bare, -2, 0),
     "the sand shows through shallow water"
   )
+  local lowCrests, lowCount = crests(wet)
+  assert(lowCount > 0, "open water shows wave crests")
   wet:release()
   -- A quick rush lifts the water to its highest point after 30 percent of the period.
-  pond:update(1.2)
+  pond:update(1.2, wind)
   assert(math.abs(pond:level() - 0.2) < 1e-6)
   assert(math.abs(pond:depthAt(0.5, 0) - 0.075) < 1e-6)
   local high = capture(camera, true)
-  local highFoam = foamBetween(high, -0.2, 1)
-  assert(highFoam and highFoam > -0.1 and highFoam < 0.9, "the waterline follows the tide")
+  local highFoam = foamBetween(high, 1, -0.2)
+  assert(highFoam and highFoam > 0.5 and highFoam < 0.85, "the waterline follows the tide")
+  local highCrests, highCount = crests(high)
+  local moved = false
+  for i = 1, #lowCrests do
+    moved = moved or lowCrests[i] ~= highCrests[i]
+  end
+  assert(highCount > 0 and moved, "the waves drift")
   local coveredR, coveredG, coveredB = at(high, 0.5, 0)
   local sandR2, sandG2, sandB2 = at(bare, 0.5, 0)
   assert(
@@ -1400,13 +1439,13 @@ local function verifyShoreWater()
     pixels:release()
     return count
   end
-  assert(foamNearPost() == 0, "open water has no foam")
+  local open = foamNearPost()
   local post = world:addBox({
     center = { x = -3, y = 0, z = 0 },
     size = { x = 0.4, y = 3, z = 0.4 },
     color = { 0.1, 0.1, 0.1 },
   })
-  assert(foamNearPost() > 0, "foam rings a post")
+  assert(foamNearPost() > open, "foam rings a post")
   world:remove(post)
   -- A multisampled target cannot attach a readable depth, so the water draws as opaque.
   local smooth = g.newCanvas(128, 128, { msaa = 4 })

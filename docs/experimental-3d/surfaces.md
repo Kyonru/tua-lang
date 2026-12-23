@@ -232,8 +232,9 @@ alongside Scene3D to declare the package dependency.
 
 ### Wash water up a shore
 
-Add `shore` settings to move the water up and down around its resting level and draw foam
-where it meets the ground. Each wash rushes up the shore for the first 30 percent of its
+Add `shore` settings to draw stylized water: a color that deepens away from the ground,
+drifting wave crests, and foam where the water meets the ground. The water also moves up and
+down around its resting level. Each wash rushes up the shore for the first 30 percent of its
 period, then slowly draws back. A new surface starts at its lowest point.
 
 ```tua
@@ -248,29 +249,39 @@ local sea = Scene3D.waterSurface({
 })
 ```
 
-![Water washes up the beach and draws foam where it meets the sand, the dock posts and a stone](../assets/experimental-3d/water/water-shore.gif)
+![Waves drift past the island while the water washes up the beach and draws foam at the sand, the dock posts and a stone](../assets/experimental-3d/water/water-shore.gif)
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `rise` | Required | Height from the lowest to the highest water in world units, from 0 to 1. Half of it lies above the resting level and half below. |
 | `period` | 5 | Seconds per wash. |
-| `foam` | 0.12 | Draw foam where the water is thinner than this along the view, in world units. |
-| `clarity` | 0.6 | Thickness along the view at which the water stops showing the ground under it. |
+| `foam` | 0.12 | Thickness along the view, in world units, over which foam builds up toward flat ground. Steep faces use 3.5 times as much. |
+| `clarity` | 0.6 | Thickness along the view at which the water reaches its deep color and stops showing the ground under it. |
 
 A shore surface draws after the opaque layers of each view and reads their depth. For each
-pixel it measures the water between the surface and whatever lies under it along the view.
-Where that thickness is below `foam`, the pixel draws as solid foam. The foam therefore
-follows the waterline up the beach and also rings dock posts, rocks and wading characters.
-Thin water shows the ground through it. After the water, the pass writes the surface depth,
-so billboards and depth of field treat the water as a surface.
+pixel it measures the water between the surface and whatever lies under it along the view:
 
-Call `update` once per simulation update to move the water. `pond:level()` returns the
-current water height. `depthAt` and wakes measure from that height.
+- Thin water is light turquoise and shows the ground through it. The color deepens up to
+  the `clarity` thickness.
+- Wave crests come from a noise pattern with a threshold. Only the highest crests show on
+  open water. They are stretched across the wind passed to `update`, drift downwind and
+  are bent by a slower pattern. A stronger wind moves them faster and raises more of them.
+- Within the `foam` thickness the threshold falls, so the crests merge into solid foam
+  at the ground. The foam follows the waterline up the beach and also rings dock posts,
+  rocks and wading characters. The pass rebuilds the ground under the water from the depth.
+  Steep ground gets a deeper foam range, so posts and rocks show a band about as wide as the
+  beach does.
+
+After the water, the pass writes the surface depth, so billboards and depth of field treat
+the water as a surface.
+
+Call `update` once per simulation update to move the water and its waves. `pond:level()`
+returns the current water height. `depthAt` and wakes measure from that height.
 
 Reading the scene depth needs a readable depth canvas without multisampling. In a world with
 `msaa`, in a direct draw into a multisampled canvas or a depth target that cannot be read,
-and on a system without readable depth formats, the surface draws as opaque water. It still
-rises and falls, but draws no foam at the waterline.
+and on a system without readable depth formats, the surface draws as opaque water in its
+deep color. It still rises and falls, but draws no waves or foam.
 
 ## Draw foliage with a cutout material
 

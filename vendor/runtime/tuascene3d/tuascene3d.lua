@@ -293,14 +293,14 @@
 ---@class SceneWaterShore
 ---@field rise number Total height the water climbs up the shore and falls back, in world units, from 0 to 1.
 ---@field period? number Seconds per wash. Defaults to 5.
----@field foam? number Water thickness along the view that draws as foam, in world units. Defaults to 0.12.
----@field clarity? number Water thickness along the view at which the water becomes opaque, in world units. Defaults to 0.6.
+---@field foam? number Water thickness along the view over which foam builds up toward flat ground, in world units. Steep faces use 3.5 times as much. Defaults to 0.12.
+---@field clarity? number Water thickness along the view at which the water reaches its deep color and becomes opaque, in world units. Defaults to 0.6.
 
 ---@class SceneWaterSpec
 ---@field center ScenePoint center of the water plane
 ---@field size SceneWaterSize
 ---@field terrain? SceneHeightfield
----@field shore? SceneWaterShore Wash the water up and down the shore around its resting level.
+---@field shore? SceneWaterShore Draw stylized waves and foam, and wash the water up and down the shore around its resting level.
 ---@field shape? "ellipse"
 ---@field reflection? Image|Canvas alpha silhouette panorama
 
@@ -1948,6 +1948,7 @@ extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 #ifdef SCENE_WATER
 varying highp float waterDistance;
+varying highp vec3 waterOffset;
 #endif
 vec4 projectWorld(mat4 transformProjection, vec3 position3d) {
   vec3 delta = position3d - eye;
@@ -1958,6 +1959,7 @@ vec4 projectWorld(mat4 transformProjection, vec3 position3d) {
 #endif
 #ifdef SCENE_WATER
   waterDistance = z;
+  waterOffset = delta;
 #endif
   float w = mix(1.0, z, perspective);
   vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
@@ -2241,10 +2243,16 @@ extern highp vec3 eye;
 ]] .. fogSource .. [[
 #ifdef SCENE_WATER
 varying highp float waterDistance;
+varying highp vec3 waterOffset;
+#ifndef SCENE_FOG
+extern highp vec3 eye;
+#endif
+extern highp vec3 forwardAxis;
 extern LOVE_HIGHP_OR_MEDIUMP Image sceneDepth;
 extern LOVE_HIGHP_OR_MEDIUMP vec2 depthScale, sceneSize;
-extern vec4 shoreFoam; // band, clear depth, clock, daylight
-extern vec2 waterExtent;
+extern vec4 shoreFoam; // foam depth on flat ground, clear depth, clock, daylight
+extern vec4 waveFlow; // wind direction on X/Z, wave scroll, wind strength
+extern Image waveNoise, wavePull;
 // LOVE's GLSL 1 Texel has default-precision parameters, which cannot hold a
 // far depth on OpenGL ES. Call the built-in sampler, then restore the alias
 // that lets effect() name its sampler texture.
@@ -2262,22 +2270,45 @@ LOVE_HIGHP_OR_MEDIUMP float sceneDepthAt(LOVE_HIGHP_OR_MEDIUMP vec2 at) {
 #ifdef SCENE_WATER_ALIAS
 #define texture love_texture
 #endif
-vec4 shadeWater(vec4 water, vec2 uv, vec2 screen) {
+vec4 shadeWater(vec4 water, vec2 screen) {
   LOVE_HIGHP_OR_MEDIUMP float d = sceneDepthAt(screen / sceneSize);
   LOVE_HIGHP_OR_MEDIUMP float behind =
     depthScale.y > 0.5 ? depthScale.x / max(1.0 - d, 1e-7) : depthScale.x * d;
   // Distance along the view from the surface to whatever lies under it.
-  float thickness = behind - waterDistance;
+  highp float thickness = behind - waterDistance;
+  // The point under the water, relative to the eye. Its slope across
+  // neighboring pixels says whether the ground is flat or steep.
+  highp vec3 under = depthScale.y > 0.5
+    ? waterOffset * (behind / max(waterDistance, 1e-4))
+    : waterOffset + forwardAxis * thickness;
+  float groundFacing = 1.0;
+#if !defined(GL_ES) || __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+  highp vec3 across = cross(dFdx(under), dFdy(under));
+  groundFacing = abs(across.y) / max(length(across), 1e-6);
+#endif
   if (thickness <= 0.0) discard;
-  vec2 p = (uv - 0.5) * waterExtent;
-  float clock = shoreFoam.z;
-  float wobble = 0.5 * sin(p.x * 1.7 + p.y * 0.9 + clock)
-               + 0.5 * sin(p.y * 2.3 - p.x * 1.1 - clock * 0.8);
-  float band = shoreFoam.x * (1.0 + 0.3 * wobble);
-  float foam = 1.0 - smoothstep(band * 0.85, band, thickness);
-  float alpha = mix(0.45, 1.0, smoothstep(0.0, max(shoreFoam.y, 1e-4), thickness));
+  // Steep faces such as posts and rocks keep foam deeper than a flat shore,
+  // so both show a band of similar width.
+  float foamDepth = mix(shoreFoam.x * 3.5, shoreFoam.x, groundFacing);
+  float shade = smoothstep(0.0, max(shoreFoam.y, 1e-4), thickness);
+  vec3 rgb = mix(vec3(0.30, 0.78, 0.74), water.rgb, shade);
+  // Waves: a noise pattern stretched across the wind, drifting downwind and
+  // bent by a slower pull. Coordinates wrap before sampling so that
+  // medium-precision texture lookups stay exact far from the origin.
+  highp vec2 p = eye.xz + waterOffset.xz;
+  vec2 wind = waveFlow.xy;
+  highp vec2 lane = vec2(dot(p, vec2(-wind.y, wind.x)), dot(p, wind));
+  highp vec2 pullAt = fract(p * 0.1 + vec2(shoreFoam.z * 0.013, shoreFoam.z * 0.007));
+  vec2 bend = (Texel(wavePull, pullAt).xy * 2.0 - 1.0) * 0.2;
+  highp vec2 waveAt = fract(vec2(lane.x * 0.15, lane.y * 0.45 - waveFlow.z) + bend);
+  float wave = Texel(waveNoise, waveAt).r;
+  // Open water shows only the highest crests. As the water thins toward the
+  // ground the threshold falls, so the crests merge into solid foam.
+  float crest = mix(0.7, 0.66, waveFlow.w) * clamp(thickness / foamDepth, 0.0, 1.0);
+  float foam = smoothstep(crest - 0.015, crest + 0.015, wave);
   vec3 froth = vec3(0.97, 0.97, 0.9) * (0.6 + 0.4 * clamp(shoreFoam.w, 0.0, 1.0));
-  vec3 rgb = mix(water.rgb, froth, foam);
+  rgb = mix(rgb, froth, foam);
+  float alpha = mix(0.45, 1.0, shade);
   return vec4(shadeFog(rgb, screen), max(alpha, foam));
 }
 #endif
@@ -2288,7 +2319,7 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
 #ifdef SCENE_WATER
-  return shadeWater(Texel(texture, uv) * color, uv, screen);
+  return shadeWater(Texel(texture, uv) * color, screen);
 #else
 #ifdef SCENE_FOLIAGE
   if (foliageEnabled) {

@@ -2,8 +2,9 @@
 
 A small low-poly island seen through a miniature lens. Walk a hiker across
 the beach, along the trail and out onto the dock, past pines, round trees,
-rocks and a cabin under a snowy peak. The sea washes up and down the beach
-and draws foam where it meets the sand, the dock posts and the rocks.
+rocks and a cabin under a snowy peak. Wave crests drift across the sea, which
+washes up and down the beach and draws foam where it meets the sand, the dock
+posts and the rocks.
 Everything is built in code from flat-colored triangles. The scene shows the Scene3D
 [pixel view, tilt-shift and depth of field](../../../docs/experimental-3d/lens.md),
 and it plays with a keyboard and mouse or a gamepad, including on a handheld.

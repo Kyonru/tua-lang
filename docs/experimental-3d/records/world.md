@@ -136,18 +136,18 @@ Defaults to fixed facing, alpha cutoff 0.5, card size 1 and wind strength 0. Sup
 | `terrain?` | `SceneHeightfield` | Sample this heightfield for bed depth. |
 | `shape?` | `"ellipse"` | Elliptical footprint. |
 | `reflection?` | `Image\|Canvas` | alpha silhouette panorama |
-| `shore?` | `SceneWaterShore` | Wash the water up and down the shore around its resting level. |
+| `shore?` | `SceneWaterShore` | Draw stylized waves and foam, and wash the water up and down the shore around its resting level. |
 
 ## SceneWaterShore {#scenewatershore}
 
-The water draws foam where it meets the ground. See [Wash water up a shore](../surfaces.md#wash-water-up-a-shore).
+The water deepens in color away from the ground, carries drifting wave crests and draws foam where it meets the ground. See [Wash water up a shore](../surfaces.md#wash-water-up-a-shore).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `rise` | `number` | Height from the lowest to the highest water in world units, from 0 to 1. |
 | `period?` | `number` | Seconds per wash. Defaults to 5. |
-| `foam?` | `number` | Water thinner than this along the view draws as foam, in world units. Defaults to 0.12. |
-| `clarity?` | `number` | Thickness along the view at which the water becomes opaque, in world units. Defaults to 0.6. |
+| `foam?` | `number` | Thickness along the view over which foam builds up toward flat ground, in world units. Steep faces use 3.5 times as much. Defaults to 0.12. |
+| `clarity?` | `number` | Thickness along the view at which the water reaches its deep color and becomes opaque, in world units. Defaults to 0.6. |
 
 ## SceneWaterWind {#scenewaterwind}
 
