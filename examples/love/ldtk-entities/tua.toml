@@ -1,0 +1,16 @@
+language = "luau"
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[[asset_pipelines]]
+name = "entities"
+builtin = "level"
+inputs = ["maps/entities.json", "maps/Entities.ldtk"]
+output = "src/generated/entities"
+
+[[asset_pipelines]]
+name = "tiles"
+inputs = ["maps/Entities.ldtk", "maps/entities.json", "maps/atlas/*.png", "maps/LICENSE.txt", "tools/import_tiles.py"]
+command = ["python3", "tools/import_tiles.py"]
+output = "src/generated/tiles"

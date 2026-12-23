@@ -1,0 +1,176 @@
+local level = require("generated.entities.level")
+local layers = require("generated.tiles.layers")
+local placed = level.placed
+local cell = level.unitsPerCell
+local width = level.width * cell
+local height = level.height * cell
+local header = 52
+local g = love.graphics
+local background: SpriteBatch
+local walls: SpriteBatch
+
+local function makeBatch(atlas: Image, layer: layers.Layer): SpriteBatch
+  atlas:setFilter("nearest", "nearest")
+  local size = layer.size
+  local half = size / 2
+  local batch = g.newSpriteBatch(atlas, math.max(1, #layer.tiles), "static")
+  local frame = g.newQuad(0, 0, size, size, atlas:getWidth(), atlas:getHeight())
+  for _, tile in ipairs(layer.tiles) do
+    frame:setViewport(tile.u, tile.v, size, size)
+    -- LDtk flip bits 1 and 2 mirror the tile around its center.
+    local sx = if tile.flip % 2 == 1 then -1 else 1
+    local sy = if tile.flip >= 2 then -1 else 1
+    batch:setColor(1, 1, 1, tile.alpha)
+    batch:add(frame, tile.x + half, tile.y + half, 0, sx, sy, half, half)
+  end
+  return batch
+end
+
+-- LDtk links use stable instance IDs, independent of array order.
+local portals: { [string]: level.Placement } = {}
+for _, portal in ipairs(placed.portal) do
+  portals[portal.id] = portal
+end
+
+local function destination(portal: level.Placement): level.Placement
+  return assert(portals[assert(portal.refs).destination])
+end
+
+function love.load()
+  love.window.setTitle("LDtk to Tua  /  Entities_demo")
+  love.window.setMode(width, header + height + 80)
+  g.setBackgroundColor(0.06, 0.08, 0.14)
+  g.setFont(g.newFont(15))
+  g.setLineWidth(2)
+  background = makeBatch(image "generated/tiles/background.png", layers.background)
+  walls = makeBatch(image "generated/tiles/walls.png", layers.walls)
+end
+
+local function drawCollisions()
+  g.setColor(0.18, 0.25, 0.36)
+  g.rectangle("fill", 0, 0, width, height)
+  g.setColor(0.21, 0.29, 0.41)
+  for x = cell, width, cell do
+    g.rectangle("fill", x - 1, 0, 1, height)
+  end
+  for y = cell, height, cell do
+    g.rectangle("fill", 0, y - 1, width, 1)
+  end
+
+  -- Cover places a point inside each painted cell. Recover the cell's corner.
+  g.setColor(0.08, 0.11, 0.18)
+  for _, wall in ipairs(placed.wall) do
+    local x = math.floor(wall.x / cell) * cell
+    local y = math.floor(wall.z / cell) * cell
+    g.rectangle("fill", x, y, cell, cell)
+  end
+end
+
+local function drawMap()
+  if love.keyboard.isDown("tab") then
+    drawCollisions()
+  else
+    local color = layers.color
+    g.setColor(color[1] / 255, color[2] / 255, color[3] / 255)
+    g.rectangle("fill", 0, 0, width, height)
+    g.setColor(1, 1, 1)
+    g.draw(background)
+    g.draw(walls)
+  end
+
+  g.setColor(0.67, 0.55, 1)
+  for _, portal in ipairs(placed.portal) do
+    local target = destination(portal)
+    g.line(portal.x, portal.z - 8, target.x, target.z - 8)
+  end
+
+  g.setColor(1, 0.49, 0.4)
+  for _, enemy in ipairs(placed.enemy) do
+    local x, y = enemy.x, enemy.z - 8
+    for _, point in ipairs(assert(enemy.points)) do
+      g.line(x, y, point.x, point.z)
+      g.circle("fill", point.x, point.z, 3)
+      x, y = point.x, point.z
+    end
+  end
+end
+
+-- Each marker is one cell high. The sample's entity pivots are bottom center.
+local function drawMarker(kind: string, x: number, y: number)
+  if kind == "player" then
+    g.setColor(0.36, 0.97, 0.79)
+    g.polygon("fill", x, y - 8, x + 8, y + 7, x, y + 4, x - 8, y + 7)
+  elseif kind == "enemy" then
+    g.setColor(1, 0.49, 0.4)
+    g.circle("fill", x, y, 8)
+    g.setColor(0.08, 0.11, 0.18)
+    g.rectangle("fill", x - 5, y - 2, 3, 4)
+    g.rectangle("fill", x + 2, y - 2, 3, 4)
+  elseif kind == "portal" then
+    g.setColor(0.67, 0.55, 1)
+    g.circle("line", x, y, 8)
+    g.circle("fill", x, y, 4)
+  elseif kind == "chest" then
+    g.setColor(1, 0.78, 0.3)
+    g.rectangle("fill", x - 8, y - 6, 16, 13, 2)
+    g.setColor(0.36, 0.2, 0.1)
+    g.rectangle("fill", x - 8, y - 2, 16, 2)
+    g.rectangle("fill", x - 2, y - 2, 4, 5)
+  else
+    g.setColor(0.35, 0.85, 1)
+    g.polygon("fill", x, y - 8, x + 6, y, x, y + 8, x - 6, y)
+  end
+end
+
+local function describe(entity: level.Placement): string
+  local text = string.format("x = %d    z = %d", entity.x, entity.z)
+  if entity.numbers then
+    text ..= "    numbers.life = " .. entity.numbers.life
+  end
+  if entity.points then
+    text ..= "    #points = " .. #entity.points
+  end
+  if entity.refs then
+    local target = destination(entity)
+    text ..= string.format("    refs.destination links to (%d, %d)", target.x, target.z)
+  end
+  return text
+end
+
+function love.draw()
+  g.push()
+  g.translate(0, header)
+  drawMap()
+  local mx, my = love.mouse.getPosition()
+  my -= header
+  local label = "Hover over a marker to inspect its Tua placement"
+  local details =
+    string.format("Collisions    /    %d wall cells    /    %d pixels per cell", #placed.wall, cell)
+  local function show(name: string, key: string, group: level.Placements, legendX: number)
+    drawMarker(key, legendX, -header / 2)
+    g.setColor(0.96, 0.98, 1)
+    g.print(name, legendX + 18, -header / 2 - 9)
+    for index, entity in ipairs(group) do
+      local x, y = entity.x, entity.z - 8
+      drawMarker(key, x, y)
+      if math.abs(mx - x) <= 12 and math.abs(my - y) <= 12 then
+        g.setColor(1, 1, 1)
+        g.circle("line", x, y, 12)
+        label = string.format("%s    ->    level.placed.%s[%d]", name, key, index)
+        details = describe(entity)
+      end
+    end
+  end
+  show("PlayerStart", "player", placed.player, 36)
+  show("Enemy", "enemy", placed.enemy, 224)
+  show("Teleporter", "portal", placed.portal, 376)
+  show("Chest", "chest", placed.chest, 556)
+  show("Item", "item", placed.item, 704)
+
+  g.setColor(0.96, 0.98, 1)
+  g.print(label, 24, height + 15)
+  g.setColor(0.7, 0.79, 0.92)
+  g.print(details, 24, height + 43)
+  g.print("Hold Tab for collisions", width - 190, height + 15)
+  g.pop()
+end

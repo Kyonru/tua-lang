@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "width": 51,
+  "height": 29,
+  "origin": { "x": 0, "z": 0 },
+  "unitsPerCell": 16,
+  "ldtk": {
+    "source": "Entities.ldtk",
+    "level": "Entities_demo",
+    "entities": {
+      "layer": "GameEntities",
+      "prefabs": {
+        "PlayerStart": { "prefab": "player", "numbers": ["life"] },
+        "Enemy": { "prefab": "enemy", "numbers": ["life"], "points": "patrol" },
+        "Teleporter": { "prefab": "portal", "refs": ["destination"] },
+        "Chest": { "prefab": "chest" },
+        "Item": { "prefab": "item" }
+      }
+    },
+    "cover": {
+      "layer": "Collisions",
+      "values": { "1": { "prefab": "wall" } }
+    }
+  }
+}

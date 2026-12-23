@@ -58,6 +58,7 @@ and controls. Headless examples have their own test or execution instructions.
 | [love-save](love/love-save) | Typed saves, migrations and recovery |
 | [audio-system](love/audio-system) | Buses, sound cues, music scenes and waveform analysis |
 | [authored-level](love/authored-level) | Painted placements, heightmaps and imported LDtk paths |
+| [ldtk-entities](love/ldtk-entities) | Compare Inca tiles with LDtk’s collision grid and inspect patrols, life and teleporter links in Tua |
 | [shove](love/shove) | Virtual resolution and layers |
 
 ## Dialogue
