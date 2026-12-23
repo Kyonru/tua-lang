@@ -5,18 +5,11 @@ local controls = input({
   controls = { tug = { "mouse:1", "key:space" } },
 })
 local clock = FixedStep.new(120)
-local aim = Spring.vec2(484, 174, { frequency = 2.4, damping = 0.64 })
+local aim = Motion.spring2(484, 174, { frequency = 2.4, damping = 0.64 })
 local arm = IK.twoBone({ upper = 215, lower = 188, bend = -1, maxAngle = 2.7 })
 local hose = IK.chain({ lengths = { 55, 55, 55, 55, 55, 55, 55, 55 }, iterations = 12 })
-local cable = Verlet.new({ gravityY = 500, drag = 2, iterations = 16 })
-local pointCount = 5
-local spacing = 104 / (pointCount - 1)
-for i = 1, pointCount do
-  local id = cable:add(484, 174 + (i - 1) * spacing, i == 1)
-  if i > 1 then
-    cable:link(id - 1, id)
-  end
-end
+local cable = Motion.rope({ length = 104, segments = 4, iterations = 16 })
+cable:pin(484, 174)
 local targetX, targetY = 484, 174
 local guided = false
 local time = 0
@@ -39,8 +32,8 @@ local function tick(dt: number)
   arm:solve(149, 322, math.max(left, x), y)
   local hookX, hookY = arm:tip()
   hose:solve(657, 390, hookX, hookY)
-  cable:pin(1, hookX, hookY)
-  cable:step(dt)
+  cable:pin(hookX, hookY)
+  cable:update(dt)
 end
 
 function love.load()
@@ -67,7 +60,7 @@ function love.update(dt: number)
 end
 
 function love.draw()
-  scene.draw(time, arm, hose, cable, pointCount, targetX, targetY)
+  scene.draw(time, arm, hose, cable, cable.segments + 1, targetX, targetY)
 end
 
 function love.keypressed(key: string)
@@ -86,7 +79,7 @@ return {
     local x, y = arm:tip()
     local hx, hy = hose:tip()
     local sx, sy = cable:position(1)
-    local lx, ly = cable:position(pointCount)
+    local lx, ly = cable:tip()
     return {
       x = x,
       y = y,

@@ -20,6 +20,10 @@ assignment in another project file also prevents injection. Load the defining
 file before using that global; prefer explicit local imports when you need
 precise cross-file member types.
 
+Use [Motion](motion/effects.md) for named effects such as bobbing, shake
+and recoil, or [a spring](motion/springs.md) to track a moving target.
+`Tween.update` advances only tweens.
+
 ## A frame-by-frame workflow
 
 Use [Timers](timers.md) for scheduling delayed or recurring gameplay callbacks.

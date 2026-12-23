@@ -29,9 +29,11 @@ generated project output.
   shared LÖVE callbacks and pointer tracking alongside typing, completion,
   validation and build integration.
 
-- `runtime/tuaspring.lua`, `runtime/tuaik.lua` and `runtime/tuaverlet.lua`
-  implement analytical springs, planar IK and constrained particle motion.
-  Each runs independently without LÖVE or a native physics world.
+- `runtime/tuamotion.lua` exposes named effects, analytical springs and
+  constrained strands and cloth. The build selects effect, spring and shape
+  runtimes from the accessed members. The underlying `tuaspring` and
+  `tuaverlet` solvers are internal. Planar IK uses `runtime/tuaik.lua`
+  independently. Neither helper needs LÖVE or a native physics world.
 - `runtime/tuatween.lua` is rxi's MIT-licensed flux 0.1.5 (commit
   `bb330231b87eabf84fbd68322f13a6320db30a41`) with LuaDoc types and a typed
   export table added; its runtime code is otherwise unchanged. It backs the

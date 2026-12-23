@@ -175,12 +175,12 @@ pub(crate) const FIXED_STEP: BuiltinModule = BuiltinModule {
     documentation: "Create a clock with `FixedStep.new(rate, options?)`. Call `simulation:update(dt, tick)`, queue input edges, and use `simulation:alpha()` between ticks. Pause, resume or reset an independent clock.",
 };
 
-pub(crate) const SPRING: BuiltinModule = BuiltinModule {
-    name: "Spring",
-    runtime: "tuaspring",
-    source: include_str!("../../../vendor/runtime/tuaspring.lua"),
-    summary: "analytical damped motion",
-    documentation: "Use Spring.new for one value or Spring.vec2 and Spring.vec3 for component motion. Change the target, apply a velocity impulse and update with elapsed seconds.",
+pub(crate) const MOTION: BuiltinModule = BuiltinModule {
+    name: "Motion",
+    runtime: "tuamotion",
+    source: include_str!("../../../vendor/runtime/tuamotion.lua"),
+    summary: "named motion effects, springs and secondary animation",
+    documentation: "Use Motion.bob or Motion.shake for offsets, Motion.spring for a moving target and Motion.rope or Motion.cloth for secondary animation. Use Motion.constraints for custom graphs. IK and Tween work independently.",
 };
 
 pub(crate) const IK: BuiltinModule = BuiltinModule {
@@ -189,14 +189,6 @@ pub(crate) const IK: BuiltinModule = BuiltinModule {
     source: include_str!("../../../vendor/runtime/tuaik.lua"),
     summary: "two-bone and chain inverse kinematics",
     documentation: "Create a planar limb with IK.twoBone or a FABRIK chain with IK.chain. Solve from a root to a target, then read joint and tip coordinates.",
-};
-
-pub(crate) const VERLET: BuiltinModule = BuiltinModule {
-    name: "Verlet",
-    runtime: "tuaverlet",
-    source: include_str!("../../../vendor/runtime/tuaverlet.lua"),
-    summary: "2D particle distance constraints",
-    documentation: "Create a Verlet.new graph, add points, link them into ropes or cloth, move pinned points and step at a fixed rate.",
 };
 
 pub(crate) const COLLISION: BuiltinModule = BuiltinModule {
@@ -241,9 +233,8 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     SCREENS,
     TIMER,
     FIXED_STEP,
-    SPRING,
+    MOTION,
     IK,
-    VERLET,
     COLLISION,
     PHYSICS,
     ASSETS,

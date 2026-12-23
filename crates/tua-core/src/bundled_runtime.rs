@@ -179,11 +179,32 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuamotion",
+        file_name: "tuamotion.lua",
+        source: || include_str!("../../../vendor/runtime/tuamotion.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuamotion_effects",
+        file_name: "tuamotion_effects.lua",
+        source: || include_str!("../../../vendor/runtime/tuamotion_effects.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuamotion_shapes",
+        file_name: "tuamotion_shapes.lua",
+        source: || include_str!("../../../vendor/runtime/tuamotion_shapes.lua"),
+        dependencies: &["tuaverlet", "tuafixedstep"],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuaspring",
         file_name: "tuaspring.lua",
         source: || include_str!("../../../vendor/runtime/tuaspring.lua"),
         dependencies: &[],
-        explicit_import: true,
+        explicit_import: false,
     },
     BundledRuntime {
         module: "tuaik",
@@ -197,7 +218,7 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         file_name: "tuaverlet.lua",
         source: || include_str!("../../../vendor/runtime/tuaverlet.lua"),
         dependencies: &[],
-        explicit_import: true,
+        explicit_import: false,
     },
     BundledRuntime {
         module: "tuacollision",
@@ -538,6 +559,9 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
     let mut required = lua_required_modules(source)
         .filter_map(|module| bundled_runtime(&module).map(|runtime| runtime.module))
         .collect::<BTreeSet<_>>();
+    if required.contains("tuamotion") {
+        collect_motion_modules(source, &mut required);
+    }
     // A factory may be referenced through a local alias of Scene3D. Inspect its
     // literal member name; the build combines requirements across source files.
     if [
@@ -621,6 +645,111 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
     required
 }
 
+// Only static member reads can safely narrow the facade. Passing the module
+// to a function, returning it, or using a dynamic key keeps every family.
+fn collect_motion_modules(source: &str, required: &mut BTreeSet<&'static str>) {
+    use full_moon::node::Node;
+    use std::collections::HashMap;
+    const ALL: [&str; 4] = [
+        "tuaspring",
+        "tuaverlet",
+        "tuamotion_shapes",
+        "tuamotion_effects",
+    ];
+    let Ok(parsed) = crate::parse_lua_source("motion.lua", source) else {
+        required.extend(ALL);
+        return;
+    };
+    // Follow lexical bindings, so keys, parameters and shadowing locals with
+    // the same spelling cannot add dependencies or mask a real alias.
+    let scope = crate::scope::stock_lua_scope_map(&parsed);
+    let references: HashMap<_, _> = scope
+        .references()
+        .iter()
+        .filter_map(|r| Some((r.span.start, r.resolution.symbol_id()?)))
+        .collect();
+    let declarations: HashMap<_, _> = scope
+        .declarations()
+        .iter()
+        .map(|d| (d.name_span.start, d.id))
+        .collect();
+    // Full Moon can visit both delimiters before the enclosed expression.
+    let mut tokens: Vec<_> = parsed.ast.tokens().map(|t| t.token()).collect();
+    tokens.sort_unstable_by_key(|token| token.start_position().bytes());
+    let position = |i: usize| crate::SourcePosition::from_full_moon(tokens[i].start_position());
+    let text = |i: usize| tokens.get(i).map(|token| token.to_string());
+    let literal = |i: usize| match tokens.get(i)?.token_type() {
+        TokenType::StringLiteral { literal, .. } => Some(literal.as_str()),
+        _ => None,
+    };
+    let mut aliases = BTreeSet::new();
+    let mut imports = false;
+    for (i, token) in tokens.iter().enumerate() {
+        let TokenType::Identifier { identifier } = token.token_type() else {
+            continue;
+        };
+        let name = identifier.as_str();
+        let next = if references
+            .get(&position(i))
+            .is_some_and(|id| aliases.contains(id))
+        {
+            i + 1
+        } else if name == "require" {
+            let parens = text(i + 1).as_deref() == Some("(");
+            let module = i + 1 + usize::from(parens);
+            if literal(module) != Some("tuamotion") {
+                continue;
+            }
+            imports = true;
+            module + 1 + usize::from(parens)
+        } else {
+            continue;
+        };
+        let member = match text(next).as_deref() {
+            Some(".") => text(next + 1),
+            Some("[") if text(next + 2).as_deref() == Some("]") => {
+                literal(next + 1).map(str::to_owned)
+            }
+            Some("[") => None,
+            _ if i >= 3
+                && text(i - 1).as_deref() == Some("=")
+                && text(i - 3).as_deref() == Some("local") =>
+            {
+                if let Some(&id) = declarations.get(&position(i - 2)) {
+                    aliases.insert(id);
+                    continue;
+                }
+                None
+            }
+            _ => None,
+        };
+        match member.as_deref() {
+            Some("spring" | "spring2" | "spring3") => {
+                required.insert("tuaspring");
+            }
+            Some("constraints") => {
+                required.insert("tuaverlet");
+            }
+            Some("rope" | "hair" | "tail" | "cloth") => {
+                required.insert("tuamotion_shapes");
+            }
+            Some(
+                "bob" | "sway" | "orbit" | "oscillate" | "bounce" | "shake" | "punch" | "recoil"
+                | "squash" | "decay" | "damp" | "group" | "update" | "clear",
+            ) => {
+                required.insert("tuamotion_effects");
+            }
+            _ => {
+                required.extend(ALL);
+                return;
+            }
+        }
+    }
+    if !imports {
+        required.extend(ALL);
+    }
+}
+
 pub fn is_bundled_runtime_module(module: &str) -> bool {
     bundled_runtime(module).is_some()
 }
@@ -643,6 +772,45 @@ local ignored = "require(\"brinevector\")"
             required,
             BTreeSet::from(["tuaaudio", "tuasignal", "tuastore"])
         );
+    }
+
+    #[test]
+    fn motion_selects_static_families_and_keeps_dynamic_access_safe() {
+        let require = r#"local M = require("tuamotion")"#;
+        let modules = |code: &str| bundled_runtime_requirements(&format!("{require}\n{code}"));
+        assert_eq!(
+            modules("local alias = M\nreturn alias.bob() -- M.spring"),
+            BTreeSet::from(["tuamotion", "tuamotion_effects"])
+        );
+        assert_eq!(
+            modules("return M['spring2']"),
+            BTreeSet::from(["tuamotion", "tuaspring"])
+        );
+        assert_eq!(
+            modules("return M.rope()"),
+            BTreeSet::from(["tuamotion", "tuamotion_shapes", "tuaverlet", "tuafixedstep"])
+        );
+        for code in [
+            "local require = M\nreturn require.bob()",
+            "local obj = { M = 3 }\nreturn M.bob()",
+            "local function f(M) return M.spring() end\nreturn M.bob()",
+            "do local M = {} print(M.tail) end\nreturn M.bob()",
+        ] {
+            assert_eq!(
+                modules(code),
+                BTreeSet::from(["tuamotion", "tuamotion_effects"]),
+                "{code}"
+            );
+        }
+        for dynamic in ["return M", "call(M)", "local f = M[name]\nreturn f"] {
+            let all = modules(dynamic);
+            assert!(
+                all.contains("tuamotion_effects")
+                    && all.contains("tuaspring")
+                    && all.contains("tuaverlet")
+                    && all.contains("tuamotion_shapes")
+            );
+        }
     }
 
     #[test]

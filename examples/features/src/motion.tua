@@ -1,9 +1,9 @@
 -- Feature: follow a moving target, pose a limb and trail a loose cord.
-local aim = Spring.vec2(20, 0, { frequency = 4, damping = 0.75 })
+local aim = Motion.spring2(20, 0, { frequency = 4, damping = 0.75 })
 aim:setTarget(50, 30)
 local arm = IK.twoBone({ upper = 42, lower = 36, bend = -1 })
 local hose = IK.chain({ lengths = { 24, 22, 20, 18 } })
-local cord = Verlet.new({ gravityY = 360, drag = 2 })
+local cord = Motion.constraints({ gravityY = 360, drag = 2 })
 local hook = cord:add(20, 0, true)
 local endPoint = cord:add(20, 16)
 cord:link(hook, endPoint)
@@ -17,16 +17,32 @@ local function tick(dt: number)
   cord:step(dt)
 end
 
+-- Draw-only offsets leave the gameplay coordinates untouched.
+local drift = Motion.bob({ amplitude = 4, frequency = 1 })
+assert(drift:update(0.25) == 4)
+local group = Motion.group()
+local icon = { scaleX = 1, scaleY = 1 }
+Motion.squash(icon, { group = group, strength = 0.2, duration = 0.2 })
+group:update(0.1)
+assert(icon.scaleX > 1 and icon.scaleY < 1)
+group:clear()
+
+local strand = Motion.hair({ length = 32, segments = 4 })
+strand:pin(64, 48)
+strand:update(1 / 60)
+local rootX, rootY = strand:position(1)
+assert(rootX == 64 and rootY == 48)
+
 local clock = FixedStep.new(120)
 clock:update(1 / 60, tick)
 local x, y = cord:position(endPoint)
 local tx, ty = arm:tip()
 assert(math.abs((x - tx) ^ 2 + (y - ty) ^ 2 - 256) < 0.001)
 
-local zoom = Spring.new(1)
+local zoom = Motion.spring(1)
 zoom.target = 2
 assert(zoom:update(1 / 60) > 1)
-local camera = Spring.vec3(0, 0, 0)
+local camera = Motion.spring3(0, 0, 0)
 camera:impulse(0, 0, 10)
 local _, _, z = camera:update(1 / 60)
 assert(z > 0)

@@ -332,10 +332,20 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   poses in game code and interpolate with `alpha()`. Keep a clock that
   should survive hot reload in a module table.
   Runtime `tuafixedstep` is bundled only when referenced.
-- `Spring.new(position, options?)` follows a numeric `target` with
+- Use `Motion` for named motion and `Tween` for custom timed interpolation.
+  Standalone `Motion.bob({ amplitude = 6, frequency = 1 })` returns an
+  offset via `effect:update(dt)`. Other presets include oscillate, sway,
+  bounce, orbit, punch, recoil, shake and squash. Orbit, shake and squash
+  return two offsets. Pass a presentation object first for managed effects,
+  e.g. `Motion.shake(camera, { strength = 8, duration = 0.3 })` on x and y.
+  Advance managed effects once via `Motion.update(dt)` or an explicit
+  `group = Motion.group()` and `group:update(dt)`. Stop effects or clear
+  their group on removal. `Motion.damp(value, rate?)` follows a target.
+  `Motion.decay(velocity, rate?)` returns displacement on update.
+- `Motion.spring(position, options?)` follows a numeric `target` with
   frequency in Hz, damping ratio and sleep threshold. Call `impulse(speed)`
   to add velocity and `update(dt)` to return the next position.
-  `Spring.vec2(x, y, options?)` and `Spring.vec3(x, y, z, options?)` use
+  `Motion.spring2(x, y, options?)` and `Motion.spring3(x, y, z, options?)` use
   numeric components for setTarget, impulse, reset and update results.
 - Planar `IK.twoBone({ upper = a, lower = b, bend = -1 })` accepts optional
   bend (1 or -1) and minAngle/maxAngle flexion limits in radians.
@@ -343,11 +353,15 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   `solve(x, y, targetX, targetY)` returning the remaining distance.
   Read `tip()`, `joint()` for the elbow or `joint(index)` for a chain
   (1 is the root). Each returns x, y.
-- `Verlet.new({ gravityY = 360, drag = 2 })` handles 2D visual ropes and
-  cloth. Use `add(x, y, pinned?)` point IDs with `link(a, b, length?)`,
-  `pin(id, x, y)`, `release(id)` and `position(id)`. Call `step(dt)`
-  at a fixed rate. Spring, IK and Verlet work independently in plain Lua
-  and LÖVE. Their optional runtimes are tuaspring, tuaik and tuaverlet.
+- Create a 2D strand with `Motion.rope({ length = 120, segments = 8 })`,
+  `Motion.hair(options?)` or `Motion.tail(options?)`. Use `pin(x, y)`,
+  `update(dt)`, `position(index)` and `tip()`. `Motion.cloth(options?)`
+  uses one-based columns and rows. These presets own fixed substeps.
+  Use `Motion.constraints({ gravityY = 360, drag = 2 })` for custom
+  graphs. Pass `add(x, y, pinned?)` IDs to `link(a, b, length?)`,
+  `pin(id, x, y)`, `release(id)` or `position(id)`. Call `step(dt)`
+  at a fixed rate. Motion and IK work in plain Lua and LÖVE through
+  optional runtimes tuamotion and tuaik.
 
 - `Collision.new(options)` creates an independent portable swept-AABB
   `CollisionWorld<L, O>`. Declare layer literals and owner type with
