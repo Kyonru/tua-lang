@@ -408,6 +408,193 @@ fn actions_init_refuses_a_symlinked_workflow_directory() {
     assert!(!outside.path().join("workflows/tua-game.yml").exists());
 }
 
+// `tua level new --terrain` gives a project an island to build on: a height
+// map, ground colors, an LDtk project with starter objects over the preview,
+// and the pipeline that bakes them, typed for the game.
+#[test]
+fn level_new_starts_a_terrain_level_that_builds() {
+    let temp = TempDir::new("level-new-terrain");
+    let root = temp.path();
+    let initialized = tua().arg("init").current_dir(root).output().unwrap();
+    assert!(initialized.status.success(), "{initialized:?}");
+    let created = tua()
+        .args(["level", "new", "island", "--terrain"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{created:?}");
+    let stdout = String::from_utf8_lossy(&created.stdout);
+    assert!(
+        stdout.contains("created maps/island-height.png"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("require(\"generated.island.level\")"),
+        "{stdout}"
+    );
+    assert!(fs::read_to_string(root.join(".gitignore"))
+        .unwrap()
+        .contains("/src/generated/"));
+    let ldtk: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("maps/island.ldtk")).unwrap()).unwrap();
+    assert_eq!(
+        ldtk["levels"][0]["bgRelPath"],
+        "../src/generated/island/preview.png"
+    );
+
+    fs::write(
+        root.join("src/main.tua"),
+        "local island = require(\"generated.island.level\")\nlocal start: island.Placement = island.placed.start[1]\nassert(#island.placed.tree == 4 and #island.placed.rock == 2)\nassert(start.headingDegrees == 270 and start.x == 0.5 and start.z == 7.5)\nassert(island.heightMap.low == -2 and island.heightMap.high == 8 and island.water == 0)\nassert(#island.ground.bands == 5)\nprint(\"island ok\")\n",
+    )
+    .unwrap();
+    let built = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let info = fs::read_to_string(root.join("src/generated/island/level-info.txt")).unwrap();
+    assert!(info.contains("Grid 32 x 32"), "{info}");
+    assert!(
+        info.contains("preview: 512 x 512 pixels, 16 per cell"),
+        "{info}"
+    );
+    let preview = png::Decoder::new(std::io::BufReader::new(
+        fs::File::open(root.join("src/generated/island/preview.png")).unwrap(),
+    ))
+    .read_info()
+    .unwrap();
+    assert_eq!((preview.info().width, preview.info().height), (512, 512));
+    if let Some(lua) = working_lua_runtime() {
+        let run = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stdout).contains("island ok"));
+    }
+}
+
+// Without `--terrain`, the level's world units are LDtk's pixels, and the
+// pipeline joins one the project already has.
+#[test]
+fn level_new_starts_a_plain_level_beside_other_pipelines() {
+    let temp = TempDir::new("level-new-plain");
+    let root = temp.path();
+    assert!(tua()
+        .arg("init")
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let config = fs::read_to_string(root.join(CONFIG_FILE)).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        config.replace(
+            "asset_pipelines = []",
+            "asset_pipelines = [{ name = \"art\", command = [\"true\"], inputs = [\"art/*\"], output = \"src/art\" }]",
+        ),
+    )
+    .unwrap();
+    let created = tua()
+        .args(["level", "new", "cave_2"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{created:?}");
+    assert!(!root.join("maps/cave_2-height.png").exists());
+    let config = fs::read_to_string(root.join(CONFIG_FILE)).unwrap();
+    let art =
+        "{ name = \"art\", command = [\"true\"], inputs = [\"art/*\"], output = \"src/art\" }, ";
+    assert!(config.contains(art), "{config}");
+    assert!(
+        config.contains("{ name = \"cave_2\", builtin = \"level\""),
+        "{config}"
+    );
+    // The art pipeline has no inputs to build from.
+    fs::write(root.join(CONFIG_FILE), config.replace(art, "")).unwrap();
+
+    fs::write(
+        root.join("src/main.tua"),
+        "local cave = require(\"generated.cave_2.level\")\nlocal start = cave.placed.start[1]\nassert(start.x == 72 and start.z == 152 and #cave.placed.tree == 2)\nprint(\"cave ok\")\n",
+    )
+    .unwrap();
+    let built = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(built.status.success(), "{built:?}");
+    if let Some(lua) = working_lua_runtime() {
+        let run = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stdout).contains("cave ok"));
+    }
+}
+
+// A second run, or a maps folder that leads elsewhere, changes nothing.
+#[test]
+fn level_new_never_replaces_a_file() {
+    let temp = TempDir::new("level-new-again");
+    let root = temp.path();
+    let missing = tua()
+        .args(["level", "new", "island"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("tua init"));
+    assert!(tua()
+        .arg("init")
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let bad = tua()
+        .args(["level", "new", "My-Island"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("lowercase letters"));
+    assert!(tua()
+        .args(["level", "new", "island"])
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    fs::write(root.join("maps/island.ldtk"), "my edits").unwrap();
+    let config = fs::read_to_string(root.join(CONFIG_FILE)).unwrap();
+    let again = tua()
+        .args(["level", "new", "island", "--terrain"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(!again.status.success());
+    assert!(String::from_utf8_lossy(&again.stderr).contains("maps/island.json already exists"));
+    assert_eq!(fs::read_to_string(root.join(CONFIG_FILE)).unwrap(), config);
+    assert_eq!(
+        fs::read_to_string(root.join("maps/island.ldtk")).unwrap(),
+        "my edits"
+    );
+    assert!(!root.join("maps/island-height.png").exists());
+
+    #[cfg(unix)]
+    {
+        let outside = TempDir::new("level-new-outside");
+        fs::rename(root.join("maps"), root.join("old-maps")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("maps")).unwrap();
+        let linked = tua()
+            .args(["level", "new", "cave"])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(!linked.status.success());
+        assert!(String::from_utf8_lossy(&linked.stderr).contains("symbolic link"));
+        assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+    }
+}
+
 #[test]
 fn init_updates_an_existing_gitignore() {
     let temp = TempDir::new("init-existing-gitignore");

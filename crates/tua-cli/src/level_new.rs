@@ -1,0 +1,555 @@
+//! `tua level new`: start a level for the level importer. It writes the
+//! manifest, an LDtk project and, for terrain, a height map, and adds the
+//! level pipeline to `tua.toml`. It never replaces a file.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Component, Path};
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tua_core::config::pipeline_setup::{add_asset_pipeline, NewAssetPipeline};
+use tua_core::{path_security::reject_symlink_path, CONFIG_FILE};
+
+use crate::error::CliError;
+
+/// LDtk's grid, in pixels per cell.
+const GRID: u32 = 16;
+/// The starter height map's grid corners: 32 × 32 cells.
+const CORNERS: usize = 33;
+/// The plain level's size in cells.
+const PLAIN_CELLS: [u32; 2] = [32, 18];
+/// The height map's black and white heights, in world units.
+const LOW: f64 = -2.0;
+const HIGH: f64 = 8.0;
+
+const HEADING: &str = "Degrees clockwise from the map's right edge.";
+
+pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String, CliError> {
+    check_name(name)?;
+    let root = cwd.canonicalize().map_err(|error| {
+        CliError::usage(format!("cannot locate the project directory: {error}"))
+    })?;
+    let config_path = root.join(CONFIG_FILE);
+    if !config_path.is_file() {
+        return Err(CliError::usage(format!(
+            "{CONFIG_FILE} is missing; run `tua init` first"
+        )));
+    }
+    let loaded = tua_core::load_config_from_dir(&root).map_err(CliError::from_config_error)?;
+    let source = relative_source(&loaded.config.source)?;
+    let generated = join(&source, "generated");
+    let output = format!("{generated}/{name}");
+
+    let manifest = format!("maps/{name}.json");
+    let ldtk = format!("maps/{name}.ldtk");
+    let height = format!("maps/{name}-height.png");
+    let mut files: Vec<(String, Vec<u8>)> =
+        vec![(manifest.clone(), manifest_text(name, terrain).into_bytes())];
+    if terrain {
+        files.push((height.clone(), height_map()?));
+    }
+    files.push((ldtk.clone(), ldtk_project(name, terrain, &output)?));
+    for (path, _) in &files {
+        let target = root.join(path);
+        reject_symlink_path(&root, &target).map_err(CliError::usage)?;
+        if target.exists() {
+            return Err(CliError::usage(format!(
+                "{path} already exists; choose another level name or move it"
+            )));
+        }
+    }
+
+    let mut inputs = vec![manifest.as_str(), ldtk.as_str()];
+    if terrain {
+        inputs.push(height.as_str());
+    }
+    let config_text =
+        fs::read_to_string(&config_path).map_err(|error| io_error(&config_path, error))?;
+    let config_text = add_asset_pipeline(
+        &config_text,
+        &NewAssetPipeline {
+            name,
+            builtin: "level",
+            inputs: &inputs,
+            output: &output,
+        },
+    )
+    .map_err(CliError::usage)?;
+
+    let maps = root.join("maps");
+    fs::create_dir_all(&maps).map_err(|error| io_error(&maps, error))?;
+    let mut written = Vec::new();
+    for (path, bytes) in &files {
+        let target = root.join(path);
+        if let Err(error) = create(&target, bytes) {
+            for done in written {
+                let _ = fs::remove_file(done);
+            }
+            return Err(error);
+        }
+        written.push(target);
+    }
+    if let Err(error) = crate::atomic_fs::write(&config_path, config_text) {
+        for done in written {
+            let _ = fs::remove_file(done);
+        }
+        return Err(io_error(&config_path, error));
+    }
+    let ignored = format!("/{generated}/");
+    let (created, updated) =
+        tua_core::ensure_gitignore_entries(&root.join(".gitignore"), &[ignored.as_str()])
+            .map_err(CliError::from_config_error)?;
+
+    let mut lines: Vec<String> = files
+        .iter()
+        .map(|(path, _)| format!("created {path}"))
+        .collect();
+    lines.push(format!(
+        "added the `{name}` level pipeline to {CONFIG_FILE}"
+    ));
+    if created || updated {
+        lines.push(format!("added {ignored} to .gitignore"));
+    }
+    lines.push(String::new());
+    lines.push("Next:".to_owned());
+    lines.push(format!(
+        "  Run `tua build` to bake the level into {output}."
+    ));
+    if terrain {
+        lines.push(format!(
+            "  Open {ldtk} in LDtk to place objects over the island's preview, then save."
+        ));
+        lines.push(format!(
+            "  Paint {height} in an image editor to reshape the island."
+        ));
+    } else {
+        lines.push(format!(
+            "  Open {ldtk} in LDtk to place objects, then save."
+        ));
+    }
+    lines.push(format!(
+        "  Read it in a game with `local {name} = require(\"generated.{name}.level\")`."
+    ));
+    Ok(lines.join("\n"))
+}
+
+fn check_name(name: &str) -> Result<(), CliError> {
+    let mut chars = name.chars();
+    let valid = chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && name.len() <= 40;
+    if valid {
+        Ok(())
+    } else {
+        Err(CliError::usage(format!(
+            "`{name}` cannot name a level: use lowercase letters, digits and underscores, starting with a letter, such as `island` or `cave_2`"
+        )))
+    }
+}
+
+/// The source folder as a forward-slash path inside the project, or empty
+/// for the project root.
+fn relative_source(source: &Path) -> Result<String, CliError> {
+    let mut parts = Vec::new();
+    for component in source.components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+            Component::CurDir => {}
+            _ => {
+                return Err(CliError::usage(format!(
+                    "the project's source folder `{}` must be inside the project",
+                    source.display()
+                )))
+            }
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
+    }
+}
+
+/// The level's LDtk identifier: the name with a capital first letter.
+fn level_identifier(name: &str) -> String {
+    let mut chars = name.chars();
+    match chars.next() {
+        Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn manifest_text(name: &str, terrain: bool) -> String {
+    let level = level_identifier(name);
+    let shape = if terrain {
+        format!(
+            r##"  "unitsPerCell": 1,
+  "heightMap": {{ "source": "{name}-height.png", "min": {LOW}, "max": {HIGH} }},
+  "water": 0,
+  "ground": {{
+    "bands": [
+      {{ "top": 0.05, "color": "#D1BD94" }},
+      {{ "top": 0.6, "color": "#F2DBA3" }},
+      {{ "top": 4.5, "color": "#8FC966", "cliff": "#B8A8A3", "speckle": {{ "color": "#73B35C", "share": 0.35 }} }},
+      {{ "top": 6.2, "color": "#7DB35C", "cliff": "#94858F" }},
+      {{ "color": "#B8A8A3" }}
+    ],
+    "cliffAngle": 52
+  }},
+  "preview": {{}},
+"##
+        )
+    } else {
+        format!(
+            r#"  "width": {},
+  "height": {},
+  "origin": {{ "x": 0, "z": 0 }},
+  "unitsPerCell": {GRID},
+"#,
+            PLAIN_CELLS[0], PLAIN_CELLS[1]
+        )
+    };
+    format!(
+        r#"{{
+  "version": 1,
+{shape}  "ldtk": {{
+    "source": "{name}.ldtk",
+    "level": "{level}",
+    "entities": {{
+      "layer": "Objects",
+      "prefabs": {{
+        "Start": {{ "prefab": "start", "heading": "Heading" }},
+        "Tree": {{ "prefab": "tree", "numbers": ["Size"] }},
+        "Rock": {{ "prefab": "rock", "numbers": ["Size"] }}
+      }}
+    }}
+  }}
+}}
+"#
+    )
+}
+
+/// The starter island's height at `u`, `v`, each from -1 to 1 across the
+/// map: a beach ring, grassland and a hill a little north-east of the
+/// middle, with the seabed sloping to `LOW`.
+fn starter_height(u: f64, v: f64) -> f64 {
+    let angle = v.atan2(u);
+    let reach = 0.70 + 0.07 * (3.0 * angle + 0.4).sin() + 0.04 * (5.0 * angle + 1.3).sin();
+    let inland = 1.0 - u.hypot(v) / reach;
+    if inland < 0.0 {
+        return (-2.0 * (-inland * 2.5).min(1.0)).max(LOW);
+    }
+    let rise = if inland < 1.0 {
+        inland * inland * (3.0 - 2.0 * inland)
+    } else {
+        1.0
+    };
+    let slope = ((inland - 0.12) / 0.5).clamp(0.0, 1.0);
+    let land = 0.5 * (inland / 0.14).min(1.0) + 2.9 * slope * slope * (3.0 - 2.0 * slope);
+    let hill = 4.4 * (-((u - 0.18).powi(2) + (v + 0.12).powi(2)) / 0.07).exp();
+    (land + hill * rise).min(HIGH)
+}
+
+/// A 16-bit grayscale PNG, one pixel per grid corner, black at `LOW` and
+/// white at `HIGH`.
+fn height_map() -> Result<Vec<u8>, CliError> {
+    let mut samples = Vec::with_capacity(CORNERS * CORNERS * 2);
+    let last = (CORNERS - 1) as f64;
+    for z in 0..CORNERS {
+        for x in 0..CORNERS {
+            let height = starter_height(2.0 * x as f64 / last - 1.0, 2.0 * z as f64 / last - 1.0);
+            let level = ((height - LOW) / (HIGH - LOW) * 65535.0).round() as u16;
+            samples.extend_from_slice(&level.to_be_bytes());
+        }
+    }
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, CORNERS as u32, CORNERS as u32);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Sixteen);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(&samples))
+        .map_err(|error| CliError::usage(format!("cannot encode the height map: {error}")))?;
+    Ok(bytes)
+}
+
+struct Uids(u32);
+
+impl Uids {
+    fn next(&mut self) -> u32 {
+        self.0 += 1;
+        self.0
+    }
+}
+
+/// A stable LDtk instance id for one part of the named level.
+fn iid(name: &str, part: &str) -> String {
+    let digest = Sha256::digest(format!("tua level {name} {part}").as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+fn float_field(
+    uids: &mut Uids,
+    name: &str,
+    doc: &str,
+    default: f64,
+    minimum: Option<f64>,
+) -> Value {
+    json!({
+        "identifier": name, "doc": doc, "__type": "Float", "uid": uids.next(), "type": "F_Float",
+        "isArray": false, "canBeNull": false, "arrayMinLength": null, "arrayMaxLength": null,
+        "editorDisplayMode": "NameAndValue", "editorDisplayScale": 1, "editorDisplayPos": "Above",
+        "editorLinkStyle": "CurvedArrow", "editorDisplayColor": null, "editorAlwaysShow": false,
+        "editorShowInWorld": true, "editorCutLongValues": true, "editorTextSuffix": null,
+        "editorTextPrefix": null, "useForSmartColor": false, "exportToToc": false,
+        "searchable": false, "min": minimum, "max": null, "regex": null, "acceptFileTypes": null,
+        "defaultOverride": { "id": "V_Float", "params": [default] }, "textLanguageMode": null,
+        "symmetricalRef": false, "autoChainRef": false, "allowOutOfLevelRef": false,
+        "allowedRefs": "OnlySame", "allowedRefsEntityUid": null, "allowedRefTags": [],
+        "tilesetUid": null,
+    })
+}
+
+fn entity_def(
+    uids: &mut Uids,
+    name: &str,
+    color: &str,
+    doc: &str,
+    max_count: u32,
+    field: Value,
+) -> Value {
+    json!({
+        "identifier": name, "uid": uids.next(), "tags": [], "exportToToc": false,
+        "allowOutOfBounds": false, "doc": doc, "width": GRID, "height": GRID,
+        "resizableX": false, "resizableY": false, "minWidth": null, "maxWidth": null,
+        "minHeight": null, "maxHeight": null, "keepAspectRatio": false, "tileOpacity": 1,
+        "fillOpacity": 0.4, "lineOpacity": 1, "hollow": false, "color": color,
+        "renderMode": "Ellipse", "showName": true, "tilesetId": null,
+        "tileRenderMode": "FitInside", "tileRect": null, "uiTileRect": null,
+        "nineSliceBorders": [], "maxCount": max_count, "limitScope": "PerLevel",
+        "limitBehavior": "MoveLastOne", "pivotX": 0.5, "pivotY": 0.5, "fieldDefs": [field],
+    })
+}
+
+/// An LDtk 1.5.3 project with one level, an Objects layer holding Start,
+/// Tree and Rock, and a few starter objects. A terrain level shows the
+/// importer's preview as its background.
+fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliError> {
+    let mut uids = Uids(0);
+    let layer_uid = uids.next();
+    let start_field = float_field(
+        &mut uids,
+        "Heading",
+        &format!("Facing. {HEADING}"),
+        0.0,
+        None,
+    );
+    let start = entity_def(
+        &mut uids,
+        "Start",
+        "#FAD1A8",
+        "Where the player starts.",
+        1,
+        start_field,
+    );
+    let tree_field = float_field(
+        &mut uids,
+        "Size",
+        "A scale for the game: 1 is its usual size.",
+        1.0,
+        Some(0.1),
+    );
+    let tree = entity_def(&mut uids, "Tree", "#3D8566", "A tree.", 0, tree_field);
+    let rock_field = float_field(
+        &mut uids,
+        "Size",
+        "A scale for the game: 1 is its usual size.",
+        1.0,
+        Some(0.1),
+    );
+    let rock = entity_def(&mut uids, "Rock", "#B8A8A3", "A rock.", 0, rock_field);
+    let level_uid = uids.next();
+
+    let cells = if terrain {
+        [(CORNERS - 1) as u32; 2]
+    } else {
+        PLAIN_CELLS
+    };
+    // Each starter object, at the center of its cell.
+    let placed: &[(&Value, &str, [u32; 2], f64)] = if terrain {
+        &[
+            (&start, "start", [16, 23], 270.0),
+            (&tree, "tree:1", [11, 12], 1.0),
+            (&tree, "tree:2", [20, 20], 0.8),
+            (&tree, "tree:3", [10, 18], 1.2),
+            (&tree, "tree:4", [22, 14], 0.9),
+            (&rock, "rock:1", [13, 21], 1.0),
+            (&rock, "rock:2", [21, 10], 0.7),
+        ]
+    } else {
+        &[
+            (&start, "start", [4, 9], 0.0),
+            (&tree, "tree:1", [12, 4], 1.0),
+            (&tree, "tree:2", [20, 13], 1.0),
+            (&rock, "rock:1", [26, 6], 1.0),
+        ]
+    };
+    let level_iid = iid(name, "level");
+    let layer_iid = iid(name, "layer");
+    let instances: Vec<Value> = placed
+        .iter()
+        .map(|(def, key, [column, row], value)| {
+            let px = [column * GRID + GRID / 2, row * GRID + GRID / 2];
+            let field = &def["fieldDefs"][0];
+            json!({
+                "__identifier": def["identifier"], "__grid": [column, row], "__pivot": [0.5, 0.5],
+                "__tags": [], "__tile": null, "__smartColor": def["color"], "iid": iid(name, key),
+                "width": GRID, "height": GRID, "defUid": def["uid"], "px": px,
+                "fieldInstances": [{
+                    "__identifier": field["identifier"], "__type": "Float", "__value": value,
+                    "__tile": null, "defUid": field["uid"],
+                    "realEditorValues": [{ "id": "V_Float", "params": [value] }],
+                }],
+                "__worldX": px[0], "__worldY": px[1],
+            })
+        })
+        .collect();
+
+    let width = cells[0] * GRID;
+    let height = cells[1] * GRID;
+    let (background, background_position, background_box) = if terrain {
+        // The importer writes the preview into the generated folder, which
+        // sits beside the maps folder's parent.
+        (
+            json!(format!("../{output}/preview.png")),
+            json!("Unscaled"),
+            json!({ "topLeftPx": [0, 0], "scale": [1, 1], "cropRect": [0, 0, width, height] }),
+        )
+    } else {
+        (Value::Null, Value::Null, Value::Null)
+    };
+    let layer_def = json!({
+        "__type": "Entities", "identifier": "Objects", "type": "Entities",
+        "uid": layer_uid, "doc": "The level's objects.", "uiColor": null,
+        "gridSize": GRID, "guideGridWid": 0, "guideGridHei": 0, "displayOpacity": 1,
+        "inactiveOpacity": 0.6, "hideInList": false, "hideFieldsWhenInactive": true,
+        "canSelectWhenInactive": true, "renderInWorldView": true, "pxOffsetX": 0,
+        "pxOffsetY": 0, "parallaxFactorX": 0, "parallaxFactorY": 0,
+        "parallaxScaling": true, "requiredTags": [], "excludedTags": [],
+        "autoTilesKilledByOtherLayerUid": null, "uiFilterTags": [],
+        "useAsyncRender": false, "intGridValues": [], "intGridValuesGroups": [],
+        "autoRuleGroups": [], "autoSourceLayerDefUid": null, "tilesetDefUid": null,
+        "tilePivotX": 0, "tilePivotY": 0, "biomeFieldUid": null,
+    });
+    let layer = json!({
+        "__identifier": "Objects", "__type": "Entities", "__cWid": cells[0],
+        "__cHei": cells[1], "__gridSize": GRID, "__opacity": 1,
+        "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": null,
+        "__tilesetRelPath": null, "iid": layer_iid, "levelId": level_uid,
+        "layerDefUid": layer_uid, "pxOffsetX": 0, "pxOffsetY": 0, "visible": true,
+        "optionalRules": [], "intGridCsv": [], "autoLayerTiles": [], "seed": 4242,
+        "overrideTilesetUid": null, "gridTiles": [], "entityInstances": instances,
+    });
+    let level = json!({
+        "identifier": level_identifier(name), "iid": level_iid, "uid": level_uid,
+        "worldX": 0, "worldY": 0, "worldDepth": 0, "pxWid": width, "pxHei": height,
+        "__bgColor": "#2F6F9F", "bgColor": null, "useAutoIdentifier": false,
+        "bgRelPath": background, "bgPos": background_position, "bgPivotX": 0.5,
+        "bgPivotY": 0.5, "__smartColor": "#97B7CF", "__bgPos": background_box,
+        "externalRelPath": null, "fieldInstances": [], "layerInstances": [layer],
+        "__neighbours": [],
+    });
+    let header = json!({
+        "fileType": "LDtk Project JSON", "app": "LDtk", "doc": "https://ldtk.io/json",
+        "schema": "https://ldtk.io/files/JSON_SCHEMA.json",
+        "appAuthor": "Sebastien 'deepnight' Benard", "appVersion": "1.5.3",
+        "url": "https://ldtk.io",
+    });
+    let mut project = json!({
+        "__header__": header, "iid": iid(name, "project"), "jsonVersion": "1.5.3",
+        "appBuildId": 473703, "nextUid": uids.next(), "identifierStyle": "Capitalize",
+        "toc": [], "worldLayout": "Free", "worldGridWidth": width, "worldGridHeight": height,
+        "defaultLevelWidth": width, "defaultLevelHeight": height, "defaultPivotX": 0.5,
+        "defaultPivotY": 0.5, "defaultGridSize": GRID, "defaultEntityWidth": GRID,
+        "defaultEntityHeight": GRID, "bgColor": "#40465B", "defaultLevelBgColor": "#2F6F9F",
+    });
+    let settings = json!({
+        "minifyJson": false, "externalLevels": false, "exportTiled": false,
+        "simplifiedExport": false, "imageExportMode": "None", "exportLevelBg": true,
+        "pngFilePattern": null, "backupOnSave": false, "backupLimit": 10,
+        "backupRelPath": null, "levelNamePattern": "Level_%idx", "tutorialDesc": null,
+        "customCommands": [], "flags": [],
+        "defs": {
+            "layers": [layer_def], "entities": [start, tree, rock], "tilesets": [],
+            "enums": [], "externalEnums": [], "levelFields": [],
+        },
+        "levels": [level], "worlds": [], "dummyWorldIid": iid(name, "world"),
+    });
+    if let (Value::Object(project), Value::Object(settings)) = (&mut project, settings) {
+        project.extend(settings);
+    }
+    let mut text = serde_json::to_string_pretty(&project)
+        .map_err(|error| CliError::usage(format!("cannot write the LDtk project: {error}")))?;
+    text.push('\n');
+    Ok(text.into_bytes())
+}
+
+fn create(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| io_error(path, error))?;
+    if let Err(error) = file.write_all(bytes) {
+        let _ = fs::remove_file(path);
+        return Err(io_error(path, error));
+    }
+    Ok(())
+}
+
+fn io_error(path: &Path, error: io::Error) -> CliError {
+    CliError::usage(format!("cannot write {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_name, iid, starter_height, HIGH, LOW};
+
+    #[test]
+    fn level_names_suit_module_paths_and_ldtk() {
+        for good in ["island", "cave_2", "a"] {
+            assert!(check_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", "Island", "2cave", "my-island", "my island", "../x"] {
+            assert!(check_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_starter_island_has_sea_beach_and_a_hill() {
+        assert_eq!(starter_height(-1.0, -1.0), LOW);
+        assert!(starter_height(0.0, 0.0) > 3.0);
+        let peak = starter_height(0.18, -0.12);
+        assert!(peak > 6.0 && peak <= HIGH, "{peak}");
+        assert_eq!(iid("island", "level"), iid("island", "level"));
+        assert_ne!(iid("island", "level"), iid("cave", "level"));
+        assert_eq!(iid("island", "level").len(), 36);
+    }
+}

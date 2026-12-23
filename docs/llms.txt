@@ -104,6 +104,9 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   `"refs": ["Door"]`. Read `placement.numbers` and `placement.refs` when
   mapped. Guard keys that are not common to every mapping emitting that table.
   Resolve target IDs after spawning and keep level wiring game-owned.
+  `tua level new NAME [--terrain]` starts one: it writes `maps/NAME.json`,
+  an LDtk project and, with `--terrain`, a height PNG, and adds the pipeline
+  to `tua.toml`. It never replaces a file.
 - Asset pipeline commands are trusted local code, not compiler plugins or a
   sandbox. Never invent or enable an importer implicitly. The language server
   only indexes already-materialized output and does not execute pipelines.

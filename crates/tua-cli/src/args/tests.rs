@@ -37,6 +37,33 @@ fn actions_requires_the_init_subcommand() {
 }
 
 #[test]
+fn level_new_takes_one_name_and_an_optional_terrain_flag() {
+    for (args, terrain) in [
+        (&["level", "new", "island"][..], false),
+        (&["level", "new", "--terrain", "island"][..], true),
+        (&["level", "new", "island", "--terrain"][..], true),
+    ] {
+        let Ok(CliAction::Command { name, options }) = parse_args(args) else {
+            panic!("{args:?}");
+        };
+        assert_eq!(name, CommandName::Level);
+        assert_eq!(options.level.name, "island");
+        assert_eq!(options.level.terrain, terrain);
+    }
+    for args in [
+        &["level"][..],
+        &["level", "island"],
+        &["level", "new"],
+        &["level", "new", "--terrain"],
+        &["level", "new", "a", "b"],
+        &["level", "new", "a", "--force"],
+    ] {
+        assert!(parse_args(args).is_err(), "{args:?}");
+    }
+    assert!(command_help(CommandName::Level).contains("tua level new NAME [--terrain]"));
+}
+
+#[test]
 fn version_flag_prints_version() {
     assert_eq!(parse_args(["--version"]), Ok(CliAction::Version));
     assert!(version_text().starts_with("tua "));

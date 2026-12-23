@@ -14,6 +14,7 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
 pub mod dialogue_setup;
 mod parser;
+pub mod pipeline_setup;
 
 pub use parser::{
     closest_config_child_name, config_section_names, config_setting_metadata,
@@ -867,13 +868,19 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
 }
 
 fn ensure_recommended_gitignore(path: &Path) -> Result<(bool, bool), ConfigError> {
+    ensure_gitignore_entries(path, &RECOMMENDED_GITIGNORE_ENTRIES)
+}
+
+/// Add each entry the ignore file lacks under Tua's header, creating the
+/// file if needed. Returns whether it was created and whether it was updated.
+pub fn ensure_gitignore_entries(
+    path: &Path,
+    entries: &[&str],
+) -> Result<(bool, bool), ConfigError> {
     let contents = match fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(source) if source.kind() == io::ErrorKind::NotFound => {
-            let contents = format!(
-                "{GITIGNORE_HEADER}\n{}\n",
-                RECOMMENDED_GITIGNORE_ENTRIES.join("\n")
-            );
+            let contents = format!("{GITIGNORE_HEADER}\n{}\n", entries.join("\n"));
             write_file_without_overwrite(path, &contents)?;
             return Ok((true, false));
         }
@@ -885,7 +892,7 @@ fn ensure_recommended_gitignore(path: &Path) -> Result<(bool, bool), ConfigError
         }
     };
 
-    let missing = RECOMMENDED_GITIGNORE_ENTRIES
+    let missing = entries
         .iter()
         .copied()
         .filter(|entry| !gitignore_contains_entry(&contents, entry))

@@ -13,6 +13,7 @@ Usage:
 Commands:
   init      Create a default tua.toml and src/ directory
   actions   Add GitHub Actions for game packaging and draft releases
+  level     Start a level for the level importer, with an LDtk project
   check     Parse and type-check the project
   fmt       Format project source files
   lint      Run standard and configured lint rules
@@ -81,12 +82,21 @@ pub struct CommandOptions {
     pub traceback_input: Option<PathBuf>,
     pub workspace: Option<PathBuf>,
     pub test: Box<crate::testing::TestOptions>,
+    pub level: Box<LevelOptions>,
+}
+
+/// `tua level new NAME [--terrain]`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LevelOptions {
+    pub name: String,
+    pub terrain: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandName {
     Init,
     Actions,
+    Level,
     Check,
     Fmt,
     Lint,
@@ -109,6 +119,7 @@ impl CommandName {
             "test" => Self::Test,
             "init" => Self::Init,
             "actions" => Self::Actions,
+            "level" => Self::Level,
             "check" => Self::Check,
             "fmt" => Self::Fmt,
             "lint" => Self::Lint,
@@ -134,6 +145,7 @@ pub fn command_help(command: CommandName) -> &'static str {
         CommandName::ShaderTools => "tua shader-tools - test installed shader validators\n\nUsage:\n  tua shader-tools\n\nReports JSON using a built-in shader in an isolated directory; does not load the project.\n",
         CommandName::Init => "tua init - create a Tua project\n\nUsage:\n  tua init\n\nCreates tua.toml and adds generated folders to .gitignore. Reuses an existing src/main.tua, src/main.luau, or src/main.lua. Creates src/main.tua for a fresh project.\n",
         CommandName::Actions => "tua actions - add GitHub Actions to a Tua project\n\nUsage:\n  tua actions init\n\nAdds .github/workflows/tua-game.yml without overwriting an existing workflow.\nThe workflow builds a .love archive, uploads an Actions artifact, and creates a draft release for v* tags.\n",
+        CommandName::Level => "tua level - start a level for the level importer\n\nUsage:\n  tua level new NAME [--terrain]\n\nWrites maps/NAME.json and maps/NAME.ldtk, an LDtk project whose Objects layer holds\nStart, Tree and Rock, and adds a level pipeline to tua.toml.\n--terrain adds maps/NAME-height.png, ground colors, water and a preview that LDtk\nshows behind the level. Never replaces a file.\n",
         CommandName::Check => "tua check - parse and type-check the project\n\nUsage:\n  tua check [--deny-warnings] [--love PATH]\n  tua check [--deny-warnings] [--language luau] PATH\n\nAn explicit .tua or .luau path checks a standalone Luau file.\n",
         CommandName::Fmt => "tua fmt - format project source files\n\nUsage:\n  tua fmt [--check] [--language luau] [PATH ...]\n  tua fmt [--check] [--language luau] --stdin-filepath PATH\n\nExplicit paths accept Tua and Lua files within the current project.\nA standalone .tua or .luau path uses Luau formatting.\nStdin mode prints only formatted source and never writes files.\n",
         CommandName::Lint => "tua lint - run lint rules\n\nUsage:\n  tua lint [--strict]\n",
@@ -191,6 +203,29 @@ where
         } else {
             Err(CliError::usage("usage: tua actions init"))
         };
+    }
+
+    if command == CommandName::Level {
+        let usage = || CliError::usage("usage: tua level new NAME [--terrain]");
+        if args.get(1).map(String::as_str) != Some("new") {
+            return Err(usage());
+        }
+        let mut options = CommandOptions::default();
+        let mut name = None;
+        for arg in &args[2..] {
+            if arg == "--terrain" {
+                options.level.terrain = true;
+            } else if arg.starts_with('-') || name.is_some() {
+                return Err(usage());
+            } else {
+                name = Some(arg.clone());
+            }
+        }
+        options.level.name = name.ok_or_else(usage)?;
+        return Ok(CliAction::Command {
+            name: command,
+            options,
+        });
     }
 
     let mut options = CommandOptions::default();

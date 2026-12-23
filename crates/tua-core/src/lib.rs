@@ -94,11 +94,11 @@ pub use completion::{
     CompletionKind, CompletionMultiTokenConfig, CompletionSequenceRankingConfig,
 };
 pub use config::{
-    init_project, load_config_from_dir, parse_config, AnnotationMode, AssetPipelineConfig,
-    ConfigError, ConfigParseError, DiagnosticLevel, DiagnosticsConfig, EcsConfig, EmitConfig,
-    FormatConfig, I18nCatalogConfig, I18nConfig, InitResult, JitConfig, LoadedConfig,
-    PackagePipelineConfig, ProjectConfig, Scene3dConfig, ShaderValidationMode, ShadersConfig,
-    TypeLibraryConfig, CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT,
+    ensure_gitignore_entries, init_project, load_config_from_dir, parse_config, AnnotationMode,
+    AssetPipelineConfig, ConfigError, ConfigParseError, DiagnosticLevel, DiagnosticsConfig,
+    EcsConfig, EmitConfig, FormatConfig, I18nCatalogConfig, I18nConfig, InitResult, JitConfig,
+    LoadedConfig, PackagePipelineConfig, ProjectConfig, Scene3dConfig, ShaderValidationMode,
+    ShadersConfig, TypeLibraryConfig, CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT,
 };
 pub use definition::{Definition, DefinitionKind};
 pub use deprecation::Deprecation;

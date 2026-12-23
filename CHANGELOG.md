@@ -128,6 +128,11 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   facet in the color the game gives it, with water tinted by depth, at the
   LDtk level's size for use as its background. A mismatched LDtk level size
   now gets an error naming the size to set.
+- Add `tua level new NAME [--terrain]`, which starts a level for the level
+  importer: a manifest, an LDtk project with Start, Tree and Rock objects, and
+  the pipeline in `tua.toml`. `--terrain` adds a starter island height map,
+  ground colors and water, and shows the island's preview behind the LDtk
+  level.
 - A generated level module has a `placed` record with one field for each
   prefab key the manifest maps to, placed or not. `level.placed.tree` fails
   the type check when the key is misspelled, and the editor completes the

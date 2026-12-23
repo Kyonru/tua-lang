@@ -17,6 +17,38 @@ in plain Lua with Scene3D disabled.
 | A named landmark or boat route | [LDtk entities and Point fields](#place-entities-and-draw-routes-in-ldtk) | An instance ID, optional heading and ordered waypoints |
 | The shape of the ground | [A PNG or PGM height map](#shape-the-ground-with-a-height-map) | A PNG to load with `Scene3D.heightmap`, or world-space heights at the grid intersections |
 
+## Start a level
+
+In a project made with [`tua init`](cli.md#init), run:
+
+```sh
+tua level new island --terrain
+```
+
+| File | What it holds |
+| --- | --- |
+| `maps/island.json` | The manifest: the height map's range, the ground colors, the water height, and which LDtk objects become which placements |
+| `maps/island-height.png` | A starter island: a 33 × 33 16-bit grayscale height map, black at −2 and white at 8, with water at 0 |
+| `maps/island.ldtk` | An LDtk 1.5.3 project with one 512 × 512 level on a 16-pixel grid. Its Objects layer holds a Start with a `Heading`, and Trees and Rocks with a `Size`, with a few of each already placed |
+
+It also adds the `island` level pipeline to `tua.toml` and `/src/generated/`
+to `.gitignore`. Run `tua build` once, so that the
+[preview](#color-the-ground-and-preview-it-in-ldtk) exists, then open
+`maps/island.ldtk` in LDtk and place objects over the island. In the game,
+`local island = require("generated.island.level")` gives `island.placed.tree`
+and the other placements, and `island.heightMap` gives the image and range for
+[`Scene3D.heightmap`](experimental-3d/surfaces.md#shape-terrain-from-a-height-image).
+Paint the height map in an image editor to reshape the island.
+
+Without `--terrain`, the level is flat: 32 × 18 cells of 16 world units, with
+the origin at the map's top-left corner, so a placement's `x` and `z` are its
+pixel position in LDtk. That suits a 2D LÖVE game.
+
+A level name uses lowercase letters, digits and underscores, starting with a
+letter. The command never replaces a file: it stops before writing anything
+if one of its files exists, or if `tua.toml` already has a pipeline with that
+name or output.
+
 ## Build the harbor example
 
 The repository includes a complete 3 × 2 level in `examples/love/authored-level/`. A painted post and reeds share the map with a beacon placed in LDtk.

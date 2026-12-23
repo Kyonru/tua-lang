@@ -28,6 +28,9 @@ pub fn run_command(
             .map(format_init_result)
             .map_err(CliError::from_config_error),
         CommandName::Actions => crate::github_actions::init_game_workflow(cwd.as_ref()),
+        CommandName::Level => {
+            crate::level_new::new_level(cwd.as_ref(), &options.level.name, options.level.terrain)
+        }
         CommandName::Build => {
             let loaded =
                 tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;

@@ -17,6 +17,7 @@ the VS Code extension's bundled server is not added to your `PATH`.
 | Task | Command | Writes files? |
 | --- | --- | --- |
 | Create the project layout | [`tua init`](#init) | Creates missing project files. |
+| Start a level with an LDtk project | [`tua level new`](#level-new) | Creates files in `maps/` and adds a pipeline to `tua.toml`. |
 | Check types and project diagnostics | [`tua check`](#check) | No Lua output; configured asset pipelines may generate their outputs. |
 | Export dialogue source text | [`tua dialogue-extract`](#dialogue-extract) | No; prints JSON to standard output. |
 | Execute unit tests with Busted | [`tua test`](#test) | Writes temporary test output; configured asset pipelines may generate files. |
@@ -307,6 +308,21 @@ overwriting an existing workflow. The generated GitHub Actions workflow checks
 and packages a `.love` game on pushes or manual runs, retains a downloadable
 artifact, and prepares a draft GitHub Release when a `v*` tag is pushed.
 See [GitHub Actions packaging](packaging.md#github-actions-packaging).
+
+## `level new`
+
+```bash
+tua level new NAME [--terrain]
+```
+
+Starts a level for the [level importer](level-authoring.md#start-a-level) in an
+initialized project. It writes `maps/NAME.json` and `maps/NAME.ldtk`, an LDtk
+project whose Objects layer holds Start, Tree and Rock, and adds a
+`builtin = "level"` pipeline writing to `generated/NAME` below the source
+folder. `--terrain` adds `maps/NAME-height.png`, ground colors, water and a
+preview that LDtk shows behind the level. It also adds the generated folder
+to `.gitignore`. It never replaces a file, and rejects symlinked
+destinations.
 
 ## `traceback`
 

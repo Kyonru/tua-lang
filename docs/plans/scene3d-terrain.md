@@ -167,7 +167,9 @@ own commit.
 - A scaffold command, for example `tua level new island --terrain`, writes a
   starter height PNG, the manifest, the `tua.toml` pipeline and an LDtk
   project with the grid, an Entities layer with common objects and the
-  preview background.
+  preview background. (Implemented: Start, Tree and Rock, with a few placed
+  on a 32 × 32 island. Without `--terrain`, a flat 32 × 18 level in LDtk's
+  pixels for 2D games. LDtk 1.5.3 opens both without asking to re-save.)
 - A tutorial builds an island from a height map, with the island as the
   finished example.
 

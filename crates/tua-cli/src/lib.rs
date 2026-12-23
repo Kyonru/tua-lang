@@ -12,6 +12,7 @@ mod dialogue_extract;
 mod error;
 mod formatter;
 mod github_actions;
+mod level_new;
 mod linter;
 mod love;
 mod package;
