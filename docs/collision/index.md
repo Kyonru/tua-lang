@@ -11,6 +11,8 @@ ordinary game objects or [ECS entities](../ecs.md).
 | I want to… | Choose |
 | --- | --- |
 | Move a player along walls, land on platforms, or detect a fast projectile | [Collision](kinematic.md) |
+| Jump through ledges, ride a lift, or drop to the floor | [Platforms and character movement](kinematic.md#platforms-and-character-movement) |
+| Keep a projectile from hitting its owner | [Collision groups](kinematic.md#collision-groups) |
 | Query axis-aligned bounds, a point, or a segment | [Collision](kinematic.md#query-the-world) |
 | Simulate bouncing balls, rolling bodies, forces, circles, polygons or joints | [Physics](physics.md) |
 | React to triggers and contacts | [Collision sensors](kinematic.md#sensors) or [Physics contacts](physics.md#contacts) |
@@ -57,7 +59,7 @@ python3 scripts/love_replay.py --project examples/framework/physics \
   --frames 220 --fps 60 --seed 71 --capture --output /tmp/physics-replay
 ```
 
-The collision screenshots use frames 177 (sensor) and 251 (platformer).
+The collision screenshots use frames 177 (sensor) and 304 (platformer).
 The physics screenshot uses frame 135.
 
 ## Start with typed layers

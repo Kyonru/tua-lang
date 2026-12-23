@@ -30,7 +30,7 @@ guides cannot silently omit an example.
   from a frame with no tick. See the [fixed-step guide](../../docs/fixed-step.md) and
   `examples/framework/fixed-step`.
 
-- `src/collision.tua` demonstrates typed swept movement, ECS owner removal and
+- `src/collision.tua` demonstrates swept movement, a rideable one-way lift, ECS owner removal and
   native physics registration. See [Collision and physics](../../docs/collision/index.md)
   and the playable [collision](../framework/collision) and [physics](../framework/physics) workshops.
 

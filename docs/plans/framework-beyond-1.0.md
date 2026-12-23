@@ -87,6 +87,9 @@ against the reference approaches before committing to optimizations.
   post-step delivery and locked-world deferred mutation.
 - [x] Playable top-down/platformer and rigid-body workshops, with native
   replay checks and ECS owner removal in the collision workshop.
+- [x] Collision groups, reciprocal layer masks, one-way ledges, moving
+  platforms and a [character controller](../collision/kinematic.md#platforms-and-character-movement)
+  with buffered jumps and coyote time.
 - [ ] Extend native host qualification to the remaining release platforms
   through the normal CI and release workflows.
 

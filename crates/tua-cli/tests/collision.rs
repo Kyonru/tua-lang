@@ -12,7 +12,7 @@ local options: CollisionOptions<Layer, Owner> = {
 local world = Collision.new(options)
 local player = world:add({
   x = 0, y = 0, width = 10, height = 10,
-  layer = "player", owner = { name = "courier" },
+  layer = "player", owner = { name = "courier" }, group = "team", collidesWith = { "wall" },
 })
 local wall = world:add({
   x = 50, y = 0, width = 10, height = 100,
@@ -23,6 +23,16 @@ local x, y, hits = world:move(player, 100, 20, { layers = { "wall", "sensor" } }
 assert(x == 40 and y == 20 and hits == buffer and hits[1].collider == wall)
 local owner: string = hits[1].collider.owner.name
 assert(owner == "wall")
+local lift = world:add({
+  layer = "wall", owner = { name = "lift" }, oneWay = true,
+  x = 30, y = 30, width = 20, height = 3,
+})
+local character = world:character(player, { speed = 50, gravity = 100, jumpSpeed = 40 })
+local _, _, count = world:movePlatform(lift, 30, 28, { player })
+assert(count == 1)
+character:step(0.01, 0)
+local ground = character.ground
+assert(ground and ground.owner.name == "lift")
 world:close()
 "#;
 
@@ -72,6 +82,12 @@ fn collision_is_typed_optional_and_runs_on_stock_lua() {
     }
 
     for invalid in [
+        SOURCE.replace("oneWay = true", "oneWay = 1"),
+        SOURCE.replace("collidesWith = { \"wall\" }", "collidesWith = { \"typo\" }"),
+        SOURCE.replace("group = \"team\"", "group = 2"),
+        SOURCE.replace("character:step(0.01, 0)", "character:step(0.01, \"right\")"),
+        SOURCE.replace("jumpSpeed = 40", "jumpSpeed = false"),
+        SOURCE.replace("30, 28, { player }", "30, 28, { 1 }"),
         "local options: CollisionOptions<number, string> = { layers = { 1 } }\nreturn Collision.new(options)".to_owned(),
         r#"local collision = require("tuacollision")
 return collision.new({ layers = { "wall", 2 } })"#.to_owned(),

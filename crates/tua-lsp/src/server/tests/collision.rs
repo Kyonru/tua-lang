@@ -9,6 +9,9 @@ local options: CollisionOptions<Layer, Owner> = { layers = { "player", "wall", "
 local world = Collision.new(options)
 local collider = world:add({ x = 0, y = 0, width = 10, height = 10, layer = "wall", owner = { name = "test" } })
 local ownerName = collider.owner.name
+local character = world:character(collider, { speed = 50, jumpSpeed = 40, gravity = 100 })
+character:step(0.1, 0)
+local grounded = character.grounded
 world:move(collider, 100, 20, { layers = { "typo" } })
 local numeric: CollisionOptions<number, Owner> = { layers = { 1 } }
 local invalid = Collision.new(numeric)
@@ -25,6 +28,8 @@ local invalid = Collision.new(numeric)
     server.send_without_drain(completion_request(2, &uri, source, "world:"));
     server.send_without_drain(completion_request(3, &uri, source, "collider.owner."));
     server.send_without_drain(completion_request(4, &uri, source, "layer = \""));
+    server.send_without_drain(completion_request(7, &uri, source, "character:"));
+    server.send_without_drain(completion_request(8, &uri, source, "character."));
     server.send_without_drain(json!({
         "jsonrpc":"2.0", "id": 5, "method":"textDocument/hover",
         "params": {"textDocument":{"uri":uri}, "position":lsp_position_after(source,"local ownerNa")}
@@ -37,6 +42,8 @@ local invalid = Collision.new(numeric)
             &[
                 "add",
                 "move",
+                "movePlatform",
+                "character",
                 "queryRect",
                 "queryPoint",
                 "querySegment",
@@ -46,6 +53,17 @@ local invalid = Collision.new(numeric)
         ),
         (3, &["name"][..]),
         (4, &["wall", "player", "sensor"][..]),
+        (7, &["step"][..]),
+        (
+            8,
+            &[
+                "grounded",
+                "ground",
+                "velocityY",
+                "hitCeiling",
+                "wallNormalX",
+            ][..],
+        ),
     ] {
         let response = response_with_id(server.output(), id);
         let items = response["result"]["items"].as_array().unwrap();

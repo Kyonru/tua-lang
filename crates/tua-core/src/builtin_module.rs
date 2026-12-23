@@ -180,7 +180,7 @@ pub(crate) const COLLISION: BuiltinModule = BuiltinModule {
     runtime: "tuacollision",
     source: include_str!("../../../vendor/runtime/tuacollision.lua"),
     summary: "portable swept axis-aligned collision",
-    documentation: "Create a collision world with `Collision.new({ layers = {...} })`. Add typed bounds and owners, move through solid and sensor geometry, and reuse output arrays for overlaps, segment queries and sensor transitions.",
+    documentation: "Create a collision world with `Collision.new({ layers = {...} })`. Add typed bounds and owners, filter pairs with groups and layer masks, and reuse query outputs. Use `world:movePlatform` before stepping a `world:character` controller.",
 };
 
 pub(crate) const PHYSICS: BuiltinModule = BuiltinModule {

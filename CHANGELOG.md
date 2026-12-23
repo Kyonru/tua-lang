@@ -8,7 +8,8 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 ### Added
 
 - Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
-  and owners, reusable query and contact outputs, sensors, native fixture
+  and owners, reusable query and contact outputs, sensors, collision groups,
+  one-way and moving platforms, a platformer character controller, native fixture
   ownership, deferred mutation and debug drawing. Two playable workshops
   demonstrate platformer and top-down movement, fast projectiles and native
   rigid bodies.

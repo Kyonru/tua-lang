@@ -342,6 +342,18 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   The solver uses AABBs and sequential moves; use native Physics for
   exact circles/polygons and dynamic rigid bodies. Runtime `tuacollision`
   is bundled only when referenced.
+  Equal nonempty `group` names suppress pair contacts. Each collider's
+  optional `collidesWith` array must allow the other layer. Spatial
+  queries use their own filters including `excludeGroup`. A `oneWay = true`
+  ledge blocks downward top crossings. Use `dropThrough = true` on a move
+  to bypass ledges. Each tick call `world:movePlatform(platform, x, y, riders)`
+  before stepping riders. It carries standing riders up to the first
+  obstruction and returns actual x, y and rider count. Create a controller
+  with `world:character(actor, { speed = 200, gravity = 900, jumpSpeed = 400 })`.
+  Optional maxFallSpeed, coyoteTime and jumpBuffer tune falling and jump
+  timing. `character:step(dt, axisX, jump?, drop?)` takes seconds, input
+  from -1 to 1 and press edges. It returns reusable hits and updates
+  grounded, ground, velocityY, hitCeiling and wallNormalX.
 
 - `Physics.new(options)` is LÖVE-only. Declare
   `PhysicsOptions<Layer, Owner>` with 1–16 layer names, optional gravity

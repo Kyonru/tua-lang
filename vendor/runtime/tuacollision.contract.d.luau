@@ -14,6 +14,8 @@ export type CollisionCollider<L, O> = {
   read layer: L,
   read owner: O,
   read sensor: boolean,
+  read oneWay: boolean,
+  read group: string?,
 }
 export type CollisionSpec<L, O> = {
   read x: number,
@@ -23,13 +25,18 @@ export type CollisionSpec<L, O> = {
   read layer: L,
   read owner: O,
   read sensor: boolean?,
+  read oneWay: boolean?,
+  read group: string?,
+  read collidesWith: { L }?,
 }
 export type CollisionFilter<L, O> = {
   read layers: { L }?,
   read ignore: CollisionCollider<L, O>?,
   read includeSensors: boolean?,
+  read excludeGroup: string?,
 }
 export type CollisionMoveOptions<L, O> = CollisionFilter<L, O> & {
+  read dropThrough: boolean?,
   read response: CollisionResponse?,
   read responses: { [L]: CollisionResponse }?,
 }
@@ -58,7 +65,26 @@ export type CollisionStats = {
   read cells: number,
   read large: number,
 }
+export type CollisionCharacterOptions = {
+  read speed: number,
+  read gravity: number,
+  read jumpSpeed: number,
+  read maxFallSpeed: number?,
+  read coyoteTime: number?,
+  read jumpBuffer: number?,
+}
+export type CollisionCharacter<L, O> = {
+  read collider: CollisionCollider<L, O>,
+  read grounded: boolean,
+  read ground: CollisionCollider<L, O>?,
+  read velocityY: number,
+  read hitCeiling: boolean,
+  read wallNormalX: number,
+  step: (self: CollisionCharacter<L, O>, dt: number, axisX: number, jump: boolean?, drop: boolean?) -> { CollisionHit<L, O> },
+}
 export type CollisionWorld<L, O> = {
+  character: (self: CollisionWorld<L, O>, actor: CollisionCollider<L, O>, options: CollisionCharacterOptions) -> CollisionCharacter<L, O>,
+  movePlatform: (self: CollisionWorld<L, O>, platform: CollisionCollider<L, O>, goalX: number, goalY: number, riders: { CollisionCollider<L, O> }) -> (number, number, number),
   add: (self: CollisionWorld<L, O>, spec: CollisionSpec<L, O>) -> CollisionCollider<L, O>,
   contains: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>) -> boolean,
   remove: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>) -> boolean,
