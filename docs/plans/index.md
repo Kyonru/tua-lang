@@ -17,6 +17,9 @@ These pages are available in the local documentation preview. Consult the
 
 ## Feature development
 
+- [Headless layout helpers](headless-layout.md) — F8 milestones for HUDs,
+  dialogue, inventories and animated card hands. The [design reference](headless-layout-design.md)
+  covers the proposed API and worked examples.
 - [Dialogue](tdialogue.md)
 - [Game Console and logging](runtime-logging.md)
 - [Shader Graph](shader-graph.md)

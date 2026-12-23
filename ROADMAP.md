@@ -288,8 +288,10 @@ results rather than maintaining a second parser.
   locally. Complete release qualification. Weighted navigation and movement
   ranges are available for hex maps in `Hex.search` and for square maps in
   `Grid.search`.
-  Target headless, high-performance layout helpers for 1.1 or later, with
-  game-owned drawing and interaction. General UI widgets are deferred.
+- Target [headless layout helpers](docs/plans/headless-layout.md) for 1.1 or
+  later. Start with reusable rectangles and measure the cost of cached layouts
+  against hand-positioned game interfaces. Games own drawing and interaction.
+  General UI widgets are deferred.
 - Shape Scene3D ground from painted height PNGs and place objects over it in
   LDtk, following the [terrain plan](docs/plans/scene3d-terrain.md).
 - Measure cheaper Scene3D skinning before any native backend. The

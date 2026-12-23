@@ -163,50 +163,17 @@ placements. Direct GPU upload counts remain unmeasured.
 
 ## F8 · Headless layout helpers {#f8-headless-layout-helpers}
 
-**Tentative target:** 1.1.0 or later.
+**Proposed for 1.1.0 or later.** Follow the [F8 implementation plan](headless-layout.md)
+for the ten milestones, design decisions and performance checks.
 
-**References:** [Yoga](https://www.yogalayout.dev/docs/about-yoga) for independent
-layout calculation, and [libGDX Scene2D UI](https://libgdx.com/wiki/graphics/2d/scene2d/scene2d-ui)
-for tree-based layout and flexible containers.
+Start with a single rectangle that a game can position, draw and hit-test.
+Reuse the same geometry in cached layouts for HUDs, menus, localized dialogue,
+inventories and animated card hands. Games own rendering, styling and interaction.
+General widgets and themes remain deferred.
 
-Games have their own visual identities, interaction models and drawing needs.
-Provide a small, headless geometry and layout library focused on performance,
-tweening and ease of use. The game supplies drawing, visual design, text
-measurement, input handling and interactions. A general widget toolkit and UI
-theme framework are deferred indefinitely.
-
-| Candidate capability | Purpose |
-| --- | --- |
-| Box tree | Define reusable parent/child layout relationships |
-| Row and column | Arrange groups of rectangles horizontally or vertically |
-| Grid and wrapping | Arrange repeated items such as inventory slots |
-| Arcs and fans | Arrange items along an arc, such as a hand of cards, a radial menu or an ability wheel |
-| Padding, gaps and alignment | Control spacing and placement |
-| Flexible dimensions | Distribute remaining size with optional minimum and maximum constraints |
-| Anchors and layers | Place HUD elements, independent overlays and modal content |
-| Measurement callback | Supply the size of custom text, sprites or other leaf content |
-| Cached layout | Recalculate affected geometry when constraints or measurements change |
-| Tween integration | Animate positions, sizes and transitions using existing Tween groups |
-| Transformed hit testing | Find the item under the pointer when items are rotated or overlap |
-
-Return plain reusable rectangles in logical viewport coordinates. Compose with
-[Shöve virtual resolution and render layers](../shove.md), [Tween](../tweening.md),
-typed input, and game-owned hit testing. Establish how layout bounds interact
-with visual animation, clipping and z-order. Explore an optional minimal render
-layer ordering helper where existing Shöve layers do not cover the use case.
-
-Prototype a compact Lua implementation first and measure LuaJIT behavior. Choose
-layout rules and caching based on typical HUD and menu trees, and avoid doing
-unchanged geometry work every frame. Define a small supported layout model with
-predictable sizing and document its constraints.
-
-**Acceptance:** use one layout tree to draw an inventory grid, pause menu,
-dialogue choice list, HUD and a fanned hand of cards that spreads around the
-hovered card, with completely game-authored drawing. Resize the
-viewport, change localized text, animate a panel, and verify bounds and hit
-coordinates. Benchmark initial computation and unchanged/dirty frame cost at
-small and large node counts, memory and allocations, and display on a lower-power
-target. Compare with directly positioned game rectangles.
+Qualify the helpers together in [one playable example](headless-layout.md#f8-10)
+and [compare their cost](headless-layout.md#performance) with direct positioning
+on desktop and lower-power hardware.
 
 ## F9 · Networking and multiplayer {#f9-networking-and-multiplayer}
 

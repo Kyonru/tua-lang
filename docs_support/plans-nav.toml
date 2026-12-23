@@ -3,6 +3,10 @@ nav = [
     { "Overview" = "plans/index.md" },
     { "Framework 1.0.0" = "plans/framework-1.0.md" },
     { "Beyond 1.0.0" = "plans/framework-beyond-1.0.md" },
+    { "Headless layout helpers" = [
+      { "Overview" = "plans/headless-layout.md" },
+      { "Design reference" = "plans/headless-layout-design.md" },
+    ] },
     { "Dialogue" = "plans/tdialogue.md" },
     { "Game Console and logging" = "plans/runtime-logging.md" },
     { "Shader Graph" = [
