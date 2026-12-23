@@ -1101,6 +1101,8 @@ const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer
 const FIXED_STEP_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuafixedstep.contract.d.luau");
 const HEX_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuahex.contract.d.luau");
+const LAYOUT_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tualayout.contract.d.luau");
 const GRID_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuagrid.contract.d.luau");
 const PRIORITY_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuapriorityqueue.contract.d.luau");
@@ -1487,6 +1489,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         true,
     ));
     modules.push(game_runtime_interface(
+        crate::builtin_module::LAYOUT.runtime,
+        &[crate::builtin_module::LAYOUT.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
         crate::builtin_module::GRID.runtime,
         &[crate::builtin_module::GRID.name],
         true,
@@ -1574,6 +1581,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
         "FixedStep" => Some(crate::builtin_module::FIXED_STEP.runtime),
         "Hex" => Some(crate::builtin_module::HEX.runtime),
+        "Layout" => Some(crate::builtin_module::LAYOUT.runtime),
         "Grid" => Some(crate::builtin_module::GRID.runtime),
         "PriorityQueue" => Some(crate::builtin_module::PRIORITY_QUEUE.runtime),
         "Motion" => Some(crate::builtin_module::MOTION.runtime),
@@ -1622,6 +1630,8 @@ fn append_qualified_game_definitions(
     source.push_str(FIXED_STEP_DEFINITION);
     source.push('\n');
     source.push_str(HEX_DEFINITION);
+    source.push('\n');
+    source.push_str(LAYOUT_DEFINITION);
     source.push('\n');
     source.push_str(GRID_DEFINITION);
     source.push('\n');

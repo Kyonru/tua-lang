@@ -4,8 +4,8 @@ icon: lucide/drafting-compass
 
 # F8 · Layout design reference
 
-**Proposal.** The names, diagrams and numbers below describe a candidate design.
-They are illustrative, with implementation and measurement still ahead.
+**Design proposal.** [Layout rectangles](../layout.md) are implemented on the
+feature branch. The remaining APIs and performance goals are illustrative.
 See the [F8 overview](headless-layout.md) for milestones and acceptance checks.
 
 **Describe how things should be arranged. Draw them however you want.**

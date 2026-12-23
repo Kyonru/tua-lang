@@ -1,0 +1,76 @@
+mod support;
+
+use std::fs;
+use std::process::Command;
+
+const EXAMPLE: &str = include_str!("../../../examples/features/src/layout.tua");
+
+#[test]
+fn layout_is_typed_optional_and_runs_on_emitted_lua() {
+    let project = support::TempDir::new("layout");
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(
+        project.path().join("tua.toml"),
+        "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
+    )
+    .unwrap();
+    let main = project.path().join("src/main.tua");
+    let build = project.path().join("build");
+    let runtime = build.join("tualayout.lua");
+    let run = |cmd: &str, source: &str| {
+        fs::write(&main, source).unwrap();
+        support::tua()
+            .arg(cmd)
+            .current_dir(project.path())
+            .output()
+            .unwrap()
+    };
+    for prefix in ["", "local Layout = require(\"tualayout\")\n"] {
+        let result = run("build", &format!("{prefix}{EXAMPLE}"));
+        assert!(result.status.success(), "{result:?}");
+        let emitted = fs::read_to_string(build.join("main.lua")).unwrap();
+        assert_eq!(
+            emitted.matches("require(\"tualayout\")").count(),
+            1,
+            "{emitted}"
+        );
+        assert!(runtime.exists());
+        assert!(!build.join("tuamotion.lua").exists());
+        if let Some(lua) = support::lua_executable() {
+            let result = Command::new(lua)
+                .arg("main.lua")
+                .current_dir(&build)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+        }
+    }
+    let rect = "local r = Layout.rect(0, 0, 1, 1)\n";
+    let result = run(
+        "check",
+        &format!(
+            "{rect}local a, b = r:split('x', 1)\nreturn a:inset({{ left = 1 }}), b:unpack()\n"
+        ),
+    );
+    assert!(result.status.success(), "{result:?}");
+    for invalid in [
+        "return r:align(1, 1, 'middle')",
+        "return r:split('z', 1)",
+        "return r:contains(false, 1)",
+        "return r:inset({ top = 'bad' })",
+        "local value: string = r.width",
+        "r.width = -1",
+    ] {
+        let result = run("check", &format!("{rect}{invalid}\n"));
+        assert!(!result.status.success(), "accepted {invalid}");
+    }
+    for source in [
+        "return 42\n",
+        "local Layout = { rect = 5 }\nreturn Layout.rect\n",
+        "type Layout = { value: number }\nlocal x: Layout = { value = 1 }\nreturn x\n",
+    ] {
+        let result = run("build", source);
+        assert!(result.status.success(), "{result:?}");
+        assert!(!runtime.exists(), "{source}");
+    }
+}

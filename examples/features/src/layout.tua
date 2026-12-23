@@ -1,0 +1,15 @@
+-- Feature: fit a pause panel inside the safe area, even on small screens.
+local function pausePanel(width: number, height: number, out: LayoutRect?): LayoutRect
+  local viewport = Layout.rect(0, 0, width, height, out)
+  local safe = viewport:inset(24, viewport)
+  return safe:align(math.min(320, safe.width), math.min(180, safe.height), "center", safe)
+end
+
+-- The drawing and pointer code can both use this same rectangle.
+local panel = pausePanel(800, 480)
+assert(panel:contains(240, 150))
+assert(not panel:contains(560, 150))
+pausePanel(240, 160, panel)
+assert(panel.width == 192 and panel.height == 112)
+
+return { pausePanel = pausePanel }

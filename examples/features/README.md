@@ -52,6 +52,8 @@ guides cannot silently omit an example.
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
   See the [Resources guide](../../docs/resources.md) and playable `examples/framework/resources`.
 
+- `src/layout.tua` centers a [pause panel](../../docs/layout.md) and tests
+  its bounds before and after resizing.
 - `src/motion.tua` uses [Motion and IK](../../docs/motion/index.md)
   to guide a limb and a loose cord. Try the [Soundings workshop](../framework/motion).
 - `src/timers.tua` shows recurring callbacks, cancelable handles, duration

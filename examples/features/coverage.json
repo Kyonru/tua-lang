@@ -12,6 +12,7 @@
   "hex-grids.md": ["src/hex.tua"],
   "square-grids.md": ["src/grid.tua"],
   "timers.md": ["src/timers.tua"],
+  "layout.md": ["src/layout.tua"],
   "motion/index.md": ["src/motion.tua"],
   "input.md": ["src/input.tua"],
   "tweening.md": ["src/tweening.tua"],

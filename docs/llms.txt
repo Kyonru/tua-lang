@@ -423,6 +423,14 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   function for the reverse step and let each unit follow `previous`.
   Runtime `tuahex` is bundled only when referenced.
 
+- `Layout.rect(x, y, width, height, out?)` returns a `LayoutRect` in logical
+  coordinates. Use `rect:inset(padding, out?)`, `rect:align(width, height,
+  anchor?, out?)` (center by default) and `rect:split("x" or "y", amount,
+  gap?, firstOut?, restOut?)` for two regions. Outputs are new unless you
+  pass existing rectangles. `rect:unpack()` returns x, y, width and height.
+  `rect:center()` returns x, y. `rect:contains(x, y)` excludes the right and
+  bottom edges. The optional `tualayout` module does no drawing.
+
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).
   `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way
   when true), `Grid.neighbor(x, y, direction)` (1 to 8 counterclockwise from

@@ -16,6 +16,7 @@ runtime modules when used.
 | Work with vectors and game math | [Vectors and game math](../vectors.md) |
 | Pick cells, show movement ranges and sight, and find routes on a hex map | [Hex grids](../hex-grids.md) |
 | Show movement ranges and find routes on a square map, in four or eight directions | [Square grids](../square-grids.md) |
+| Position panels and test pointer hits | [Layout rectangles](../layout.md) |
 | Animate values over time | [Tweening](../tweening.md) |
 | Track a player or control a view | [Camera](../camera.md) |
 | Design and preview GLSL effects | [Shader Graph](../shader-graph/index.md) |

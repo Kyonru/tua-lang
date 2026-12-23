@@ -6,8 +6,8 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-All milestones are open. API names, sizing rules and performance targets
-are proposals to test in the prototype.
+[F8.1 rectangles](../layout.md) are implemented on the feature branch.
+The remaining milestones, sizing rules and performance targets are proposals.
 
 Let a game describe where things belong and draw them however it likes.
 The first useful result should be a centered pause panel that stays centered
@@ -43,12 +43,17 @@ committing to a public API or considering a native dependency.
 
 ### F8.1 · Position one panel {#f8-1}
 
-- [ ] Define rectangles in logical units with a top-left origin, width and
+See the [rectangle guide](../layout.md) and
+[resizable pause panel](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/layout.tua).
+The runtime suite checks bounds and output reuse. CLI and editor tests cover
+typing, emitted Lua, completion and hover.
+
+- [x] Define rectangles in logical units with a top-left origin, width and
   height. Cover insets, alignment, centering, splitting, containment and
   unpacking coordinates directly into LÖVE drawing calls.
-- [ ] Support reusable outputs. Document which operations mutate a rectangle
+- [x] Support reusable outputs. Document which operations mutate a rectangle
   and how long a returned result stays valid.
-- [ ] Center a pause panel inside a caller-supplied safe area. Resize it and
+- [x] Center a pause panel inside a caller-supplied safe area. Resize it and
   test empty areas, excessive insets and adjacent rectangles. A shared edge
   should belong to exactly one rectangle.
 

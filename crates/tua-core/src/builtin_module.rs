@@ -191,6 +191,14 @@ pub(crate) const GRID: BuiltinModule = BuiltinModule {
     documentation: "Cells are integer `x, y` numbers. Use `Grid.distance`, `Grid.neighbor`, `Grid.direction` and `Grid.key(x, y)` on cells. `Grid.search({ diagonals = true })` finds movement ranges and cheapest routes over terrain costs, in four or eight directions.",
 };
 
+pub(crate) const LAYOUT: BuiltinModule = BuiltinModule {
+    name: "Layout",
+    runtime: "tualayout",
+    source: include_str!("../../../vendor/runtime/tualayout.lua"),
+    summary: "headless layout rectangles",
+    documentation: "Use `Layout.rect(x, y, width, height)` in logical coordinates. Inset, align or split a rectangle, then draw with `:unpack()` and test points with `:contains(x, y)`.",
+};
+
 pub(crate) const PRIORITY_QUEUE: BuiltinModule = BuiltinModule {
     name: "PriorityQueue",
     runtime: "tuapriorityqueue",
@@ -259,6 +267,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     FIXED_STEP,
     HEX,
     GRID,
+    LAYOUT,
     PRIORITY_QUEUE,
     MOTION,
     IK,
