@@ -41,6 +41,19 @@ selected bounds and anchor in cyan, and the moving edge in white. Recalculated
 nodes flash gold for a quarter second. The counters describe only the latest
 pass. A **Cached** row can still overflow.
 
+## Inspect from VS Code or VSCodium
+
+Enable **Runtime Inspection** and add **Layouts** under **Configure Runtime
+Inspection**. Start a new run, press **D** to hide the in-game guides, then
+choose **Pick in game** in the sidebar. Click **Pine Ridge** and open
+**Creation site**. Press **Right** eight times in the game to clear the
+64 px width warning. The [inspector guide](../../../docs/debugging/inspector.md#inspect-layouts)
+explains how the game shares its animation and clip with the picker.
+
+After building the example, run `node editors/vscode/scripts/layout-inspector-e2e.js`
+from the repository root to replay this interaction with LÖVE. Set
+`TUA_LOVE` to your LÖVE executable outside the default macOS installation.
+
 ## Capture the example
 
 From the repository root, choose a new output directory. Frame 9 supplies

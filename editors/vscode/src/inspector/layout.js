@@ -1,0 +1,114 @@
+"use strict";
+
+const number = value => Number.isFinite(value) ? String(Math.round(value * 100) / 100) : "—";
+const size = r => `${number(r.width)} × ${number(r.height)}`;
+const box = r => `${size(r)} at ${number(r.x)}, ${number(r.y)}`;
+const validId = value => Number.isSafeInteger(value) && value > 0;
+
+// Reconstruct only the sampled branches. Never trust an origin supplied by a
+// player. The same local mapping and workspace checks apply as for stores.
+function readLayouts(sample, describe) {
+  if (!sample || !Number.isSafeInteger(sample.frame) || !sample.rows || typeof sample.rows !== "object") return;
+  const rows = new Map();
+  for (const item of Object.values(sample.rows).slice(0, 80)) {
+    if (!validId(item?.id) || rows.has(item.id) || typeof item.kind !== "string" ||
+        !Number.isFinite(item.width) || !Number.isFinite(item.height) ||
+        (item.parent != null && !rows.has(item.parent))) continue;
+    const origin = describe?.({ id: item.id, source: item.source, line: item.line, kind: "layouts", constructor: item.kind });
+    rows.set(item.id, { ...item, origin });
+  }
+  return {
+    rows, frame: sample.frame, selected: rows.has(sample.selected) ? sample.selected : undefined,
+    picking: sample.picking === true, picked: Number.isSafeInteger(sample.picked) ? sample.picked : 0,
+    limited: sample.limited === true, detail: sample.detail,
+  };
+}
+
+function details(prefix, data, origin) {
+  if (!data?.target) return [];
+  const result = [];
+  function row(key, label, description, icon) {
+    result.push({ id: prefix + "/" + key, label, description, icon, tooltip: label + " · " + description });
+  }
+  for (const [axis, dimension] of [["X", "Width"], ["Y", "Height"]]) {
+    const excess = data["overflow" + axis];
+    if (!(excess > 0)) continue;
+    const available = data["available" + dimension];
+    const minimum = data["min" + dimension];
+    const limit = minimum > available ? `${number(minimum)} min` : `${number(data["requested" + dimension])} requested`;
+    row(axis, `${dimension} +${number(excess)} px`, `${limit} · ${number(available)} free`, "warning");
+  }
+  row("target", "Layout", box(data.target), "symbol-ruler");
+  if (data.presented) row("presented", "On screen", box(data.presented), "eye");
+  if (data.clip) row("clip", "Clip", box(data.clip), "screen-normal");
+  for (const dimension of ["Width", "Height"]) {
+    const low = data["min" + dimension], high = data["max" + dimension];
+    const description = `${number(data["requested" + dimension])} requested · ${number(data["available" + dimension])} available`;
+    row(dimension, dimension, description);
+    row(dimension + "Range", dimension + " limits", `min ${number(low)} · max ${high == null ? "unbounded" : number(high)}`);
+  }
+  const sides = [data.top, data.right, data.bottom, data.left];
+  row("padding", "Padding", sides.every(value => value === sides[0])
+    ? number(data.top) + " px" : sides.map(number).join("  ") + " · top, right, bottom, left");
+  row("gap", "Gap", number(data.gap) + " px");
+  row("anchor", "Anchor", number(data.anchorX) + ", " + number(data.anchorY));
+  row("pass", "Last root pass", data.measured === 0 && data.arranged === 0 && data.visited === 1
+    ? "Cached · 0 measured" : `${number(data.visited)} visited · ${number(data.measured)} measured · ${number(data.arranged)} arranged`);
+  if (origin) result.push({
+    id: prefix + "/source", label: "Creation site", description: `${origin.file}:${origin.line}`,
+    icon: "go-to-file", command: "tua.inspector.goToSource", arguments: [{ origin }],
+  });
+  return result;
+}
+
+function layoutGroup(entry, prefix) {
+  const sample = entry.snapshot.layouts;
+  if (!sample?.rows?.size && !sample?.picking) return;
+  const key = prefix + ":layouts:" + entry.connectionGeneration;
+  const live = entry.status === "connected" && entry.session.active;
+  const group = {
+    id: key, label: "Layouts", description: "Frame " + number(sample.frame),
+    icon: "layout", expanded: true, children: [],
+  };
+  function action(label, icon, verb) {
+    return { id: key + "/" + verb, label, icon, command: "tua.inspector.layout", arguments: [key, verb, 0] };
+  }
+  if (live) {
+    if (!sample.picking) group.children.push(action("Pick in game", "inspect", "pick"));
+    if (sample.picking || sample.selected) group.children.push(action(sample.picking ? "Cancel picking" : "Clear highlight", "close", "clear"));
+  }
+  const nodes = new Map();
+  for (const row of sample.rows.values()) {
+    const parent = nodes.get(row.parent) || group;
+    const id = key + "/" + row.id;
+    const selected = live && sample.selected === row.id;
+    const name = row.origin?.name || row.kind + " #" + row.id;
+    const item = {
+      id, label: name, origin: row.origin, layoutId: row.id, layoutKey: key,
+      description: size(row) + (row.fits === false ? " · overflow" : ""),
+      tooltip: `${name} · ${row.kind} · ${size(row)}\nArranged at frame ${number(row.frame ?? sample.frame)}`,
+      icon: selected ? "target" : row.fits === false ? "warning" : row.count ? "layers" : "symbol-field",
+      children: selected ? details(id, sample.detail, row.origin) : [],
+      expandable: live && row.count > 0, loaded: row.loaded === true,
+    };
+    if (live) {
+      item.command = "tua.inspector.layout";
+      item.arguments = [key, "select", row.id];
+    }
+    parent.children.push(item);
+    nodes.set(row.id, item);
+  }
+  if (sample.limited) group.children.push({ id: key + "/limit", label: "Layout sample limited", description: "Collapse unused branches", icon: "info" });
+  return group;
+}
+
+function findLayout(group, id) {
+  if (!group) return;
+  for (const node of group.children || []) {
+    if (node.layoutId === id) return node;
+    const found = findLayout(node, id);
+    if (found) return found;
+  }
+}
+
+module.exports = { readLayouts, layoutGroup, findLayout };

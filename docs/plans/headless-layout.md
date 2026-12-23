@@ -6,8 +6,8 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.10](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
-[Live editor inspection](#f8-11) remains a proposal.
+The feature branch implements [F8.1–F8.11](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
+The editor integration is [opt-in](../debugging/inspector.md#inspect-layouts).
 
 Let a game describe where things belong and draw them however it likes.
 The first useful result should be a centered pause panel that stays centered
@@ -221,7 +221,7 @@ resizing and the switch to ordinary arrangement.
 [Live Runtime Inspector](../debugging/inspector.md) samples bounded state.
 A full inspection walks every visible retained node, copies geometry and
 keeps live references. The [measured cost](#f89-measurements) makes that a
-poor default for a polling transport. [F8.11](#f8-11) proposes on-demand
+poor default for a polling transport. [F8.11](#f8-11) adds on-demand
 inspection of selected nodes after the game arranges them.
 
 ### F8.10 · Qualify the complete workflow {#f8-10}
@@ -259,23 +259,23 @@ opens its own source. See the [cost comparison](#f810-measurements).
 
 ### F8.11 · Inspect live layouts from the editor {#f8-11}
 
-**Proposed.** Extend Tua's [Live Runtime Inspector](../debugging/inspector.md)
-in VS Code and VSCodium so developers can diagnose a running game without
-writing a debug overlay. Keep Layout inspection opt-in.
+[Layouts in the Runtime Inspector](../debugging/inspector.md#inspect-layouts)
+is opt-in. The temporary LÖVE launcher handles picking, highlighting and
+sampling. Standard builds use the unchanged Layout runtime.
 
-- [ ] Browse a live hierarchy of layout roots and children. Load branches
+- [x] Browse a live hierarchy of layout roots and children. Load branches
   on expansion and label sampled values with their frame or capture time.
-- [ ] Select a node in the tree to highlight it in the game. In picker mode,
+- [x] Select a node in the tree to highlight it in the game. In picker mode,
   click a visible element in the game to select its tree row. Respect clips,
   draw order and animated positions when the game supplies them. Distinguish
   a layout target from its presented bounds.
-- [ ] Show a box model with bounds, padding, gaps, anchors and clipping.
+- [x] Show a box model with bounds, padding, gaps, anchors and clipping.
   Compare requested, available and actual sizes with minimums, maximums
   and measurement counts. For overflow, identify the limiting constraint,
   the affected axis and how much space is missing.
-- [ ] Jump to the node's declaration when a source mapping is available.
+- [x] Jump to the node's declaration when a source mapping is available.
   Clear stale selections and highlights on removal, reload or disconnect.
-- [ ] Sample only the selected node and requested branches with bounded
+- [x] Sample only the selected node and requested branches with bounded
   payloads. Reading a sample must never arrange the tree or change its
   counters. Verify zero inspection traversal and snapshot allocation when
   disabled, and keep editor instrumentation out of release builds.
@@ -286,6 +286,15 @@ editor explains the 260 px minimum, 196 px available and 64 px overflow,
 then jump to its declaration. Widen the card to 432 px and verify the next
 sample clears the warning. Repeat with inspection disabled to check that
 the game receives normal input and does no inspection work.
+
+**Evidence.** The [native replay](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/scripts/layout-inspector-e2e.js)
+checks branch requests, picking with the guides off, source mapping, the
+64 px shortfall and recovery. A VSCodium development host opened the correct
+source line from the picked row. The [fixture](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/test/fixtures/layout-inspector.lua)
+covers draw order, clips, input suppression, removal and a 1,000-child
+column. With the category off, no layout sampler or constructor wrapper
+loads. The ordinary 60-frame playground replay passed and its guide
+frame matched the original capture byte for byte.
 
 ## Performance checks {#performance}
 

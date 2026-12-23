@@ -23,6 +23,8 @@ local viewport = Layout.rect(0, 0, 0, 0)
 local bar = Layout.rect(0, 0, 0, 0)
 local clip = Layout.rect(0, 0, 0, 0)
 local presented = Layout.rect(0, 0, 0, 0)
+local destinationView: { bounds: LayoutRect, clip: LayoutRect? } =
+  { bounds = presented, clip = nil }
 local width, current = 368, 260
 local guides, clipping, dragging = true, false, false
 local selected = 3
@@ -124,6 +126,7 @@ function love.update(dt: number)
     current = target.width
   end
   Layout.rect(target.x, target.y, current, target.height, presented)
+  destinationView.clip = clipping and clip or nil
   if report then
     inspect(report, x, y, pressed)
   end
@@ -134,7 +137,7 @@ function love.draw()
   local h = love.graphics.getHeight()
   g.clear(0.065, 0.082, 0.11)
   Panel.chrome(stage, h, guides, clipping)
-  Route.draw(card.bounds, image.bounds, presented, clipping and clip or nil)
+  Route.draw(card.bounds, image.bounds, destinationView.bounds, destinationView.clip)
   if report then
     Overlay.guides(report, selected, hover, clipping and clip or nil, highlights)
     Overlay.presented(destination.bounds, presented)
@@ -165,5 +168,6 @@ return {
   snapshot = function()
     return report, selected, presented.width, clipping
   end,
+  layoutPresentation = { [destination] = destinationView },
   bar = bar,
 }

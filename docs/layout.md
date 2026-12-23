@@ -727,7 +727,10 @@ to avoid keeping a node for every item.
 
 ## Inspect a layout
 
-When a panel overflows, call `Layout.inspect(root, viewport)` **in place of**
+In VS Code or VSCodium, enable [Layouts in the Runtime Inspector](debugging/inspector.md#inspect-layouts)
+to pick a box in the game and see which constraint caused an overflow.
+
+For a report in game code, call `Layout.inspect(root, viewport)` **in place of**
 `root:arrange(viewport)` for that pass. It arranges the tree and returns
 a report. Calling both in sequence measures the second, usually cached pass.
 

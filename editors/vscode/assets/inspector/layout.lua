@@ -1,0 +1,437 @@
+-- Development launcher only. Read the last arrangement, never call inspect
+-- or arrange to answer a request. Neither the registry nor selection owns nodes.
+local M = {}
+local function weak(mode)
+  return setmetatable({}, { __mode = mode })
+end
+local records, nodes, roots, expanded = weak("k"), weak("v"), weak("v"), weak("k")
+local modules = weak("k")
+local serial, frame, picked = 0, 0, 0
+local selected, picking, installed, overflow = nil, false, false, false
+local maxRoots, maxRows, maxDepth, maxVisits = 16, 80, 24, 512
+
+local function trackRoot(node, record)
+  if roots[record.slot] == node then
+    return
+  end
+  for i = 1, maxRoots do
+    if not roots[i] or roots[i].parent then
+      roots[i] = node
+      record.slot = i
+      return
+    end
+  end
+  overflow = true
+end
+
+local function arrange(self, viewport, stats)
+  local record = records[self]
+  local counters = stats or record.stats
+  local fits = record.arrange(self, viewport, counters)
+  trackRoot(self, record)
+  record.frame = frame
+  record.visited, record.measured, record.arranged =
+    counters.visited, counters.measured, counters.arranged
+  return fits
+end
+
+local function constructor(fn, kind)
+  return function(...)
+    local node = fn(...)
+    if
+      type(node) == "table"
+      and rawget(node, "kind") == kind
+      and type(node.arrange) == "function"
+      and node.bounds
+      and node.minWidth
+      and not records[node]
+    then
+      local info = debug and debug.getinfo and debug.getinfo(2, "Sl") or {}
+      serial = serial + 1
+      records[node] = {
+        id = serial,
+        source = info.source,
+        line = info.currentline,
+        arrange = node.arrange,
+        stats = {},
+      }
+      nodes[serial] = node
+      node.arrange = arrange
+    end
+    return node
+  end
+end
+
+function M.instrument(module)
+  if
+    type(module) ~= "table"
+    or modules[module]
+    or type(module.inspect) ~= "function"
+    or type(module.measureText) ~= "function"
+  then
+    return
+  end
+  modules[module] = true
+  for _, kind in ipairs({ "row", "column", "stack", "box", "wrap", "grid", "fan", "arc" }) do
+    if type(module[kind]) == "function" then
+      module[kind] = constructor(module[kind], kind)
+    end
+  end
+end
+
+-- Optional game-owned screen rectangles. Only plain numeric fields are read.
+local axes = { "x", "y", "width", "height" }
+local function rectangle(value)
+  if type(value) ~= "table" then
+    return
+  end
+  for _, key in ipairs(axes) do
+    local n = rawget(value, key)
+    if type(n) ~= "number" or not (math.abs(n) < math.huge) then
+      return
+    end
+  end
+  return { x = value.x, y = value.y, width = value.width, height = value.height }
+end
+
+local function presentation(node)
+  local main = package.loaded.main
+  local map = type(main) == "table" and rawget(main, "layoutPresentation")
+  local view = type(map) == "table" and rawget(map, node)
+  if type(view) == "table" then
+    local order = rawget(view, "order")
+    return rectangle(rawget(view, "bounds")),
+      rectangle(rawget(view, "clip")),
+      type(order) == "number" and order or 0
+  end
+  return nil, nil, 0
+end
+
+local function pathTo(node)
+  if not node then
+    return
+  end
+  local path = {}
+  while node and records[node] and node.visible and #path < maxDepth do
+    path[#path + 1] = node
+    if not node.parent then
+      if roots[records[node].slot] == node and type(node.fits) == "boolean" then
+        return path
+      end
+      break
+    end
+    node = node.parent
+  end
+end
+
+function M.reset()
+  selected, picking, M.changed = nil, false, false
+  expanded = weak("k")
+end
+
+function M.command(action, id)
+  local node = nodes[id]
+  if action == "clear" then
+    selected, picking = nil, false
+  elseif action == "pick" then
+    selected, picking = nil, true
+  elseif node and action == "open" then
+    expanded[node] = true
+  elseif node and action == "close" then
+    expanded[node] = nil
+    local current = nodes[selected]
+    while current and current ~= node do
+      current = current.parent
+    end
+    if current then
+      selected = nil
+    end
+  elseif node and action == "select" and pathTo(node) then
+    selected, picking = id, false
+  else
+    return false
+  end
+  return true
+end
+
+-- Availability follows the same sibling reservation as Layout.inspect.
+local function details(node, root)
+  local record, bounds = records[root], node.bounds
+  local p = node.parent
+  local w, h = root.viewWidth, root.viewHeight
+  if p then
+    local inner = p.bounds:inset(p)
+    w, h = inner.width, inner.height
+    if p.kind == "row" then
+      w = math.max(0, w - (p.contentWidth - node.w))
+    elseif p.kind == "column" then
+      h = math.max(0, h - (p.contentHeight - node.h))
+    elseif p.kind == "grid" then
+      w, h = p.cellWidth, p.cellHeight
+    elseif p.itemWidth then
+      w, h = p.itemWidth, p.itemHeight
+    elseif p.kind == "wrap" then
+      w, h = math.min(w, node.share), node.lineHeight
+    end
+  end
+  local anchor = node.anchor or (p and p.align)
+  local ax, ay = anchor and anchor[1] or 0, anchor and anchor[2] or 0
+  if p and (p.kind == "row" or p.kind == "wrap") then
+    ax = 0
+  end
+  if p and p.kind == "column" then
+    ay = 0
+  end
+  local shown, clip = presentation(node)
+  return {
+    target = rectangle(bounds),
+    presented = shown,
+    clip = clip,
+    availableWidth = w,
+    availableHeight = h,
+    minWidth = node.minWidth,
+    minHeight = node.minHeight,
+    maxWidth = node.maxWidth < math.huge and node.maxWidth or nil,
+    maxHeight = node.maxHeight < math.huge and node.maxHeight or nil,
+    requestedWidth = node.w,
+    requestedHeight = node.h,
+    overflowX = math.max(node.overflowX, node.w - w),
+    overflowY = math.max(node.overflowY, node.h - h),
+    left = node.left,
+    top = node.top,
+    right = node.right,
+    bottom = node.bottom,
+    gap = node.gap,
+    anchorX = bounds.x + ax * bounds.width,
+    anchorY = bounds.y + ay * bounds.height,
+    measured = record.measured,
+    arranged = record.arranged,
+    visited = record.visited,
+  }
+end
+
+function M.snapshot()
+  M.changed = false
+  local path = pathTo(nodes[selected])
+  if not path then
+    selected = nil
+  end
+  local rows, seen, visits, limited = {}, {}, 0, overflow
+  -- Keep sibling order. Reserve enough space for any selected ancestors
+  -- still outside the budget, even when a very wide branch comes first.
+  local reserved = path and #path or 0
+  local function add(node, arrangedAt)
+    local meta = records[node]
+    if seen[node] or not meta then
+      return
+    end
+    if path and node == path[reserved] then
+      reserved = reserved - 1
+    end
+    seen[node] = true
+    local box = node.bounds
+    rows[#rows + 1] = {
+      id = meta.id,
+      parent = node.parent and records[node.parent].id or nil,
+      source = meta.source,
+      line = meta.line,
+      kind = node.kind,
+      frame = arrangedAt,
+      width = box.width,
+      height = box.height,
+      fits = node.fits,
+      count = node.children and #node.children or 0,
+      loaded = expanded[node] == true,
+    }
+  end
+  local function visit(node, depth, arrangedAt)
+    visits = visits + 1
+    if #rows + reserved >= maxRows or visits > maxVisits or depth > maxDepth then
+      limited = true
+      return
+    end
+    if not node.visible or not records[node] then
+      return
+    end
+    add(node, arrangedAt)
+    if node.children and expanded[node] then
+      for _, child in ipairs(node.children) do
+        if visits >= maxVisits or #rows + reserved >= maxRows then
+          limited = true
+          break
+        end
+        visit(child, depth + 1, arrangedAt)
+      end
+    end
+  end
+  for i = 1, maxRoots do
+    local root = roots[i]
+    if root and not root.parent and root.visible and type(root.fits) == "boolean" then
+      visit(root, 1, records[root].frame)
+    end
+  end
+  if path then
+    for i = reserved, 1, -1 do
+      add(path[i], records[path[#path]].frame)
+    end
+  end
+  if #rows == 0 and not picking then
+    return
+  end
+  return {
+    rows = rows,
+    frame = frame,
+    selected = selected,
+    picking = picking,
+    picked = picked,
+    limited = limited,
+    detail = path and details(path[1], path[#path]),
+  }
+end
+
+local function contains(r, x, y)
+  return x >= r.x and x < r.x + r.width and y >= r.y and y < r.y + r.height
+end
+
+local function hit(x, y)
+  local best, priority, visits = nil, -math.huge, 0
+  local function visit(node, depth)
+    visits = visits + 1
+    if depth > maxDepth or not records[node] or not node.visible then
+      return
+    end
+    local shown, clip, order = presentation(node)
+    if clip and not contains(clip, x, y) then
+      return
+    end
+    if order >= priority and contains(shown or node.bounds, x, y) then
+      best, priority = node, order
+    end
+    if node.children then
+      for _, child in ipairs(node.children) do
+        if visits >= maxVisits then
+          break
+        end
+        visit(child, depth + 1)
+      end
+    end
+  end
+  for i = 1, maxRoots do
+    local root = roots[i]
+    if root and not root.parent and type(root.fits) == "boolean" then
+      visit(root, 1)
+    end
+  end
+  return best
+end
+
+local function pick(x, y)
+  local node = hit(x, y)
+  picking, M.changed = false, true
+  local path = pathTo(node)
+  if not path then
+    return
+  end
+  for i = 2, #path do
+    expanded[path[i]] = true
+  end
+  selected = records[node].id
+  picked = picked + 1
+end
+
+local function outline(g, node)
+  local shown, clip = presentation(node)
+  local r = shown or node.bounds
+  local parent = node.parent
+  while parent do
+    local _, ancestor = presentation(parent)
+    if ancestor then
+      g.intersectScissor(ancestor.x, ancestor.y, ancestor.width, ancestor.height)
+    end
+    parent = parent.parent
+  end
+  if clip then
+    g.intersectScissor(clip.x, clip.y, clip.width, clip.height)
+  end
+  g.setColor(0.12, 0.78, 1, 0.18)
+  g.rectangle("fill", r.x, r.y, r.width, r.height)
+  g.setColor(0.12, 0.78, 1)
+  g.setLineWidth(2)
+  g.rectangle("line", r.x, r.y, r.width, r.height)
+  if node.top + node.left + node.right + node.bottom > 0 then
+    g.setColor(1, 0.76, 0.2)
+    g.rectangle(
+      "line",
+      r.x + node.left,
+      r.y + node.top,
+      math.max(0, r.width - node.left - node.right),
+      math.max(0, r.height - node.top - node.bottom)
+    )
+  end
+end
+
+-- Intercept only the pick gesture. LÖVE dispatches events before polling
+-- in update, so mask the same primary press until its release as well.
+local function install()
+  local handlers, mouse, g = love.handlers, love.mouse, love.graphics
+  if not handlers or not mouse or not g or not g.present then
+    return
+  end
+  installed = true
+  local press, release = handlers.mousepressed, handlers.mousereleased
+  local down, present = mouse.isDown, g.present
+  local held = false
+  handlers.mousepressed = function(x, y, button, ...)
+    if picking and button == 1 then
+      held = true
+      pick(x, y)
+      return
+    end
+    return press(x, y, button, ...)
+  end
+  handlers.mousereleased = function(x, y, button, ...)
+    if button == 1 and held then
+      held = false
+      return
+    end
+    return release(x, y, button, ...)
+  end
+  mouse.isDown = function(...)
+    if not held and not picking then
+      return down(...)
+    end
+    for i = 1, select("#", ...) do
+      local button = select(i, ...)
+      if button ~= 1 and down(button) then
+        return true
+      end
+    end
+    return false
+  end
+  g.present = function(...)
+    if selected or picking then
+      local node = nodes[selected]
+      if picking then
+        node = hit(mouse.getPosition())
+      end
+      if pathTo(node) then
+        g.push("all")
+        g.origin()
+        g.setShader()
+        g.setScissor()
+        pcall(outline, g, node)
+        g.pop()
+      end
+    end
+    return present(...)
+  end
+end
+
+function M.frame()
+  frame = frame + 1
+  if not installed and love and next(modules) then
+    install()
+  end
+end
+
+return M

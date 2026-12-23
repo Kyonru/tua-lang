@@ -7,6 +7,7 @@ const { matchingInstances } = require("../editor/declaration-target");
 const { RuntimeOrigins } = require("./origins");
 const { loadSourceMapForGeneratedPath } = require("../editor/source-maps");
 const { valueNodes, storeNodes, presentObject } = require("./presentation");
+const { layoutGroup, findLayout } = require("./layout");
 const GROUPS = [["ecs", "Entities and components", "symbol-struct"], ["states", "State machines", "type-hierarchy"], ["signals", "Signal activity", "radio-tower"], ["pools", "Object pools", "database"], ["stores", "Stores", "symbol-variable"], ["inputs", "Input", "game"], ["behaviors", "Behavior runners", "type-hierarchy"], ["audio", "Audio systems", "unmute"], ["dialogues", "Dialogue players and actions", "comment-discussion"], ["resources", "Resource managers", "file-media"]];
 const STATIC_VIEWS = {
   states: { label: "Open static state diagram", description: "Declared transitions", command: "tua.previewStateMachine" },
@@ -25,10 +26,19 @@ class InspectorTree {
     return this.sessions.entries.get(this.selected) || [...this.sessions.entries.values()].find(entry => entry.session.active) || [...this.sessions.entries.values()].at(-1);
   }
   getParent(node) {
-    return this.getChildren().find(group => group.children?.some(child => child.id === node.id));
+    function parentOf(items) {
+      for (const item of items) {
+        if (item.children?.some(child => child.id === node.id)) return item;
+        if (item.children) {
+          const parent = parentOf(item.children);
+          if (parent) return parent;
+        }
+      }
+    }
+    return parentOf(this.getChildren());
   }
   getTreeItem(node) {
-    const item = new vscode.TreeItem(node.label, node.children?.length ? (node.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed) : vscode.TreeItemCollapsibleState.None);
+    const item = new vscode.TreeItem(node.label, node.expandable || node.children?.length ? (node.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed) : vscode.TreeItemCollapsibleState.None);
     item.id = node.id; item.description = node.description;
     item.tooltip = node.tooltip || node.description || node.label;
     if (node.origin) item.contextValue = "tuaRuntimeObject.source";
@@ -37,6 +47,12 @@ class InspectorTree {
     return item;
   }
   getChildren(node) {
+    // VS Code can request children before sending the expansion event.
+    // Request missing branches here so an empty first sample stays expandable.
+    if (node?.expandable && !node.loaded) {
+      this.requestLayout?.(node.layoutKey, "open", node.layoutId);
+      return [...node.children, { id: node.id + "/pending", label: "Loading children…", icon: "loading" }];
+    }
     if (node) return node.children || [];
     const entry = this.entry();
     if (!entry) return [];
@@ -88,6 +104,8 @@ class InspectorTree {
         }),
       };
     });
+    const layouts = layoutGroup(entry, prefix);
+    if (layouts) result.unshift(layouts);
     if (!result.length) result.push({ id: prefix + ":empty", label: "No runtime objects yet", description: "Waiting for supported objects", icon: "info" });
     if (entry.snapshot.truncated) result.push({ id: prefix + ":limited", label: "Snapshot limits reached", description: "Large values are abbreviated", icon: "info" });
     return result;
@@ -109,7 +127,15 @@ function registerRuntimeInspector(context, activity) {
   });
   const tree = new InspectorTree(sessions);
   const view = vscode.window.createTreeView("tua.inspector", { treeDataProvider: tree, showCollapseAll: true });
-  let toolbarState;
+  let toolbarState, lastSelection;
+  function layoutAction(key, action, id) {
+    const entry = tree.entry();
+    if (!entry || key !== `inspector:${entry.session.id}:layouts:${entry.connectionGeneration}`) return;
+    if (entry.status === "connected" && entry.options.categories.includes("layouts")) {
+      entry.connection?.layout(action, id);
+    }
+  }
+  tree.requestLayout = layoutAction;
   const refresh = (updateTree = true) => {
     const entry = tree.entry();
     const nextState = inspectorToolbarState(entry);
@@ -123,6 +149,15 @@ function registerRuntimeInspector(context, activity) {
       view.message = `${status}${age === undefined || (status === "Live" && age < 2) ? "" : ` · updated ${age}s ago`}`;
     } else view.message = enabled() ? (options().categories.length ? "Launch a Tua run to inspect live runtime objects." : "No inspection categories selected. Use Configure Runtime Inspection.") : undefined;
     if (updateTree) tree.changed.fire();
+    const sample = entry?.snapshot?.layouts;
+    const selection = nextState.canControl && sample?.selected
+      ? `${entry.session.id}:${entry.connectionGeneration}:${sample.selected}:${sample.picked}` : undefined;
+    if (selection && selection !== lastSelection) {
+      const group = layoutGroup(entry, "inspector:" + entry.session.id);
+      const node = findLayout(group, sample.selected);
+      if (node) void view.reveal(node, { expand: true, select: true, focus: false }).then(undefined, () => {});
+    }
+    lastSelection = selection;
   };
   const timer = setInterval(() => { if (view.visible) refresh(false); }, 1000); timer.unref();
   const setEnabled = async value => {
@@ -133,10 +168,19 @@ function registerRuntimeInspector(context, activity) {
     refresh();
   };
   const disposables = [tree, view, sessions, sessions.subscribe(refresh),
+    vscode.commands.registerCommand("tua.inspector.layout", layoutAction),
+    view.onDidChangeVisibility(({ visible }) => {
+      const entry = tree.entry();
+      if (!visible && entry?.snapshot?.layouts) entry.connection?.layout("clear");
+    }),
+    view.onDidCollapseElement(({ element }) => {
+      if (element.layoutId) layoutAction(element.layoutKey, "close", element.layoutId);
+    }),
     vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration("tua.runtimeInspector.updateInterval")) sessions.updateInterval(options().updateInterval); if (event.affectsConfiguration("tua.runtimeInspector.categories") || event.affectsConfiguration("tua.runtimeInspector.storeHistory") || event.affectsConfiguration("tua.runtimeInspector.dialogueHistory")) refresh(); if (event.affectsConfiguration("tua.runtimeInspector.enabled")) { if (!enabled()) sessions.disconnectAll(); refresh(); } }),
     vscode.commands.registerCommand("tua.inspector.configure", async () => {
       const current = options();
       const labels = Object.fromEntries(GROUPS.map(([key, label]) => [key, label]));
+      labels.layouts = "Layouts · pick and inspect in game";
       const picked = await vscode.window.showQuickPick(CATEGORIES.map(kind => ({ label: labels[kind], kind, picked: current.categories.includes(kind) })), { canPickMany: true, title: "Runtime Inspector categories", placeHolder: "Only selected categories are instrumented in new runs" });
       if (!picked) return;
       const choices = [100, 200, 500, 1000, 2000, 5000, 10000];
@@ -203,6 +247,7 @@ function registerRuntimeInspector(context, activity) {
       if (!selected) return;
       // Recheck after the picker: the player may have stopped in the meantime.
       if (!matchingInstances(sessions.entries, target).some(match => match.entry === selected.entry && match.object.id === selected.object.id)) return;
+      if (tree.entry() !== selected.entry) tree.entry()?.connection?.layout("clear");
       tree.selected = selected.entry.session.id;
       refresh();
       await vscode.commands.executeCommand("tua.inspector.focus");
@@ -214,7 +259,11 @@ function registerRuntimeInspector(context, activity) {
       const items = [...sessions.entries.values()].map(entry => ({ label: entry.session.title, description: entry.session.active ? entry.status : "Ended", entry }));
       if (!items.length) return vscode.window.showInformationMessage("Enable inspection, then launch a Tua run.");
       const picked = await vscode.window.showQuickPick(items, { placeHolder: "Choose a player to inspect" });
-      if (picked) { tree.selected = picked.entry.session.id; refresh(); }
+      if (picked) {
+        if (tree.entry() !== picked.entry) tree.entry()?.connection?.layout("clear");
+        tree.selected = picked.entry.session.id;
+        refresh();
+      }
     }),
     vscode.commands.registerCommand("tua.inspector.pause", () => sessions.pause(tree.entry()?.session.id, true)),
     vscode.commands.registerCommand("tua.inspector.resume", () => sessions.pause(tree.entry()?.session.id, false)),

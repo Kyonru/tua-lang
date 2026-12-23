@@ -51,6 +51,7 @@ not runtime progress.
 | Signals | Listeners and recent events, newest first | Latest 20 event names; no payloads |
 | Dialogue players and actions | Current player state and action-handle status | Waits, issue codes and ignored completion counters; no text or payloads |
 | Object pools | Active, available, and capacity counts | Peak simultaneous active count and rejected releases since creation; creation site and runtime ID |
+| [Layouts](#inspect-layouts) | Arranged roots and expanded branches | Pick in game, overflow, box dimensions and creation site |
 | Resource managers | Loaded paths, types, parameters and owner counts | Owner names, sharing mode, replacement revision; up to 64 sampled records |
 
 Store changes compare consecutive snapshots. Update counters count successful
@@ -117,6 +118,62 @@ error messages remain omitted, and collected players are not retained by history
 Pausing inspection pauses collection too. History cannot recover intermediate
 states or action settlements that occur between samples.
 
+## Inspect a layout in the game {#inspect-layouts}
+
+Use **Layouts** to find out why a button extends beyond its panel or why
+a label moves when the window shrinks. The inspector reads the last
+arrangement of a [retained Layout tree](../layout.md#arrange-a-toolbar).
+You can keep the game's own debug guides off.
+
+1. [Enable Runtime Inspection](#enable-and-connect). Open the gear menu,
+   choose **Configure Runtime Inspection** and add **Layouts**. Finish
+   the prompts and start a new run.
+2. Expand a root under **Layouts**, then click a node to outline it in
+   the game. Cyan marks the box. Gold marks the inside edge of its padding.
+3. To work in the other direction, choose **Pick in game** and click a
+   box in the game window. The inspector consumes that primary click,
+   expands the branch and selects the row. Use **Cancel picking** or
+   **Clear highlight** to return to normal interaction.
+4. Open **Creation site** to jump to the constructor. Enable
+   `emit_maps = true` in `tua.toml` to navigate to the original source.
+
+### Diagnose a narrow card
+
+Open the [layout playground](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/layout-playground).
+Press **D** to hide its guides and pick **Pine Ridge**. The selected
+`destination` box needs at least 260 px. The card leaves 196 px after
+padding, the image and the gap. **Width +64 px** shows the shortfall.
+Press **Right** eight times to widen the card from 368 to 432 px and
+watch the warning disappear.
+
+[![VSCodium showing the destination box, 260 px minimum, 196 px available and a 64 px shortfall](../assets/examples/layout-inspector.png){ width="300" }](../assets/examples/layout-inspector.png)
+
+**Layout** is the target box. **On screen** reports a supplied presentation
+rectangle. Press **Space** in the playground to animate between widths.
+The **Last root pass** counts belong to the whole arrangement. A cache hit
+can still report overflow. The group shows the sample frame. Hover over a
+node to see which frame last arranged its root.
+
+### Match a moving or clipped box
+
+The picker assumes window coordinates, with later children in front of
+earlier ones. It can only see retained nodes. For example, a virtual
+inventory has a grid node and no individual cell nodes.
+
+If the game already tracks animated rectangles, return a `layoutPresentation`
+table keyed by node from `main.tua`. Each entry can supply `bounds` and
+`clip` as axis-aligned screen rectangles, plus a numeric `order` for overlapping
+boxes. Higher values win. The default order is zero. Reuse the same rectangles
+for drawing and update them as the game moves. See the
+[playground's destination view](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/layout-playground/src/main.tua).
+Arbitrary drawing transforms and shader effects are invisible to the picker.
+
+The editor samples up to 16 roots, 80 visible rows and 24 levels, with a
+512-node traversal limit per sample or pick. Collapse unused branches if
+the sample reaches its limit. Only the selected node sends the full box
+details. Sampling never calls `arrange` or `Layout.inspect`. With **Layouts**
+disabled at launch, the editor installs no layout hooks.
+
 ## Control updates {#control-updates}
 
 | Action | Effect |
@@ -128,9 +185,9 @@ states or action settlements that occur between samples.
 
 Use **Configure Runtime Inspection** (gear) to choose categories and update
 frequency. `tua.runtimeInspector.categories` accepts `ecs`, `states`, `signals`,
-`pools`, `stores`, `inputs`, `behaviors`, `audio`, `dialogues`, and `resources` (all selected by
-default when inspection is enabled). Only selected categories receive
-runtime wrappers; restart running games to change collection. An empty array
+`pools`, `stores`, `inputs`, `behaviors`, `audio`, `dialogues`, `resources` and
+`layouts`. All except `layouts` are selected by default when inspection is
+enabled. Restart running games to apply category changes. An empty array
 skips the shim entirely on new launches.
 
 The Input category samples each Baton's active device, configured control

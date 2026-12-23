@@ -173,8 +173,8 @@ General widgets and themes remain deferred.
 
 The feature branch combines these helpers in [Moonpost](../layout.md#run-moonpost)
 and [compares layout costs](headless-layout.md#f810-measurements) on desktop.
-Testing on lower-power hardware and [live inspection in the editor](headless-layout.md#f8-11)
-remain open.
+[Live inspection in the editor](headless-layout.md#f8-11) is available
+on the branch. Testing on lower-power hardware remains open.
 
 ## F9 · Networking and multiplayer {#f9-networking-and-multiplayer}
 

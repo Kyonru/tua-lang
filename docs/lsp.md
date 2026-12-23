@@ -10,6 +10,8 @@ Diagnostics, completion, hover, navigation, refactors, formatting, and
 static project inspectors read the same semantic analysis used by `tua check` and `tua build`.
 The optional [live Runtime Inspector](debugging/inspector.md#live-runtime-inspector) uses a
 separate development-only connection to the running game; it is not an LSP query.
+[Layout inspection](debugging/inspector.md#inspect-layouts) lets you pick
+a node in the game, read its constraints and open its creation site.
 Opted-in stores can show [causal traces](debugging/inspector.md#causal-traces-in-the-runtime-inspector)
 grouped by root and parent with suppression reasons and stat provenance.
 

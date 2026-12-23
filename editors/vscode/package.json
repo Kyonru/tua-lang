@@ -863,7 +863,8 @@
               "behaviors",
               "audio",
               "dialogues",
-              "resources"
+              "resources",
+              "layouts"
             ]
           },
           "uniqueItems": true,
@@ -879,7 +880,7 @@
             "dialogues",
             "resources"
           ],
-          "description": "Runtime categories instrumented in new inspected runs. Disabled categories receive no wrappers. Restart running games after changing; an empty list loads no shim."
+          "description": "Runtime categories instrumented in new inspected runs. Select layouts to inspect retained layout trees and pick nodes in the game. Disabled categories receive no wrappers. Restart running games after changing; an empty list loads no shim."
         },
         "tua.runtimeInspector.updateInterval": {
           "type": "integer",

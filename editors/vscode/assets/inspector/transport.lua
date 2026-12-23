@@ -1,11 +1,12 @@
 -- Bounded non-blocking loopback transport. No disk writes or remote hosts.
 local socket = require("socket")
-return function(port, token, snapshot, updateInterval)
+return function(port, token, snapshot, updateInterval, layouts)
   local interval = math.max(0.1, math.min(10, (tonumber(updateInterval) or 500) / 1000))
   local client, connected, pending, offset, incoming
   local paused, requested, stopped = false, true, false
   local nextConnect, nextSnapshot = 0, 0
   local function disconnect()
+    if layouts then layouts.reset() end
     if client then client:close() end
     client, connected, pending, incoming = nil, false, nil, ""
     nextConnect = socket.gettime() + 1
@@ -44,6 +45,9 @@ return function(port, token, snapshot, updateInterval)
       elseif line == "pause" then paused = true
       elseif line == "resume" then paused = false; requested = true
       elseif line == "snapshot" then requested = true
+      elseif layouts and line:match("^layout ") then
+        local action, id = line:match("^layout (%a+) (%d+)$")
+        if action and layouts.command(action, tonumber(id)) then requested = true end
       elseif line:match("^interval %d+$") then
         interval = math.max(0.1, math.min(10, tonumber(line:sub(10)) / 1000))
         nextSnapshot = math.min(nextSnapshot, now + interval)
@@ -51,6 +55,7 @@ return function(port, token, snapshot, updateInterval)
       consumed = consumed + 1
     end
     if err == "closed" then disconnect(); return end
+    if layouts and layouts.changed then requested = true end
     if not pending and (requested or (not paused and now >= nextSnapshot)) then
       pending = snapshot() .. "\n"
       offset = 1

@@ -1,5 +1,6 @@
 "use strict";
 const { EventEmitter } = require("node:events");
+const { readLayouts } = require("./layout");
 const { listen } = require("./connection");
 const { normalizeOptions } = require("./options");
 const { createLauncher } = require("./launcher");
@@ -27,7 +28,17 @@ class InspectorSessions {
     try {
       entry.connection = await listen({
         updateInterval: options.updateInterval,
-        onSnapshot: snapshot => { for (const object of snapshot.objects) object.origin = this.describeObject?.(entry, object); entry.previousSnapshot = entry.snapshot; entry.snapshot = snapshot; entry.received = Date.now(); this.changed(); },
+        onSnapshot: snapshot => {
+          for (const object of snapshot.objects) object.origin = this.describeObject?.(entry, object);
+          if (snapshot.layouts) {
+            snapshot.layouts = options.categories.includes("layouts")
+              ? readLayouts(snapshot.layouts, object => this.describeObject?.(entry, object)) : undefined;
+          }
+          entry.previousSnapshot = entry.snapshot;
+          entry.snapshot = snapshot;
+          entry.received = Date.now();
+          this.changed();
+        },
         onStatus: status => { if (status === "connected") { entry.connectionGeneration = (entry.connectionGeneration || 0) + 1; entry.previousSnapshot = undefined; entry.snapshot = undefined; } entry.status = status; this.changed(); },
       });
       if (this.disposed || !session.active || !this.enabled()) { this.close(entry); return undefined; }

@@ -15,7 +15,11 @@ local categories = options.categories or {
 }
 local inspect = assert(loadfile(directory .. "/snapshot.lua"))()
 inspect.configure(options)
-local tick = assert(loadfile(directory .. "/transport.lua"))()(port, token, inspect.snapshot, options.updateInterval)
+local layouts = categories.layouts and assert(loadfile(directory .. "/layout.lua"))()
+inspect.layouts = layouts
+local tick = assert(loadfile(directory .. "/transport.lua"))()(
+  port, token, inspect.snapshot, options.updateInterval, layouts
+)
 local originalRequire = require
 local wrapped = setmetatable({}, { __mode = "k" })
 local function worldData(world)
@@ -227,7 +231,9 @@ local function constructor(original, kind, reader)
   return fn
 end
 local function instrument(name, module)
-  if categories.ecs
+  if layouts and name == "tualayout" then
+    layouts.instrument(module)
+  elseif categories.ecs
     and name == "tuaecs"
     and type(module) == "table"
     and type(module.world) == "function" then
@@ -301,6 +307,7 @@ local function installLoop()
     local frame = run(...)
     if type(frame) ~= "function" then return frame end
     return function(...)
+      if layouts then layouts.frame() end
       local result = frame(...)
       tick()
       return result

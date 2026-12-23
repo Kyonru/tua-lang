@@ -1,0 +1,130 @@
+local assets, runtime = arg[1], arg[2]
+package.path = runtime .. "/?.lua;" .. package.path
+local clicks, presented, outlined = 0, 0, 0
+local function noop() end
+love = {
+  mouse = {
+    isDown = function()
+      return true
+    end,
+    getPosition = function()
+      return 22, 12
+    end,
+  },
+  handlers = {
+    mousepressed = function()
+      clicks = clicks + 1
+    end,
+    mousereleased = function()
+      clicks = clicks + 1
+    end,
+  },
+  graphics = {
+    present = function()
+      presented = presented + 1
+    end,
+    push = noop,
+    pop = noop,
+    origin = noop,
+    setShader = noop,
+    setScissor = noop,
+    intersectScissor = noop,
+    setColor = noop,
+    setLineWidth = noop,
+    rectangle = function()
+      outlined = outlined + 1
+    end,
+  },
+}
+local originalLoadfile = loadfile
+loadfile = function(name)
+  if name == assets .. "/transport.lua" then
+    return function()
+      return function()
+        return noop
+      end
+    end
+  end
+  return originalLoadfile(name)
+end
+local function attach(categories)
+  return assert(loadfile(assets .. "/shim.lua"))(assets, 1, "test", { categories = categories })
+end
+local off = attach({})
+local Layout = require("tualayout")
+local original = Layout.box
+local plain = Layout.box()
+assert(not off.layouts and rawget(plain, "arrange") == nil)
+assert(not off.snapshot():find("layouts"))
+local inspect = attach({ layouts = true })
+local layouts = inspect.layouts
+assert(require("tualayout").box ~= original)
+local box = Layout.box
+assert(require("tualayout").box == box)
+layouts.frame()
+local calls = 0
+local first = Layout.box({
+  minWidth = 92,
+  height = Layout.fit,
+  measure = function()
+    calls = calls + 1
+    return 92, 50
+  end,
+})
+local second = Layout.box({ width = 80 })
+local root = Layout.stack({ children = { first, second }, padding = 5 })
+local viewport = Layout.rect(0, 0, 94, 60)
+local actual = Layout.inspect(root, viewport)
+local before = calls
+local stats = actual.stats
+local measured = stats.measured
+local sample = layouts.snapshot()
+assert(#sample.rows == 1 and not sample.detail)
+local rootId = sample.rows[1].id
+assert(layouts.command("open", rootId))
+sample = layouts.snapshot()
+assert(#sample.rows == 3)
+local firstId, secondId = sample.rows[2].id, sample.rows[3].id
+assert(layouts.command("select", firstId))
+local info = layouts.snapshot().detail
+local expected = actual.entries[2]
+assert(info.availableWidth == expected.width.available and info.minWidth == expected.width.minimum)
+assert(info.overflowX == 8 and info.measured == measured)
+assert(info.anchorX == expected.anchorX and info.requestedHeight == expected.height.requested)
+assert(calls == before and stats.measured == measured)
+local view = { bounds = Layout.rect(20, 10, 50, 30), clip = Layout.rect(20, 10, 30, 30), order = 3 }
+package.loaded.main = { layoutPresentation = { [first] = view } }
+local function pick(x)
+  layouts.command("pick", 0)
+  love.graphics.present()
+  love.handlers.mousepressed(x, 12, 1)
+  assert(not love.mouse.isDown(1) and love.mouse.isDown(1, 2))
+  love.handlers.mousereleased(x, 12, 1)
+  return layouts.snapshot().selected
+end
+assert(pick(22) == firstId, "explicit draw order")
+assert(pick(51) == secondId, "respect clip")
+assert(pick(15) == secondId, "respect presented bounds")
+assert(clicks == 0 and presented == 3 and outlined > 0)
+local baseline = outlined
+layouts.reset()
+love.graphics.present()
+love.handlers.mousepressed(0, 0, 1)
+love.handlers.mousereleased(0, 0, 1)
+assert(clicks == 2 and love.mouse.isDown(1) and outlined == baseline)
+assert(layouts.command("select", secondId))
+root:remove(second)
+root:arrange(viewport)
+assert(not layouts.snapshot().selected and not layouts.command("select", secondId))
+local many = {}
+for i = 1, 1000 do
+  many[i] = Layout.box()
+end
+local large = Layout.column({ children = many })
+large:arrange(viewport)
+local summary = layouts.snapshot()
+assert(#summary.rows == 2)
+layouts.command("open", summary.rows[2].id)
+local bounded = layouts.snapshot()
+assert(bounded.limited and #bounded.rows <= 80)
+io.write(inspect.snapshot(), "\n")
