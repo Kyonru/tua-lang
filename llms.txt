@@ -178,9 +178,13 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   checks, and lifecycle callbacks.
 - `input({...})` provides Baton-backed controls/pairs, LOVE key/gamepad source
   completion, polling, deadzones, and joystick support. Call `controls:update()`
-  once per frame. To catch short keyboard taps, also forward LÖVE events to
+  once per frame. Call `controls:attach()` once in `love.load` to capture short
+  keyboard, mouse, gamepad and joystick button taps and wheel events. Use
+  `controls:detach()` to stop. Alternatively, forward events manually, e.g.
   `controls:keypressed(key, scancode, repeated)` and `controls:keyreleased(key, scancode)`.
   A tap between updates can set both `pressed` and `released` for one frame.
+  Bind `wheel:up`, `wheel:down`, `wheel:left` or `wheel:right` for actions.
+  `controls:wheelDelta()` returns summed horizontal and vertical scroll.
 - `objectPool({...})` types factory results and supports `acquire`, `release`,
   `prewarm`, ownership/count inspection, cleanup, and `clear`.
 - Built-in `ECS` supplies typed components, worlds, systems, and queries
@@ -260,8 +264,11 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   `stack:switch(screen, ...)` to replace the top, `reset(screen, ...)` to replace
   the whole stack (quit to title from a pause overlay), `push`, `pop`, `current`,
   `depth`, `destroy`, `close`, and explicitly delegate LÖVE update/draw and
-  supported input callbacks. A change skips the rest of that frame's update; poll
-  `input` players in the host update.
+  supported raw input callbacks. For automatic input, set a screen's `controls`
+  to one `input({...})` player or a list of players. Read named actions from
+  the original player in the screen update. The stack attaches, polls, suspends
+  and detaches these players. Keep separate global controls in the host.
+  A change skips the rest of that frame's update and consumes transition edges.
   The top updates and draws by default; `drawBelow`, `updateBelow`, `inputBelow`
   enable underlying screens. `resize` reaches every open screen; `focus` and other
   events go to the top. Use `visit:defer(cleanup)` for reverse-order cleanup

@@ -32,7 +32,7 @@ function M.draw(state: string, score: number, best: number)
   love.graphics.printf("STARFALL", 0, M.title.y, width, "center", 0, 1, 1)
   if state == "title" then
     love.graphics.printf(
-      "Collect stars. Dodge meteors.\nPress Enter or A to start.",
+      "Collect stars. Dodge meteors.\nClick or press Enter or A to start.",
       0,
       M.title.y + 60,
       width,
@@ -40,7 +40,7 @@ function M.draw(state: string, score: number, best: number)
     )
   elseif state == "over" then
     love.graphics.printf(
-      "Game over. Press Enter or A to play again.",
+      "Game over. Click or press Enter or A to play again.",
       0,
       M.title.y + 60,
       width,

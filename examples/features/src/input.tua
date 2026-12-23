@@ -5,7 +5,9 @@ local controls = input({
     right = { "key:right", "key:d", "axis:leftx+" },
     up = { "key:up", "key:w", "axis:lefty-" },
     down = { "key:down", "key:s", "axis:lefty+" },
-    confirm = { "key:return", "key:space", "button:a" },
+    confirm = { "key:return", "key:space", "mouse:1", "button:a" },
+    nextItem = { "wheel:down" },
+    previousItem = { "wheel:up" },
   },
   pairs = {
     move = { "left", "right", "up", "down" },
@@ -13,7 +15,10 @@ local controls = input({
   deadzone = 0.25,
 })
 
+-- Forward a scroll event here so the tour leaves the host callbacks alone.
+controls:wheelmoved(0, -0.5)
 controls:update()
+local scrollX, scrollY = controls:wheelDelta()
 -- Controls return one number; directional pairs return x and y.
 local confirm = controls:get("confirm")
 local moveX, moveY = controls:get("move")
@@ -28,4 +33,7 @@ return {
   moveY = moveY,
   activeDevice = activeDevice,
   justConfirmed = justConfirmed,
+  nextItem = controls:pressed("nextItem"),
+  scrollX = scrollX,
+  scrollY = scrollY,
 }

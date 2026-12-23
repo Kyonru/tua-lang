@@ -8,7 +8,7 @@ local controls = input({
     right = { "key:right", "key:d", "axis:leftx+" },
     up = { "key:up", "key:w", "axis:lefty-" },
     down = { "key:down", "key:s", "axis:lefty+" },
-    start = { "key:return", "key:space", "button:a" },
+    start = { "key:return", "key:space", "mouse:1", "button:a" },
   },
   pairs = {
     move = { "left", "right", "up", "down" },

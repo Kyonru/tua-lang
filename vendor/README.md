@@ -25,8 +25,9 @@ generated project output.
 - `runtime/tuastore.lua` is Tua's explicit typed runtime-state store used by
   `store({...})`. It has no LOVE or filesystem dependency.
 - `runtime/baton.lua` is Andrew Minnich's MIT-licensed Baton v1.0.2 runtime used
-  by `input({...})`. Tua adds optional keyboard event forwarding and pointer
-  tracking alongside typing, completion, validation and build integration.
+  by `input({...})`. Tua adds optional button and wheel event forwarding,
+  shared LÖVE callbacks and pointer tracking alongside typing, completion,
+  validation and build integration.
 
 - `runtime/tuatween.lua` is rxi's MIT-licensed flux 0.1.5 (commit
   `bb330231b87eabf84fbd68322f13a6320db30a41`) with LuaDoc types and a typed

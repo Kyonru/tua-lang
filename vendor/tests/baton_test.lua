@@ -66,6 +66,14 @@ assert(positionReads == 3)
 assert(x == 14 and y == 17)
 assert(dx == 4 and dy == -3)
 assert(controls:getActiveDevice() == "kbm")
+assert(not controls:down("aimRight"), "polling alone still filters by active device")
+controls:attach()
+controls:update()
+mouseX = 18
+controls:update()
+assert(controls:getActiveDevice() == "kbm")
+assert(controls:get("aimRight") == 0.75 and not controls:released("aimRight"))
+controls:detach()
 
 local held = {}
 love.keyboard.isDown = function(key)
@@ -184,5 +192,162 @@ mixed:keypressed("d")
 mixed:keyreleased("d")
 mixed:update()
 assert(mixed:get("aim") == 0.75 and not mixed:pressed("aim") and not mixed:released("aim"))
+
+local mouseHeld, rawHeld, mappedHeld = {}, {}, {}
+love.mouse.isDown = function(button)
+  return mouseHeld[button] == true
+end
+joystick.isDown = function(_, button)
+  return rawHeld[button] == true
+end
+joystick.isGamepadDown = function(_, button)
+  return mappedHeld[button] == true
+end
+
+local devices = baton.new({
+  joystick = joystick,
+  controls = {
+    fire = { "mouse:1", "button:a", "button:2", "key:space" },
+    raw = { "button:02" },
+    click = { "mouse:+1" },
+    up = { "wheel:up" },
+    down = { "wheel:down" },
+    left = { "wheel:left" },
+    right = { "wheel:right" },
+    shared = { "wheel:up", "key:space" },
+  },
+  pairs = { pan = { "left", "right", "up", "down" } },
+  pointer = true,
+})
+
+local function assertTap(name)
+  assert(devices:pressed(name) and devices:released(name) and not devices:down(name), name)
+end
+
+local other = {}
+devices:gamepadpressed(other, "a")
+devices:gamepadreleased(other, "a")
+devices:joystickpressed(other, 2)
+devices:joystickreleased(other, 2)
+devices:update()
+assert(not devices:pressed("fire") and devices:getActiveDevice() == "none")
+devices:mousepressed(1)
+devices:mousereleased(1)
+assert(not devices:pressed("fire"))
+devices:update()
+assertTap("fire")
+assertTap("click")
+assert(devices:getActiveDevice() == "kbm")
+devices:gamepadpressed(joystick, "a")
+devices:gamepadreleased(joystick, "a")
+devices:update()
+assertTap("fire")
+assert(not devices:pressed("raw") and devices:getActiveDevice() == "joy")
+devices:joystickpressed(joystick, 2)
+devices:joystickreleased(joystick, 2)
+devices:update()
+assertTap("fire")
+assertTap("raw")
+devices:update()
+assert(not devices:pressed("fire") and not devices:released("fire"))
+
+-- Both raw and mapped callbacks can describe one physical button.
+mappedHeld.a, rawHeld[2] = true, true
+devices:gamepadpressed(joystick, "a")
+devices:joystickpressed(joystick, 2)
+devices:update()
+assert(devices:down("fire") and devices:pressed("fire") and not devices:released("fire"))
+rawHeld[2] = false
+devices:joystickreleased(joystick, 2)
+devices:update()
+assert(devices:down("fire") and not devices:pressed("fire") and not devices:released("fire"))
+
+-- Keep the action down across a handoff between devices.
+mouseHeld[1] = true
+devices:mousepressed(1)
+devices:update()
+assert(devices:down("fire") and not devices:pressed("fire") and not devices:released("fire"))
+mouseHeld[1] = false
+devices:mousereleased(1)
+devices:update()
+assert(devices:down("fire") and not devices:pressed("fire") and not devices:released("fire"))
+mappedHeld.a = false
+devices:gamepadreleased(joystick, "a")
+devices:update()
+assert(not devices:down("fire") and devices:released("fire"))
+
+local function checkScroll(expectedX, expectedY)
+  local x, y = devices:wheelDelta()
+  assert(x == expectedX and y == expectedY)
+end
+
+held.space = true
+devices:keypressed("space")
+devices:update()
+devices:wheelmoved(0, 0)
+devices:wheelmoved(-0.25, 0.5)
+devices:wheelmoved(1.5, -0.5)
+checkScroll(0, 0)
+devices:update()
+checkScroll(1.25, 0)
+for _, name in ipairs({ "up", "down", "left", "right", "pan" }) do
+  assertTap(name)
+end
+assert(devices:down("shared") and not devices:pressed("shared") and not devices:released("shared"))
+held.space = false
+devices:keyreleased("space")
+devices:update()
+checkScroll(0, 0)
+assert(not devices:pressed("pan") and not devices:released("pan"))
+
+-- Attaching is idempotent and preserves arbitrary callback arguments and results.
+local calls = 0
+local function existing(x, y, button, touch, presses)
+  assert(x == 23 and y == 41 and button == 1 and touch and presses == 2)
+  calls = calls + 1
+  return "handled", nil, 42
+end
+love.mousepressed = existing
+local second = baton.new({ controls = { shoot = { "mouse:1", "button:a" } } })
+devices:attach()
+local wrapper = love.mousepressed
+devices:attach()
+second:attach()
+assert(love.mousepressed == wrapper)
+local result, middle, last = love.mousepressed(23, 41, 1, true, 2)
+assert(result == "handled" and middle == nil and last == 42 and calls == 1)
+love.mousereleased(23, 41, 1, true, 2)
+love.wheelmoved(0, 0.25)
+devices:update()
+second:update()
+assertTap("fire")
+assert(second:pressed("shoot") and second:released("shoot"))
+checkScroll(0, 0.25)
+devices:detach()
+devices:detach()
+assert(love.mousepressed == wrapper)
+love.mousepressed(23, 41, 1, true, 2)
+love.mousereleased(23, 41, 1, true, 2)
+devices:update()
+second:update()
+assert(not devices:pressed("fire") and second:pressed("shoot") and calls == 2)
+love.gamepadpressed(joystick, "a")
+love.gamepadreleased(joystick, "a")
+second:update()
+assert(not second:pressed("shoot"), "a player without a joystick ignores controller events")
+local replacement = function() end
+love.keyreleased = replacement
+second:detach()
+assert(love.mousepressed == existing and not love.wheelmoved and love.keyreleased == replacement)
+devices:attach()
+love.joystickpressed(joystick, 2)
+love.joystickreleased(joystick, 2)
+love.gamepadpressed(joystick, "a")
+love.gamepadreleased(joystick, "a")
+devices:update()
+assertTap("raw")
+assertTap("fire")
+devices:detach()
+assert(not love.joystickpressed and love.mousepressed == existing)
 
 return true

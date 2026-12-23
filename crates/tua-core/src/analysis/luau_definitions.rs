@@ -1142,8 +1142,12 @@ pub(super) const SPRITE_DEFINITION: &str =
 
 fn generate_input_enum_definitions() -> Result<String, String> {
     let mut source = String::new();
-    let mut suggestions =
-        BTreeSet::from(["key:", "sc:", "axis:", "button:", "mouse:", "hat:"].map(str::to_owned));
+    let mut suggestions = BTreeSet::from(
+        [
+            "key:", "sc:", "axis:", "button:", "mouse:", "wheel:", "hat:",
+        ]
+        .map(str::to_owned),
+    );
     for (catalog, alias, prefix) in [
         ("KeyConstant", "TuaInputKey", "key"),
         ("Scancode", "TuaInputScancode", "sc"),
@@ -1179,6 +1183,8 @@ fn generate_input_enum_definitions() -> Result<String, String> {
             }
         }
     }
+    suggestions
+        .extend(["up", "down", "left", "right"].map(|direction| format!("wheel:{direction}")));
     suggestions.extend((1..=5).map(|button| format!("mouse:{button}")));
     let suggestions = suggestions
         .iter()
@@ -1912,6 +1918,10 @@ fn luau_game_catalog_input_source_enum_and_runtime_contract() {
         "axis:leftx-",
         "button:a",
         "mouse:5",
+        "wheel:up",
+        "wheel:down",
+        "wheel:left",
+        "wheel:right",
         "hat:1u",
     ] {
         assert!(enums.contains(&format!("\"{value}\"")), "{value}");
@@ -3055,6 +3065,17 @@ controls:keypressed("return", "return", false)
 controls:keyreleased("return", "return")
 controls:keypressed("space")
 controls:keyreleased("space")
+controls:attach()
+controls:detach()
+controls:mousepressed(1)
+controls:mousereleased(1)
+controls:gamepadpressed(joysticks[1], "a")
+controls:gamepadreleased(joysticks[1], "a")
+controls:joystickpressed(joysticks[1], 1)
+controls:joystickreleased(joysticks[1], 1)
+local scroll = input({ controls = { zoom = { "wheel:up", "wheel:down", "wheel:left", "wheel:right" } } })
+scroll:wheelmoved(0, 0.25)
+local dx: number, dy: number = scroll:wheelDelta()
 return first, multi, keys, scans, controls:get("confirm")
 "#,
         );
@@ -3078,6 +3099,11 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
 local controls = input({ controls = { confirm = { "key:space" } } })
 controls:keypressed("space", "space", 1)
 controls:keyreleased(false)
+controls:mousepressed("1")
+controls:gamepadpressed(love.joystick.getJoysticks()[1], 1)
+controls:joystickreleased(1, 2)
+controls:wheelmoved(1, false)
+input({ controls = { zoom = { "wheel:sideways" } } })
 "#,
         );
         let invalid = host
@@ -3086,7 +3112,7 @@ controls:keyreleased(false)
         assert_eq!(invalid.analysis.status, LuauStatus::Checked);
         assert_eq!(
             invalid.analysis.diagnostics.len(),
-            8,
+            13,
             "{:?}",
             invalid.analysis.diagnostics
         );

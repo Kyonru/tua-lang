@@ -154,8 +154,8 @@ function Player:_init(config)
 end
 
 function Player:_setActiveDevice()
-  if self._keyboardActivity then
-    self._activeDevice = 'kbm'
+  if self._eventDevice then
+    self._activeDevice = self._eventDevice
   end
   if self._activeDevice == 'joy' and not self.config.joystick then
     self._activeDevice = 'none'
@@ -179,36 +179,48 @@ end
 
 function Player:_getControlRawValue(control)
   local rawValue = 0
-  local keys = self._keyState
+  local buttons = self._buttons
+  local multiple = #control.sources > 1
   for _, source in ipairs(control.sources) do
-    local sourceType, value = parseSource(source)
-    if sourceFunction.keyboardMouse[sourceType] and self._activeDevice == 'kbm' then
-      if sourceFunction.keyboardMouse[sourceType](value) == 1 then
-        if not keys or #control.sources == 1 then
-          return 1
-        end
-        -- Remember all held alternatives for the next batch of callbacks.
-        if sourceType ~= 'mouse' then
-          keys[source] = 1
-        end
-        rawValue = 1
+    local kind, name = parseSource(source)
+    local keyboard = sourceFunction.keyboardMouse[kind]
+    local controller = sourceFunction.joystick[kind]
+    local value = 0
+    -- A device change is not a release. Keep all forwarded bindings
+    -- sampled, including a controller held while the mouse is moving.
+    if keyboard and (self._tracksEvents or self._activeDevice == 'kbm') then
+      value = keyboard(name)
+    elseif
+      controller
+      and self.config.joystick
+      and (self._tracksEvents or self._activeDevice == 'joy')
+    then
+      value = controller(self.config.joystick, name)
+    end
+    rawValue = rawValue + value
+    -- Keep alternatives held before the first callback, including a stick
+    -- that stays engaged while a player taps the keyboard.
+    if multiple and value > 0 then
+      if not buttons then
+        buttons = {}
+        self._buttons = buttons
       end
-    elseif sourceFunction.joystick[sourceType] and self._activeDevice == 'joy' then
-      rawValue = rawValue + sourceFunction.joystick[sourceType](self.config.joystick, value)
-      if rawValue >= 1 then
-        return 1
-      end
+      buttons[source] = value
     end
   end
-  return rawValue
+  return rawValue >= 1 and 1 or rawValue
 end
 
 function Player:_updateControls()
-  local keys = self._keyState
-  if keys then
-    for source in pairs(keys) do
-      keys[source] = nil
+  local buttons = self._buttons
+  if buttons then
+    for source in pairs(buttons) do
+      buttons[source] = nil
     end
+  end
+  if self._pendingX then
+    self._wheelX, self._wheelY = self._pendingX, self._pendingY
+    self._pendingX, self._pendingY = 0, 0
   end
   for _, control in pairs(self._controls) do
     control.rawValue = self:_getControlRawValue(control)
@@ -259,49 +271,42 @@ local function publishEdges(state)
   end
 end
 
--- Match both key and scancode in a single transition. A second binding
--- can keep the action held after the first binding is released. Keyboard
--- polling can already see later events, so use the last poll plus callbacks.
-local function remainingValue(self, control, keys)
-  local joystick = self.config.joystick
-  local analog = 0
+-- Polling here could see a later event in the same batch. Use the last
+-- snapshot plus the callbacks so far to distinguish overlapping bindings.
+local function remainingValue(control, buttons)
+  local value = 0
   for _, source in ipairs(control.sources) do
-    local held = keys[source]
-    if held == nil then
-      local kind, name = parseSource(source)
-      if kind == 'mouse' then
-        held = sourceFunction.keyboardMouse.mouse(name)
-      elseif joystick and sourceFunction.joystick[kind] then
-        analog = analog + sourceFunction.joystick[kind](joystick, name)
-      end
-    end
-    if held == 1 then
-      return 1
-    end
+    value = value + (buttons[source] or 0)
   end
-  return math.min(analog, 1)
+  return math.min(value, 1)
 end
 
-local function forwardKey(self, key, scancode, value)
-  local logical = 'key:' .. key
-  local physical = scancode and 'sc:' .. scancode
-  local keys = self._keyState
+local function matches(source, binding, alias)
+  if type(alias) == 'number' then
+    local kind, name = parseSource(source)
+    return kind == binding and tonumber(name) == alias
+  end
+  return source == binding or source == alias
+end
+
+local function forward(self, device, value, binding, alias)
+  local buttons = self._buttons
   local matched = false
   for _, control in pairs(self._controls) do
     local affected = false
     for _, source in ipairs(control.sources) do
-      if source == logical or source == physical then
-        if not keys then
-          keys = {}
-          self._keyState = keys
+      if matches(source, binding, alias) then
+        if not buttons then
+          buttons = {}
+          self._buttons = buttons
         end
-        keys[source] = value
+        buttons[source] = value
         affected = true
       end
     end
     if affected then
       matched = true
-      local raw = value == 1 and 1 or remainingValue(self, control, keys)
+      local raw = value == 1 and 1 or remainingValue(control, buttons)
       control.eventRaw = raw
       recordEdge(control, raw > 0 and raw >= self.config.deadzone)
     end
@@ -309,9 +314,10 @@ local function forwardKey(self, key, scancode, value)
   if not matched then
     return
   end
-  self._hasKeyEvents = true
+  self._tracksEvents = true
+  self._hasEvents = true
   if value > self.config.deadzone then
-    self._keyboardActivity = true
+    self._eventDevice = device
   end
   for _, pair in pairs(self._pairs) do
     local names = pair.controls
@@ -332,12 +338,131 @@ end
 
 function Player:keypressed(key, scancode, repeated)
   if not repeated then
-    forwardKey(self, key, scancode, 1)
+    forward(self, 'kbm', 1, 'key:' .. key, scancode and 'sc:' .. scancode)
   end
 end
 
 function Player:keyreleased(key, scancode)
-  forwardKey(self, key, scancode, 0)
+  forward(self, 'kbm', 0, 'key:' .. key, scancode and 'sc:' .. scancode)
+end
+
+function Player:mousepressed(button)
+  forward(self, 'kbm', 1, 'mouse', button)
+end
+
+function Player:mousereleased(button)
+  forward(self, 'kbm', 0, 'mouse', button)
+end
+
+function Player:gamepadpressed(joystick, button)
+  if joystick and joystick == self.config.joystick then
+    forward(self, 'joy', 1, 'button:' .. button)
+  end
+end
+
+function Player:gamepadreleased(joystick, button)
+  if joystick and joystick == self.config.joystick then
+    forward(self, 'joy', 0, 'button:' .. button)
+  end
+end
+
+-- LÖVE names mapped buttons and numbers raw joystick buttons.
+function Player:joystickpressed(joystick, button)
+  if joystick and joystick == self.config.joystick then
+    forward(self, 'joy', 1, 'button', button)
+  end
+end
+
+function Player:joystickreleased(joystick, button)
+  if joystick and joystick == self.config.joystick then
+    forward(self, 'joy', 0, 'button', button)
+  end
+end
+
+local function scroll(self, binding)
+  forward(self, 'kbm', 1, binding)
+  forward(self, 'kbm', 0, binding)
+end
+
+function Player:wheelmoved(x, y)
+  if x == 0 and y == 0 then
+    return
+  end
+  self._pendingX = (self._pendingX or 0) + x
+  self._pendingY = (self._pendingY or 0) + y
+  if x ~= 0 then
+    scroll(self, x > 0 and 'wheel:right' or 'wheel:left')
+  end
+  if y ~= 0 then
+    scroll(self, y > 0 and 'wheel:up' or 'wheel:down')
+  end
+end
+
+function Player:wheelDelta()
+  return self._wheelX or 0, self._wheelY or 0
+end
+
+-- One set of wrappers per LÖVE instance. Keep the original arguments and
+-- return values intact, including coordinates and the touch flag on clicks.
+local callbacks = {
+  'keypressed',
+  'keyreleased',
+  'mousepressed',
+  'mousereleased',
+  'gamepadpressed',
+  'gamepadreleased',
+  'joystickpressed',
+  'joystickreleased',
+  'wheelmoved',
+}
+local attached
+
+local function wrap(players, name, previous)
+  local mouse = name == 'mousepressed' or name == 'mousereleased'
+  return function(...)
+    for player in pairs(players) do
+      if mouse then
+        player[name](player, select(3, ...))
+      else
+        player[name](player, ...)
+      end
+    end
+    if previous then
+      return previous(...)
+    end
+  end
+end
+
+function Player:attach()
+  if not attached then
+    local players = setmetatable({}, { __mode = 'k' })
+    attached = { players = players, previous = {}, wrappers = {} }
+    for _, name in ipairs(callbacks) do
+      attached.previous[name] = love[name]
+      local callback = wrap(players, name, love[name])
+      attached.wrappers[name] = callback
+      love[name] = callback
+    end
+  end
+  self._tracksEvents = true
+  self._attached = true
+  attached.players[self] = true
+end
+
+function Player:detach()
+  if not attached or not attached.players[self] then
+    return
+  end
+  self._attached, self._tracksEvents = nil, nil
+  attached.players[self] = nil
+  if not next(attached.players) then
+    for _, name in ipairs(callbacks) do
+      if love[name] == attached.wrappers[name] then
+        love[name] = attached.previous[name]
+      end
+    end
+    attached = nil
+  end
 end
 
 function Player:_updatePairs()
@@ -352,9 +477,9 @@ function Player:_updatePairs()
     pair.pressed = pair.down and not pair.downPrevious
     pair.released = not pair.down and pair.downPrevious
   end
-  if self._hasKeyEvents then
-    self._hasKeyEvents = nil
-    self._keyboardActivity = nil
+  if self._hasEvents then
+    self._hasEvents = nil
+    self._eventDevice = nil
     for _, control in pairs(self._controls) do
       publishEdges(control)
     end
@@ -379,6 +504,57 @@ function Player:_updateWithPointer()
   end
   self:_updateControls()
   self:_updatePairs()
+end
+
+-- Sample into a separate player only on entry. If another player fails
+-- to poll, the current visit still owns all its buffered input.
+function Player:_prepareScreenInput()
+  local sample = setmetatable({
+    config = self.config,
+    update = self.update,
+    _activeDevice = self._activeDevice,
+    _pointerX = self._pointerX,
+    _pointerY = self._pointerY,
+    _tracksEvents = true,
+  }, Player)
+  sample:_initControls()
+  sample:_initPairs()
+  sample:update()
+  return sample
+end
+
+-- Baseline held values on entry without publishing any transition edges.
+function Player:_screenInput(active, sample)
+  if sample then
+    self._controls, self._pairs = sample._controls, sample._pairs
+    self._activeDevice, self._buttons = sample._activeDevice, sample._buttons
+    self._pointerX, self._pointerY = sample._pointerX, sample._pointerY
+  elseif active then
+    self._tracksEvents = true
+    self:update()
+  else
+    self._activeDevice = 'none'
+    self._buttons = nil
+  end
+  self._hasEvents, self._eventDevice = nil, nil
+  self._pendingX, self._pendingY = nil, nil
+  self._wheelX, self._wheelY = nil, nil
+  self._pointerDX, self._pointerDY = 0, 0
+  for _, control in pairs(self._controls) do
+    if not active then
+      control.rawValue, control.value, control.down = 0, 0, false
+    end
+    control.pressed, control.released = false, false
+    control.eventDown, control.eventRaw = nil, nil
+    control.eventPressed, control.eventReleased = nil, nil
+  end
+  for _, pair in pairs(self._pairs) do
+    if not active then
+      pair.rawX, pair.rawY, pair.x, pair.y, pair.down = 0, 0, 0, 0, false
+    end
+    pair.pressed, pair.released = false, false
+    pair.eventDown, pair.eventPressed, pair.eventReleased = nil, nil, nil
+  end
 end
 
 function Player:pointer()

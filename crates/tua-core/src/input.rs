@@ -108,6 +108,81 @@ fn input_type(spec: &InputSpec) -> Type {
         ("keypressed", key_event_method(true)),
         ("keyreleased", key_event_method(false)),
         (
+            "mousepressed",
+            method_field(
+                [("self", Type::Any), ("button", Type::number())],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "mousereleased",
+            method_field(
+                [("self", Type::Any), ("button", Type::number())],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "gamepadpressed",
+            method_field(
+                [
+                    ("self", Type::Any),
+                    ("joystick", Type::alias("Joystick")),
+                    ("button", Type::string()),
+                ],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "gamepadreleased",
+            method_field(
+                [
+                    ("self", Type::Any),
+                    ("joystick", Type::alias("Joystick")),
+                    ("button", Type::string()),
+                ],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "joystickpressed",
+            method_field(
+                [
+                    ("self", Type::Any),
+                    ("joystick", Type::alias("Joystick")),
+                    ("button", Type::number()),
+                ],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "joystickreleased",
+            method_field(
+                [
+                    ("self", Type::Any),
+                    ("joystick", Type::alias("Joystick")),
+                    ("button", Type::number()),
+                ],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "wheelmoved",
+            method_field(
+                [
+                    ("self", Type::Any),
+                    ("x", Type::number()),
+                    ("y", Type::number()),
+                ],
+                [Type::nil()],
+            ),
+        ),
+        (
+            "wheelDelta",
+            method_field([("self", Type::Any)], [Type::number(), Type::number()]),
+        ),
+        ("attach", method_field([("self", Type::Any)], [Type::nil()])),
+        ("detach", method_field([("self", Type::Any)], [Type::nil()])),
+        (
             "get",
             method_field(
                 [("self", Type::Any), ("name", name_type.clone())],

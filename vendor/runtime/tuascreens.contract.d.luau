@@ -6,7 +6,16 @@ export type ScreenVisit = {
   isClosed: (self: ScreenVisit) -> boolean,
 }
 
+-- A lifecycle view accepts players with different exact action names.
+-- Keep reading actions through the original, precisely typed player.
+export type ScreenInput = {
+  read attach: (self: never) -> (),
+  read detach: (self: never) -> (),
+  read update: (self: never) -> (),
+}
+
 export type Screen<Args...> = {
+  read controls: (ScreenInput | { ScreenInput })?,
   read enter: ((ScreenVisit, Args...) -> ())?,
   read init: (() -> ())?,
   read leave: ((ScreenVisit) -> ())?,

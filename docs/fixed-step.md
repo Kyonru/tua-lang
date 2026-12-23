@@ -53,7 +53,7 @@ forward frame input or other values to a reusable callback.
 
 ## Preserve input between ticks
 
-[Forward keyboard events](input.md#catch-short-keyboard-taps) to catch a
+[Forward keyboard events](input.md#forward-events-manually) to catch a
 tap between frames. Poll once per frame, then queue the action before
 advancing the simulation. This preserves the press even if that frame runs
 zero simulation ticks.

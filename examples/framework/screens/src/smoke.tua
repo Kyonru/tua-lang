@@ -10,19 +10,23 @@ local smoke = {
 }
 local paused = false
 
-local function press(key: string)
-  stack:keypressed(key, key, false)
+local function press(key: "return" | "space" | "escape" | "r" | "t")
+  local pressed = assert(love.keypressed)
+  local released = assert(love.keyreleased)
+  pressed(key, key, false)
+  released(key, key)
+  stack:update(0)
 end
 
 -- The first frame stops on the pause overlay, so LÖVE draws it over the game.
 local function playAndPause()
+  stack:update(0) -- Consume the frame that opened the title.
   press("return")
-  stack:update(1)
   assert(session.elapsed == 0)
   stack:update(1)
   press("escape")
   assert(stack:depth() == 2 and session.activeVisits == 1)
-  stack:update(1)
+  press("space") -- The game underneath must ignore this tap.
   stack:update(1)
   assert(session.elapsed == 1)
 end
@@ -30,7 +34,8 @@ end
 local function finish()
   local routes = assert(flow.routes)
   press("return")
-  assert(stack:depth() == 1 and session.elapsed == 1)
+  stack:update(0)
+  assert(stack:depth() == 1 and stack:current() == routes.game and session.elapsed == 1)
   for _ = 1, 100 do
     press("r")
     assert(session.activeVisits == 1 and session.elapsed == 0)

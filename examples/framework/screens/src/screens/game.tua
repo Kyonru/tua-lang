@@ -5,7 +5,16 @@ local ui = require("ui")
 local ROUND_SECONDS = 6
 local SPEED = 85
 
+local controls = input({
+  controls = {
+    pause = { "key:escape" },
+    restart = { "key:r" },
+    finish = { "key:space" },
+  },
+})
+
 local game: Screen<number> = {
+  controls = controls,
   enter = function(visit: ScreenVisit, round: number)
     session.round = round
     session.elapsed = 0
@@ -15,9 +24,17 @@ local game: Screen<number> = {
     end)
   end,
   update = function(dt: number)
-    session.elapsed += dt
-    if session.elapsed >= ROUND_SECONDS then
+    if controls:pressed("pause") then
+      flow.pause()
+    elseif controls:pressed("restart") then
+      flow.restart(session.round)
+    elseif controls:pressed("finish") then
       flow.finish(session.round)
+    else
+      session.elapsed += dt
+      if session.elapsed >= ROUND_SECONDS then
+        flow.finish(session.round)
+      end
     end
   end,
   draw = function()
@@ -29,15 +46,6 @@ local game: Screen<number> = {
     love.graphics.rectangle("fill", 32, 212, ROUND_SECONDS * SPEED, 3)
     love.graphics.setColor(0.66, 0.86, 0.72)
     love.graphics.circle("fill", 32 + session.elapsed * SPEED, 213, 12)
-  end,
-  keypressed = function(key: string)
-    if key == "escape" then
-      flow.pause()
-    elseif key == "r" then
-      flow.restart(session.round)
-    elseif key == "space" then
-      flow.finish(session.round)
-    end
   end,
   focus = function(focused: boolean)
     if not focused then

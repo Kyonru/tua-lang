@@ -18,6 +18,7 @@ fn screens_example_packages_and_optionally_runs_with_love() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     for file in [
+        "baton.lua",
         "tuascreens.lua",
         "tuascope.lua",
         "flow.lua",

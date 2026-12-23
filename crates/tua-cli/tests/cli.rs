@@ -6726,6 +6726,11 @@ fn build_writes_baton_runtime_when_input_helper_is_used() {
 })
 controls:keypressed("return", "return", false)
 controls:keyreleased("return", "return")
+controls:attach()
+controls:mousepressed(1)
+controls:mousereleased(1)
+controls:wheelmoved(1, 0)
+controls:detach()
 return controls
 "#,
     )
@@ -6752,6 +6757,23 @@ return controls
     assert!(runtime.contains("function Player:pressed(name)"));
     assert!(runtime.contains("function Player:keypressed("));
     assert!(runtime.contains("function Player:keyreleased("));
+    for method in [
+        "attach",
+        "detach",
+        "mousepressed",
+        "mousereleased",
+        "gamepadpressed",
+        "gamepadreleased",
+        "joystickpressed",
+        "joystickreleased",
+        "wheelmoved",
+        "wheelDelta",
+    ] {
+        assert!(
+            runtime.contains(&format!("function Player:{method}(")),
+            "{method}"
+        );
+    }
 }
 
 #[test]

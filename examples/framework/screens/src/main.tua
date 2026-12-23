@@ -1,4 +1,4 @@
--- Connects LÖVE to the game: it registers the screens and forwards callbacks.
+-- Connects LÖVE to the game: it registers the screens and forwards focus changes.
 local flow = require("flow")
 local smoke = require("smoke")
 local transition = require("transition")
@@ -27,12 +27,6 @@ end
 
 function love.draw()
   transition.draw(stack)
-end
-
-function love.keypressed(key: string, scancode: string, repeated: boolean)
-  if not repeated then
-    stack:keypressed(key, scancode, repeated)
-  end
 end
 
 function love.focus(focused: boolean)
