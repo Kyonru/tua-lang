@@ -3,7 +3,7 @@ use super::{key, paint, Level, Marker};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -30,6 +30,8 @@ struct EntityRule {
     heading: Option<String>,
     #[serde(default)]
     numbers: Vec<String>,
+    #[serde(default)]
+    refs: Vec<String>,
     points: Option<String>,
 }
 #[derive(Deserialize)]
@@ -55,12 +57,14 @@ struct Cover {
 #[serde(rename_all = "camelCase")]
 struct Project {
     json_version: String,
+    dummy_world_iid: Option<String>,
     levels: Vec<Entry>,
     #[serde(default)]
     worlds: Vec<World>,
 }
 #[derive(Deserialize)]
 struct World {
+    iid: Option<String>,
     levels: Vec<Entry>,
 }
 #[derive(Deserialize)]
@@ -178,6 +182,7 @@ impl Entity {
         }
         Ok(Marker {
             numbers,
+            refs: BTreeMap::new(),
             id: self.iid.clone(),
             prefab: rule.prefab.clone(),
             column: x as u32,
@@ -219,13 +224,39 @@ impl Entity {
     }
 }
 impl Source {
-    pub(super) fn has_numbers(&self) -> bool {
-        self.entities.as_ref().is_some_and(|entities| {
-            entities
-                .prefabs
-                .values()
-                .any(|rule| !rule.numbers.is_empty())
-        })
+    // Derive the type from the manifest even when no instances are placed.
+    // A present table guarantees only the keys common to every rule emitting it.
+    pub(super) fn placement_fields(&self) -> String {
+        let Some(entities) = &self.entities else {
+            return String::new();
+        };
+        let mut fields = String::new();
+        for (name, ty) in [("numbers", "number"), ("refs", "string")] {
+            let mut counts = BTreeMap::new();
+            let mut tables = 0;
+            for rule in entities.prefabs.values() {
+                let keys = if name == "refs" {
+                    &rule.refs
+                } else {
+                    &rule.numbers
+                };
+                if !keys.is_empty() {
+                    tables += 1;
+                    for key in keys {
+                        *counts.entry(key).or_insert(0) += 1;
+                    }
+                }
+            }
+            if tables > 0 {
+                fields.push_str(&format!(", {name}: {{ "));
+                for (key, count) in counts {
+                    let optional = if count == tables { "" } else { "?" };
+                    fields.push_str(&format!("[\"{key}\"]: {ty}{optional}, "));
+                }
+                fields.push_str(&format!("[string]: {ty}? }}?"));
+            }
+        }
+        fields
     }
 
     pub(super) fn describe(&self, report: &mut String) {
@@ -251,11 +282,19 @@ impl Source {
         }
         if let Some(entities) = &self.entities {
             for rule in entities.prefabs.values() {
-                let mut names = std::collections::BTreeSet::new();
+                let mut names = BTreeSet::new();
                 for name in &rule.numbers {
                     if !key(name) || !names.insert(name) {
                         return Err(format!(
                             "{}: invalid or duplicate numeric field {name:?}",
+                            rule.prefab
+                        ));
+                    }
+                }
+                for name in &rule.refs {
+                    if !key(name) || !names.insert(name) {
+                        return Err(format!(
+                            "{}: invalid or duplicate reference field {name:?}",
                             rule.prefab
                         ));
                     }
@@ -282,7 +321,7 @@ impl Source {
         inputs: &[PathBuf],
     ) -> Result<(), String> {
         let mut path = paint::resolve(root, &self.source, inputs)?;
-        let project: Project = file(&path)?;
+        let mut project: Project = file(&path)?;
         if project.json_version != "1.5.3" {
             return Err(format!(
                 "{}: unsupported LDtk version {:?}, expected 1.5.3",
@@ -293,9 +332,13 @@ impl Source {
         let mut matches = project
             .levels
             .into_iter()
-            .chain(project.worlds.into_iter().flat_map(|w| w.levels))
-            .filter(|v| v.identifier == self.level);
-        let mut entry = matches
+            .map(|level| (project.dummy_world_iid.as_deref(), level))
+            .chain(project.worlds.iter_mut().flat_map(|w| {
+                let world = w.iid.as_deref();
+                w.levels.drain(..).map(move |level| (world, level))
+            }))
+            .filter(|(_, level)| level.identifier == self.level);
+        let (world, mut entry) = matches
             .next()
             .ok_or_else(|| format!("{}: missing level {:?}", path.display(), self.level))?;
         if matches.next().is_some() {
@@ -328,10 +371,45 @@ impl Source {
                     return Err(err(format!("invalid prefab {:?}", rule.prefab)));
                 }
             }
-            for e in entities {
-                if let Some(rule) = config.prefabs.get(&e.name) {
-                    level.markers.push(e.marker(rule, &g, level).map_err(&err)?);
+            // Resolve after indexing the mapped layer so forward references
+            // work and an unrelated marker with a matching ID cannot bind.
+            let mut mapped = BTreeSet::new();
+            if config.prefabs.values().any(|rule| !rule.refs.is_empty()) {
+                mapped.extend(
+                    entities
+                        .iter()
+                        .filter(|e| config.prefabs.contains_key(&e.name))
+                        .map(|e| e.iid.as_str()),
+                );
+            }
+            for e in &entities {
+                let Some(rule) = config.prefabs.get(&e.name) else {
+                    continue;
+                };
+                let mut marker = e.marker(rule, &g, level).map_err(&err)?;
+                for name in &rule.refs {
+                    let field = e.field(name).map_err(&err)?;
+                    let target = &field.value;
+                    let invalid = || {
+                        err(format!(
+                            "{}.{name}: expected an EntityRef to a mapped entity in this layer",
+                            e.iid
+                        ))
+                    };
+                    let id = target["entityIid"].as_str().ok_or_else(invalid)?;
+                    if field.kind != "EntityRef"
+                        || world.is_none()
+                        || target["worldIid"].as_str() != world
+                        || target["levelIid"] != entry.iid
+                        || !l["iid"].is_string()
+                        || target["layerIid"] != l["iid"]
+                        || !mapped.contains(id)
+                    {
+                        return Err(invalid());
+                    }
+                    marker.refs.insert(name.clone(), id.to_owned());
                 }
+                level.markers.push(marker);
             }
         }
         if let Some(config) = self.paths {
@@ -410,6 +488,31 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn placement_types_require_only_keys_shared_by_rules_emitting_each_table() {
+        let source: Source = serde_json::from_value(json!({
+            "source": "map.ldtk",
+            "level": "Depot",
+            "entities": {
+                "layer": "Objects",
+                "prefabs": {
+                    "Gate": {"prefab": "gate"},
+                    "Switch": {"prefab": "plate", "refs": ["Door"], "numbers": ["Rate"]},
+                    "Alarm": {"prefab": "alarm", "refs": ["Door", "Bell"], "numbers": ["Range"]}
+                }
+            }
+        }))
+        .unwrap();
+        let fields = source.placement_fields();
+        assert!(fields.contains(r#"["Door"]: string,"#));
+        assert!(fields.contains(r#"["Bell"]: string?"#));
+        for key in ["Rate", "Range"] {
+            assert!(fields.contains(&format!("[\"{key}\"]: number?")));
+        }
+        assert!(fields.contains("[string]: string?"));
+        assert!(fields.contains("[string]: number?"));
+    }
+
+    #[test]
     fn entity_tracks_its_pivot_and_checks_mapped_fields() {
         let level: Level = serde_json::from_value(json!({
             "version":1,"width":3,"height":2,"origin":{"x":-3,"z":11},"unitsPerCell":2
@@ -432,6 +535,7 @@ mod tests {
             prefab: "mill".into(),
             heading: None,
             numbers: vec!["Rate".into()],
+            refs: vec![],
             points: Some("Bends".into()),
         };
         let first = entity.marker(&rule, &grid, &level).unwrap();

@@ -161,6 +161,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Typed resources](resources.md)
 - [Screens and scene management](screens.md)
 - [Cleanup scopes](scope.md)
+- [Level authoring](levels/index.md) and [prefabs](levels/prefabs.md)
 - [Timers and scheduling](timers.md)
 - [Fixed-step simulation](fixed-step.md)
 - [Collision and physics](collision/index.md)

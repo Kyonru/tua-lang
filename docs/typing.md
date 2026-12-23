@@ -282,6 +282,13 @@ mutable original alias without introducing a runtime copy or freeze.
 The checker rejects nested and indexed writes through the borrowed view,
 including standard table mutators and calls that would expose it as mutable.
 
+When a settings record includes named fields and `[string]: nil`,
+`Readonly<T>` checks for extra non-nil named fields on incoming records.
+This lets [prefab factories](levels/prefabs.md#spawn-an-ecs-enemy) accept
+settings stored in a variable or returned by a helper while catching common
+misspellings. Omit the indexer to allow extra fields. This check uses static
+types and cannot validate data loaded at runtime.
+
 See the [read-only feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/readonly.tua)
 for supported uses.
 

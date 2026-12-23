@@ -7,6 +7,13 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
+- Use `scope:spawn(factory)` for independent lifetimes or `scope:spawnBatch`
+  to share cleanup across static objects. Both roll back on failure. Map
+  LDtk `EntityRef` fields with `refs` to connect placements by ID. Night Shift
+  demonstrates both patterns with crates, gates and pooled ECS enemies.
+- Catch misspelled settings in borrowed records with named fields and
+  `[string]: nil`. Generated level types now distinguish guaranteed fields
+  from optional numeric settings and links.
 - Add `Motion` for named effects, independent animation groups, analytical
   springs, ropes, tails, hair, cloth and custom point constraints. Use
   `IK` for planar limbs and chains. Try both in the Soundings workshop.

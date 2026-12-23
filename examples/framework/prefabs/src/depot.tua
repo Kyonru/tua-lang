@@ -1,0 +1,89 @@
+local map = require("generated.depot.level")
+local fixtures = require("fixtures")
+local Enemy = require("enemy")
+type Door = typeof(fixtures.door(...))
+type Plate = typeof(fixtures.plate(...))
+type Drone = typeof(Enemy.spawn(...))
+
+-- The wire ends with either endpoint. A departing plate closes its door.
+local function connect(parent: Scope, plate: Plate, door: Door)
+  local pad = plate.pad
+  local wire = parent:child()
+  local function change(open: boolean)
+    if not wire:isClosed() then
+      door.setOpen(open)
+    end
+  end
+  pad.events:on("changed", change)
+  wire:defer(function()
+    pad.events:off("changed", change)
+    door.setOpen(false)
+  end)
+  local function disconnect()
+    wire:close()
+  end
+  pad.life:defer(disconnect)
+  door.life:defer(disconnect)
+  change(pad.occupants > 0)
+end
+
+local function load(parent: Scope, space: fixtures.World, world: EcsWorld, stencil: Font)
+  return parent:spawn(function(level: Scope)
+    local doors: { [string]: Door } = {}
+    local places: { fixtures.Placement } = {}
+    local plates: { Plate } = {}
+    local enemies: { Drone } = {}
+    local linked: { [string]: boolean } = {}
+    for _, p in ipairs(map:placements("crate")) do
+      table.insert(places, { id = p.id, x = p.x, y = p.z })
+    end
+    local scenery = fixtures.crates(level, space, places, stencil)
+    for _, p in ipairs(map:placements("door")) do
+      doors[p.id] = fixtures.door(level, space, { id = p.id, x = p.x, y = p.z })
+    end
+    for _, p in ipairs(map:placements("plate")) do
+      local plate = fixtures.plate(level, space, { id = p.id, x = p.x, y = p.z })
+      table.insert(plates, plate)
+      local id = assert(p.refs).Door
+      local target = assert(doors[id], "plate must reference a door")
+      assert(not linked[id], "each door needs its own plate")
+      linked[id] = true
+      connect(level, plate, target)
+    end
+    for _, p in ipairs(map:placements("enemy")) do
+      local stats = assert(p.numbers)
+      table.insert(
+        enemies,
+        Enemy.spawn(level, world, {
+          id = p.id,
+          x = p.x,
+          y = p.z,
+          health = stats.Health,
+          speed = stats.Speed,
+        })
+      )
+    end
+    local function step()
+      if level:isClosed() then
+        return
+      end
+      for _, plate in ipairs(plates) do
+        plate.sample()
+      end
+      for _, door in pairs(doors) do
+        door.tryClose()
+      end
+    end
+    return {
+      life = level,
+      doors = doors,
+      crates = scenery.items,
+      scenery = scenery.life,
+      plates = plates,
+      enemies = enemies,
+      step = step,
+    }
+  end)
+end
+
+return { load = load, connect = connect }

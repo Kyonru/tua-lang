@@ -4,7 +4,7 @@ icon: lucide/boxes
 
 # Exploring prefabs and programmable objects in Tua
 
-**Status — exploration.** Can a game author define a crate, pressure plate or enemy once, place several copies with different settings, and understand who owns each copy’s state and resources? Start with ordinary typed modules. Use the prototype to decide whether Tua needs a shared lifecycle helper. The 3D release can proceed independently.
+**Status — 2D prototype implemented.** See [Night Shift results](#night-shift-results). Can a game author define a crate, pressure plate or enemy once, place several copies with different settings, and understand who owns each copy’s state and resources? Start with ordinary typed modules. Use the prototype to decide whether Tua needs a shared lifecycle helper. The 3D release can proceed independently.
 
 ## What gets shared?
 
@@ -56,5 +56,57 @@ The missing framework capability was carrying an authored numeric setting
 through the LDtk bake. A prefab rule can opt in with
 `"numbers": ["OpeningSpeed"]`. Each matching instance must supply that field
 as a non-null LDtk Float or Int. The generated placement exposes the selected
-values through `numbers?: { [string]: number }`. The game interprets the
+values through `placement.numbers`. The game interprets the
 speed in degrees per second and enforces its positive range.
+
+## Night Shift results
+
+**Decision.** Keep typed module factories. Use `scope:spawn` when an object
+needs independent cleanup and `scope:spawnBatch` for objects that leave together.
+Both own one child per call and roll back on failure. The game decides which values to
+share, which components to attach and which handles to return. Normal module
+completion and diagnostics cover the typed options and results. There is no
+new declaration syntax or inspector.
+
+The [workshop](../levels/prefabs.md) loads ten inert crates, two switches, two
+gates and two drones. The crates share a batch and one scoped font. The
+headless lifecycle test covers two colliders with one owner, a second owner,
+removal during dispatch, failure after registration, cancellation, 500 pool
+reuse cycles, two rooms with a shared patrol system and repeated unload.
+The native replay switches couriers, draws two views, parks a courier inside
+an open gate while the other leaves the plate and checks resource ownership after
+a reload. The emitted project omits Scene3D, Motion and native Physics.
+
+### Crate measurements
+
+The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/tests/benchmark.lua)
+compares the same collider dimensions, positions, stencil font and camera path.
+Manual cleanup uses a reverse removal loop. Individual scopes check liveness
+for every object. The batch shares a single cleanup function and keeps a
+private array of handles to release. All three register zero crate update callbacks.
+
+Local LÖVE 11.5 measurements with JIT disabled. CPU and heap values are medians
+of 15 trials after warmup, rotating method order. Draw counts are medians of
+five separate frames after warming the largest workload. Times are microseconds
+for the whole population. Visibility
+is the CPU cost of two view scans averaged over 240 positions, excluding drawing.
+Heap is live Lua memory after collection relative to empty owners.
+
+| Crates | Lifetime | Spawn µs | Close µs | Visibility µs | Live KiB | Draw calls for two views |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Manual | 3 | 2 | 0.12 | 0.9 | 2 |
+| 1 | Individual | 4 | 2 | 0.22 | 1.4 | 2 |
+| 1 | Batch | 4 | 2 | 0.13 | 1.6 | 2 |
+| 100 | Manual | 137 | 42 | 9.80 | 73.7 | 4 |
+| 100 | Individual | 197 | 74 | 16.49 | 123.1 | 4 |
+| 100 | Batch | 149 | 46 | 10.31 | 75.3 | 4 |
+| 1,000 | Manual | 1,575 | 445 | 158.64 | 736.1 | 4 |
+| 1,000 | Individual | 2,579 | 695 | 239.30 | 1,228.5 | 4 |
+| 1,000 | Batch | 1,651 | 477 | 165.12 | 744.8 | 4 |
+
+Grouping stencil labels after crate geometry lets LÖVE batch the font draws.
+The warmed draws reported zero additional
+texture memory. This counter measures resident bytes and cannot establish GPU
+upload counts. Use one cleanup for large static batches that always unload
+together. Pay the per-object cost for independent removal or multi-step
+construction. The smallest timings are close to the resolution of the host clock.

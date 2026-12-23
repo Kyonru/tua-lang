@@ -19,6 +19,7 @@ namespace tua_readonly
 using namespace Luau;
 
 inline constexpr const char* kTag = "tua/readonly";
+inline constexpr const char* kClosedRecord = "tua/readonly/closed-record";
 
 inline TypeFunctionReductionResult<TypeId> reduce(TypeId, const std::vector<TypeId>&,
     const std::vector<TypePackId>&, NotNull<TypeFunctionContext>);
@@ -82,7 +83,11 @@ struct View
                     read.documentationSymbol = field.documentationSymbol;
                     output->props[name] = std::move(read);
                 }
-            if (base->indexer)
+            // A nil-only fallback forbids extra options. Requiring an actual
+            // dictionary here would reject sealed records returned by helpers.
+            const bool closedRecord = !base->props.empty() && base->indexer &&
+                isString(follow(base->indexer->indexType)) && isNil(follow(base->indexer->indexResultType));
+            if (base->indexer && !closedRecord)
                 output->indexer = TableIndexer{base->indexer->indexType, project(base->indexer->indexResultType, depth + 1)};
             output->definitionModuleName = base->definitionModuleName;
             output->definitionLocation = base->definitionLocation;
@@ -96,6 +101,8 @@ struct View
                 output->instantiatedTypePackParams = base->instantiatedTypePackParams;
             }
             attachTag(result, kTag);
+            if (closedRecord)
+                attachTag(result, kClosedRecord);
             return result;
         }
         if (auto alternatives = get<UnionType>(source))
@@ -290,6 +297,52 @@ inline void registerIteratorHooks(GlobalTypes& globals)
 inline ErrorVec writes(const SourceModule& source, const Module& module, GlobalTypes& globals,
     std::string message = "Read-only view cannot be mutated")
 {
+    // Width subtyping allows extra fields. Only opt-in closed views check
+    // named fields here, using the upstream contextual and inferred types.
+    ErrorVec errors;
+    size_t fieldsLeft = 131072;
+    const auto actualType = [&](const AstExpr* expr) -> std::optional<TypeId> {
+        if (const auto actual = module.astTypes.find(expr))
+            return *actual;
+        if (const auto pack = module.astTypePacks.find(expr))
+            return first(*pack);
+        return std::nullopt;
+    };
+    for (const auto& [expression, expected] : module.astExpectedTypes)
+    {
+        const auto type = follow(expected);
+        const auto record = get<TableType>(type);
+        if (!record || !hasTag(type, kClosedRecord))
+            continue;
+        const auto check = [&](const std::string& name, TypeId value, const Location& location)
+        {
+            value = follow(value);
+            if (!record->props.count(name) && !isNil(value) && !is<AnyType>(value) && !is<ErrorType>(value))
+                errors.push_back(TypeError{location, module.name, GenericError{"Unknown read-only field '" + name + "'"}});
+        };
+        if (const auto literal = expression->as<AstExprTable>())
+        {
+            if (literal->items.size > fieldsLeft)
+                return {TypeError{source.root->location, module.name, CodeTooComplex{}}};
+            fieldsLeft -= literal->items.size;
+            for (const auto& item : literal->items)
+                if (const auto key = item.key ? item.key->as<AstExprConstantString>() : nullptr)
+                    if (const auto value = actualType(item.value))
+                        check(std::string(key->value.data, key->value.size), *value, key->location);
+        }
+        else if (const auto actual = actualType(expression))
+        {
+            if (const auto table = get<TableType>(follow(*actual)))
+            {
+                if (table->props.size() > fieldsLeft)
+                    return {TypeError{source.root->location, module.name, CodeTooComplex{}}};
+                fieldsLeft -= table->props.size();
+                for (const auto& [name, field] : table->props)
+                    if (field.readTy)
+                        check(name, *field.readTy, expression->location);
+            }
+        }
+    }
     // Most freshly checked modules contain no borrowed values or reserved
     // alias declarations. Skip their AST walk using actual retained types
     // and scope binding facts; warm checks don't call this visitor at all.
@@ -300,7 +353,7 @@ inline ErrorVec writes(const SourceModule& source, const Module& module, GlobalT
                entry.second->exportedTypeBindings.count("Readonly");
     });
     if (!hasView && !hasAlias && !module.exportedTypeBindings.count("Readonly"))
-        return {};
+        return errors;
     // Retain ordinary upstream read-property diagnostics. Only the indexer
     // mutability gap and trusted mutator identities need source-domain facts.
     struct Visitor final : AstVisitor
@@ -401,6 +454,7 @@ inline ErrorVec writes(const SourceModule& source, const Module& module, GlobalT
             return true;
         }
     } visitor(module, globals, std::move(message));
+    visitor.errors = std::move(errors);
     source.root->visit(&visitor);
     if (!visitor.budget)
         visitor.errors.push_back(TypeError{source.root->location, module.name,

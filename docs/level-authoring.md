@@ -142,6 +142,11 @@ layers must match the manifest’s cell dimensions and the level’s pixel exten
   per instance, add `"numbers": ["Rate"]` to its prefab rule and define `Rate`
   as an Int or Float on the entity. Read the mapped value by that same name
   in the placement’s `numbers` table.
+- **Entity references.** Use `"refs": ["Door"]` on an entity rule to
+  read a required, non-null `EntityRef` field. Its target must be mapped in the
+  selected layer, level and world. Read the target IID as
+  `assert(placement.refs).Door`. A field name can appear only once across
+  `numbers` and `refs` in a rule. See [Connect authored objects](levels/prefabs.md#connect-authored-objects).
 - **Cover.** To use IntGrid instead of a cover PNG, configure `ldtk.cover.layer`
   and `ldtk.cover.values`. Each positive IntGrid value maps to a prefab and
   optional count just like a cover palette entry. Unmapped values and unmapped
@@ -155,6 +160,12 @@ layers must match the manifest’s cell dimensions and the level’s pixel exten
   of that definition on the named Entities layer. Its `points` field is an
   `Array<Point>`. Its `name` is the unique runtime path key. The path starts
   at the first waypoint. The beacon pivot independently positions the beacon.
+
+The importer derives the types of `refs` and `numbers` from the manifest.
+When a table is present, only fields shared by every rule emitting that
+table are guaranteed. For example, if switches reference `Door` and cameras
+reference `Target`, both keys are optional. Use `assert(links.Door)` where
+your game requires it. Unknown keys and dynamic lookups also need a nil check.
 
 ## Convert map coordinates to world positions
 
@@ -184,7 +195,7 @@ numeric `x` and `z` fields.
 
 | Call | Result | Boundary behavior |
 | --- | --- | --- |
-| `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
+| `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
 | `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error. |
 | `level:path(name: string)` | Path with numeric `length` in horizontal world units and a `sampleDistance` method. | An unknown name raises an error. Consecutive duplicate waypoints collapse during baking. At least two distinct points must remain. |
 | `path:sampleDistance(distance: number)` | Two XZ records, position followed by unit tangent. | Clamps to the endpoints. An exact interior bend uses the outgoing tangent. The final endpoint uses the last segment’s tangent. |

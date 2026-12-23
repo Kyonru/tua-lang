@@ -109,4 +109,114 @@ end)
 owner:close()
 assert(closes == 101 and kept:isClosed())
 
+
+-- A failed spawn owns only its child. Preserve both causes if rollback fails.
+local level = Scope.new()
+local unwound = {}
+local function fail(life)
+  life:defer(function()
+    table.insert(unwound, "body")
+  end)
+  life:defer(function()
+    table.insert(unwound, "handler")
+    error("teardown failed")
+  end)
+  error("factory failed")
+end
+ok, message = pcall(level.spawn, level, fail)
+assert(not ok and message:find("factory failed") and message:find("teardown failed"))
+assert(table.concat(unwound, ",") == "handler,body")
+assert(not level:isClosed() and #level.cleanups == 0)
+
+local broken = setmetatable({}, {
+  __tostring = function()
+    error("conversion failed")
+  end,
+})
+local cleaned = 0
+ok, message = pcall(level.spawn, level, function(life)
+  life:defer(function()
+    cleaned = cleaned + 1
+    error("last cleanup")
+  end)
+  life:defer(function()
+    error(broken)
+  end)
+  error(broken)
+end)
+assert(not ok and cleaned == 1 and #level.cleanups == 0)
+assert(message:find("<unprintable table error>\nrollback: <unprintable table error>", 1, true))
+assert(message:find("last cleanup", 1, true))
+ok, message = pcall(level.spawn, level, function()
+  error(broken)
+end)
+assert(not ok and message == broken)
+
+local batches = Scope.new()
+local released = {}
+local function release(item)
+  table.insert(released, item.id)
+end
+local function make(id)
+  return { id = id }
+end
+local batch = batches:spawnBatch({ 1, 2, 3 }, make, release)
+assert(#batches.cleanups == 1 and #batch.items == 3)
+table.remove(batch.items, 1)
+batch.life:close()
+batch.life:close()
+assert(table.concat(released, ",") == "3,2,1" and #batches.cleanups == 0)
+for _, mode in ipairs({ "error", "nil" }) do
+  released = {}
+  ok, message = pcall(batches.spawnBatch, batches, { 1, 2, 3, 4 }, function(id)
+    if id == 3 then
+      if mode == "nil" then
+        return nil
+      end
+      error("failed item")
+    end
+    return make(id)
+  end, function(item)
+    release(item)
+    if item.id == 2 then
+      error(broken)
+    end
+  end)
+  assert(not ok and message:find(mode == "nil" and "index 3" or "failed item"))
+  assert(message:find("unprintable") and table.concat(released, ",") == "2,1")
+  assert(#batches.cleanups == 0)
+end
+released = {}
+ok, message = pcall(batches.spawnBatch, batches, { 1, 2, 3 }, function(id)
+  if id == 2 then
+    batches:close()
+  end
+  return make(id)
+end, release)
+assert(not ok and message:find("cancelled") and table.concat(released, ",") == "1,2")
+
+for _, cancel in ipairs({ true, false }) do
+  local released = 0
+  ok, message = pcall(level.spawn, level, function(life)
+    life:defer(function()
+      released = released + 1
+    end)
+    if cancel then
+      life:close()
+      return {}
+    end
+    return nil
+  end)
+  assert(not ok and released == 1 and #level.cleanups == 0)
+end
+local live = level:spawn(function(life)
+  return { life = life }
+end)
+assert(not live.life:isClosed())
+ok, message = pcall(level.spawn, level, function()
+  level:close()
+  return {}
+end)
+assert(not ok and message:find("cancelled") and live.life:isClosed())
+assert(not pcall(level.spawn, level, function() return {} end))
 print("Scope checks passed")

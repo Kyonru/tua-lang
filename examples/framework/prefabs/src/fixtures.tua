@@ -1,0 +1,127 @@
+-- These objects need no ECS. All coordinates are centers in the depot.
+export type Layer = "solid" | "actor"
+export type World = CollisionWorld<Layer, string>
+export type Body = CollisionCollider<Layer, string>
+export type Placement = { id: string, x: number, y: number }
+
+local function world(): World
+  local options: CollisionOptions<Layer, string> = { layers = { "actor", "solid" } }
+  return Collision.new(options)
+end
+
+local function solid(space: World, at: Placement, width: number, height: number): Body
+  return space:add({
+    layer = "solid",
+    owner = at.id,
+    x = at.x - width / 2,
+    y = at.y - height / 2,
+    width = width,
+    height = height,
+  })
+end
+
+local function crate(parent: Scope, space: World, at: Placement, stencil: Font)
+  return parent:spawn(function(life: Scope)
+    local body = solid(space, at, 32, 32)
+    life:defer(function()
+      space:remove(body)
+    end)
+    return { id = at.id, life = life, body = body, stencil = stencil }
+  end)
+end
+
+-- Static scenery can share one lifetime. Only the batch has a life handle.
+local function crates(parent: Scope, space: World, places: { Placement }, stencil: Font)
+  local function create(at: Placement)
+    local body = solid(space, at, 32, 32)
+    return { id = at.id, body = body, stencil = stencil }
+  end
+  return parent:spawnBatch(places, create, function(item)
+    space:remove(item.body)
+  end)
+end
+
+local actors: CollisionFilter<Layer, string> = { layers = { "actor" } }
+local function door(parent: Scope, space: World, at: Placement)
+  return parent:spawn(function(life: Scope)
+    local body: Body? = solid(space, at, 16, 80)
+    local pending = false
+    local contacts: { Body } = {}
+    life:defer(function()
+      pending = false
+      if body then
+        space:remove(body)
+      end
+    end)
+    local function tryClose()
+      if pending and #space:queryRect(at.x - 8, at.y - 40, 16, 80, actors, contacts) == 0 then
+        body = solid(space, at, 16, 80)
+        pending = false
+      end
+    end
+    local function setOpen(open: boolean)
+      if life:isClosed() then
+        return
+      end
+      if open then
+        pending = false
+        if body then
+          space:remove(body)
+          body = nil
+        end
+      elseif not body then
+        pending = true
+        tryClose()
+      end
+    end
+    return {
+      id = at.id,
+      x = at.x,
+      y = at.y,
+      life = life,
+      setOpen = setOpen,
+      tryClose = tryClose,
+      isOpen = function(): boolean
+        return body == nil
+      end,
+    }
+  end)
+end
+
+local function plate(parent: Scope, space: World, at: Placement)
+  return parent:spawn(function(life: Scope)
+    local events = signal()
+    local contacts: { Body } = {}
+    local seen: { [string]: boolean } = {}
+    local pad = { id = at.id, x = at.x, y = at.y, occupants = 0, events = events, life = life }
+    local function sample()
+      if life:isClosed() then
+        return
+      end
+      for owner in pairs(seen) do
+        seen[owner] = nil
+      end
+      local count = 0
+      space:queryRect(pad.x - 28, pad.y - 24, 56, 48, actors, contacts)
+      for _, body in ipairs(contacts) do
+        if not seen[body.owner] then
+          seen[body.owner] = true
+          count += 1
+        end
+      end
+      local wasPressed = pad.occupants > 0
+      pad.occupants = count
+      if wasPressed ~= (count > 0) then
+        events:emit("changed", count > 0)
+      end
+    end
+    life:defer(function()
+      events:clear()
+      contacts = {}
+      pad.occupants = 0
+    end)
+    return { pad = pad, sample = sample }
+  end)
+end
+
+return { world = world, crate = crate, crates = crates, door = door, plate = plate }

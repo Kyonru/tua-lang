@@ -148,7 +148,7 @@ pub(crate) const SCOPE: BuiltinModule = BuiltinModule {
     runtime: "tuascope",
     source: include_str!("../../../vendor/runtime/tuascope.lua"),
     summary: "cleanup that runs once, last added first",
-    documentation: "Create a cleanup owner with `Scope.new()`. Register cleanup functions with `scope:defer`, create owned scopes with `scope:child()`, and run every cleanup once, last added first, with `scope:close()`. A failing cleanup does not stop the others; closing does not save.",
+    documentation: "Create a cleanup owner with `Scope.new()`. Register cleanup functions with `scope:defer`, create owned scopes with `scope:child()`, build an instance with rollback using `scope:spawn(factory)`, share one lifetime with `scope:spawnBatch(placements, create, dispose)`, and run every cleanup once, last added first, with `scope:close()`. A failing cleanup does not stop the others; closing does not save.",
 };
 
 pub(crate) const SCREENS: BuiltinModule = BuiltinModule {

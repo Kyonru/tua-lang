@@ -36,6 +36,7 @@ and controls. Headless examples have their own test or execution instructions.
 | [collision](framework/collision) | One-way lifts, a character controller, collision groups, top-down movement and fast projectiles |
 | [physics](framework/physics) | Native rigid bodies, named fixture layers, contact events and a switchable physical spring |
 | [motion](framework/motion) | Guide an underwater lamp with springs, two-bone IK, a flexible hose and a hanging cord |
+| [prefabs](framework/prefabs) | Two couriers, pressure plates and gates linked in LDtk, plus pooled ECS enemies |
 | [pause-input](framework/pause-input) | Gameplay input, pause state and transitions |
 
 ## Playable games

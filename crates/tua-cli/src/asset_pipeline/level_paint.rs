@@ -157,6 +157,7 @@ pub(super) fn place(
             offset: None,
             heading: None,
             numbers: Default::default(),
+            refs: Default::default(),
             points: None,
         };
         if name == "cover" {

@@ -10,7 +10,7 @@ containing the game's `tua.toml`. On success, inspect the generated
 and playable build can still be present. Check the new command's exit status
 before using either as evidence that the edit worked.
 
-These diagnostic excerpts come from the `examples/love/authored-level` harbor.
+The harbor diagnostic excerpts come from the `examples/love/authored-level` harbor.
 They all have code `TL2011` and identify the `harbor` pipeline and its JSON
 manifest. The excerpts omit the common prefix and temporary directory.
 
@@ -52,6 +52,15 @@ For each repaired harbor, running `(cd build && lua main.lua)` from the project
 root checks the actual baked coordinates and path and prints
 `Harbor level checks passed`. Restoring the exact previous source bytes may
 already yield a successful fully cached build.
+
+### A switch has a broken link
+
+In [Night Shift](levels/prefabs.md), a message ending in
+`.Door: expected an EntityRef to a mapped entity in this layer` identifies
+the switch by its IID. Open the **Door** field in LDtk and select a gate
+from **Depot → Objects**. Check that the target definition has a rule in
+`maps/depot.json`. Save and rebuild. A deleted gate and a new gate at the
+same position have different identities.
 
 ## Why did the second build compile again?
 

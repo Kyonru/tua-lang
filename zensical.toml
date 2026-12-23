@@ -118,6 +118,7 @@ nav = [
     { "Level Authoring" = [
       { "Overview" = "levels/index.md" },
       { "Paint and Import a Level" = "level-authoring.md" },
+      { "Prefabs" = "levels/prefabs.md" },
       { "Troubleshoot a Level Edit" = "level-troubleshooting.md" },
     ] },
     { "Localization" = "localization.md" },

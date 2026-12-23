@@ -91,7 +91,7 @@ and use the LÖVE APIs directly.
 | Gameplay | [Collision and physics](docs/collision/index.md), [motion and IK](docs/motion/index.md), [ECS](docs/ecs.md), [state machines](docs/state-machines.md), [signals](docs/signals.md), [object pooling](docs/object-pooling.md) |
 | Presentation | [Camera](docs/camera.md), [sprites](docs/sprites.md), [tweening](docs/tweening.md), [shader graph](docs/shader-graph/index.md), [audio](docs/audio.md) |
 | Game data | [Typed input](docs/input.md), [stores](docs/stores.md), [save contracts](docs/save-contracts.md), [localization](docs/localization.md) |
-| Content | [Dialogue](docs/dialogue/index.md), [level authoring](docs/level-authoring.md), [asset pipelines](docs/asset-pipelines.md) |
+| Content | [Dialogue](docs/dialogue/index.md), [level authoring](docs/level-authoring.md), [prefabs](docs/levels/prefabs.md), [asset pipelines](docs/asset-pipelines.md) |
 | 3D (experimental) | [Scene3D](docs/experimental-3d/index.md), cameras, models, animation and spatial queries |
 
 Explore the [complete feature guide](docs/features/index.md).

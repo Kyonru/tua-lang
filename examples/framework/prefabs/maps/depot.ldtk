@@ -1,0 +1,779 @@
+{
+  "bgColor": "#192128",
+  "defs": {
+    "entities": [
+      {
+        "color": "#d28241",
+        "height": 32,
+        "identifier": "Crate",
+        "nineSliceBorders": [],
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "tileRenderMode": "Cover",
+        "uid": 5,
+        "width": 32,
+        "allowOutOfBounds": false,
+        "exportToToc": false,
+        "fieldDefs": [],
+        "fillOpacity": 1,
+        "hollow": false,
+        "keepAspectRatio": false,
+        "limitBehavior": "DiscardOldOnes",
+        "limitScope": "PerLayer",
+        "lineOpacity": 1,
+        "maxCount": 0,
+        "renderMode": "Rectangle",
+        "resizableX": false,
+        "resizableY": false,
+        "showName": false,
+        "tags": [],
+        "tileOpacity": 1
+      },
+      {
+        "color": "#6b9c9d",
+        "height": 80,
+        "identifier": "Gate",
+        "nineSliceBorders": [],
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "tileRenderMode": "Cover",
+        "uid": 6,
+        "width": 16,
+        "allowOutOfBounds": false,
+        "exportToToc": false,
+        "fieldDefs": [],
+        "fillOpacity": 1,
+        "hollow": false,
+        "keepAspectRatio": false,
+        "limitBehavior": "DiscardOldOnes",
+        "limitScope": "PerLayer",
+        "lineOpacity": 1,
+        "maxCount": 0,
+        "renderMode": "Rectangle",
+        "resizableX": false,
+        "resizableY": false,
+        "showName": false,
+        "tags": [],
+        "tileOpacity": 1
+      },
+      {
+        "color": "#fff1a4",
+        "height": 48,
+        "identifier": "Switch",
+        "nineSliceBorders": [],
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "tileRenderMode": "Cover",
+        "uid": 7,
+        "width": 56,
+        "allowOutOfBounds": false,
+        "exportToToc": false,
+        "fieldDefs": [
+          {
+            "__type": "EntityRef",
+            "canBeNull": false,
+            "identifier": "Door",
+            "isArray": false,
+            "type": "F_EntityRef",
+            "uid": 20,
+            "allowOutOfLevelRef": false,
+            "allowedRefTags": [],
+            "allowedRefs": "OnlySpecificEntity",
+            "autoChainRef": false,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": false,
+            "editorDisplayMode": "NameAndValue",
+            "editorDisplayPos": "Above",
+            "editorDisplayScale": 1,
+            "editorLinkStyle": "ZigZag",
+            "editorShowInWorld": true,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "useForSmartColor": false,
+            "allowedRefsEntityUid": 6
+          }
+        ],
+        "fillOpacity": 1,
+        "hollow": false,
+        "keepAspectRatio": false,
+        "limitBehavior": "DiscardOldOnes",
+        "limitScope": "PerLayer",
+        "lineOpacity": 1,
+        "maxCount": 0,
+        "renderMode": "Rectangle",
+        "resizableX": false,
+        "resizableY": false,
+        "showName": false,
+        "tags": [],
+        "tileOpacity": 1
+      },
+      {
+        "color": "#ff6747",
+        "height": 24,
+        "identifier": "Drone",
+        "nineSliceBorders": [],
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "tileRenderMode": "Cover",
+        "uid": 8,
+        "width": 28,
+        "allowOutOfBounds": false,
+        "exportToToc": false,
+        "fieldDefs": [
+          {
+            "__type": "Int",
+            "canBeNull": false,
+            "identifier": "Health",
+            "isArray": false,
+            "type": "F_Int",
+            "uid": 21,
+            "allowOutOfLevelRef": false,
+            "allowedRefTags": [],
+            "allowedRefs": "Any",
+            "autoChainRef": false,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": false,
+            "editorDisplayMode": "NameAndValue",
+            "editorDisplayPos": "Above",
+            "editorDisplayScale": 1,
+            "editorLinkStyle": "ZigZag",
+            "editorShowInWorld": true,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "useForSmartColor": false
+          },
+          {
+            "__type": "Float",
+            "canBeNull": false,
+            "identifier": "Speed",
+            "isArray": false,
+            "type": "F_Float",
+            "uid": 22,
+            "allowOutOfLevelRef": false,
+            "allowedRefTags": [],
+            "allowedRefs": "Any",
+            "autoChainRef": false,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": false,
+            "editorDisplayMode": "NameAndValue",
+            "editorDisplayPos": "Above",
+            "editorDisplayScale": 1,
+            "editorLinkStyle": "ZigZag",
+            "editorShowInWorld": true,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "useForSmartColor": false
+          }
+        ],
+        "fillOpacity": 1,
+        "hollow": false,
+        "keepAspectRatio": false,
+        "limitBehavior": "DiscardOldOnes",
+        "limitScope": "PerLayer",
+        "lineOpacity": 1,
+        "maxCount": 0,
+        "renderMode": "Rectangle",
+        "resizableX": false,
+        "resizableY": false,
+        "showName": false,
+        "tags": [],
+        "tileOpacity": 1
+      }
+    ],
+    "enums": [],
+    "externalEnums": [],
+    "layers": [
+      {
+        "__type": "Entities",
+        "displayOpacity": 1,
+        "gridSize": 32,
+        "identifier": "Objects",
+        "intGridValues": [],
+        "intGridValuesGroups": [],
+        "parallaxFactorX": 0,
+        "parallaxFactorY": 0,
+        "parallaxScaling": false,
+        "pxOffsetX": 0,
+        "pxOffsetY": 0,
+        "uid": 1,
+        "autoRuleGroups": [],
+        "canSelectWhenInactive": false,
+        "excludedTags": [],
+        "guideGridHei": 0,
+        "guideGridWid": 0,
+        "hideFieldsWhenInactive": false,
+        "hideInList": false,
+        "inactiveOpacity": 1,
+        "renderInWorldView": false,
+        "requiredTags": [],
+        "tilePivotX": 0,
+        "tilePivotY": 0,
+        "type": "Entities",
+        "uiFilterTags": [],
+        "useAsyncRender": false
+      }
+    ],
+    "levelFields": [],
+    "tilesets": []
+  },
+  "externalLevels": false,
+  "iid": "065d6528-7951-5603-82da-3dbc5cb670eb",
+  "jsonVersion": "1.5.3",
+  "levels": [
+    {
+      "__bgColor": "#293542",
+      "__neighbours": [],
+      "fieldInstances": [],
+      "identifier": "Depot",
+      "iid": "48a56568-988c-58c0-baa2-d8a10ea8ee0d",
+      "pxHei": 384,
+      "pxWid": 640,
+      "uid": 4,
+      "worldDepth": 0,
+      "worldX": 0,
+      "worldY": 0,
+      "__smartColor": "#293542",
+      "bgPivotX": 0.5,
+      "bgPivotY": 0.5,
+      "useAutoIdentifier": false,
+      "layerInstances": [
+        {
+          "__cHei": 12,
+          "__cWid": 20,
+          "__gridSize": 32,
+          "__identifier": "Objects",
+          "__opacity": 1,
+          "__pxTotalOffsetX": 0,
+          "__pxTotalOffsetY": 0,
+          "__type": "Entities",
+          "autoLayerTiles": [],
+          "entityInstances": [
+            {
+              "__grid": [
+                6,
+                6
+              ],
+              "__identifier": "Switch",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#fff1a4",
+              "__tags": [],
+              "defUid": 7,
+              "fieldInstances": [
+                {
+                  "__identifier": "Door",
+                  "__type": "EntityRef",
+                  "__value": {
+                    "worldIid": "26eac25c-95c1-595e-8899-134d255ea449",
+                    "levelIid": "48a56568-988c-58c0-baa2-d8a10ea8ee0d",
+                    "layerIid": "fb951768-ea9c-56b8-be5e-c6161dabe6c5",
+                    "entityIid": "878d4d0a-0490-5e8d-98c3-f53b0989b0d2"
+                  },
+                  "defUid": 20,
+                  "realEditorValues": [
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "878d4d0a-0490-5e8d-98c3-f53b0989b0d2"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "height": 48,
+              "width": 56,
+              "iid": "31023f25-2333-5fbe-b150-9fdc27d02bf4",
+              "px": [
+                192,
+                192
+              ],
+              "__worldX": 192,
+              "__worldY": 192
+            },
+            {
+              "__grid": [
+                14,
+                6
+              ],
+              "__identifier": "Switch",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#fff1a4",
+              "__tags": [],
+              "defUid": 7,
+              "fieldInstances": [
+                {
+                  "__identifier": "Door",
+                  "__type": "EntityRef",
+                  "__value": {
+                    "worldIid": "26eac25c-95c1-595e-8899-134d255ea449",
+                    "levelIid": "48a56568-988c-58c0-baa2-d8a10ea8ee0d",
+                    "layerIid": "fb951768-ea9c-56b8-be5e-c6161dabe6c5",
+                    "entityIid": "11049d8c-7070-5f3b-a394-7411f057c16d"
+                  },
+                  "defUid": 20,
+                  "realEditorValues": [
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "11049d8c-7070-5f3b-a394-7411f057c16d"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "height": 48,
+              "width": 56,
+              "iid": "94b8507a-6fff-5f97-a19b-9485ac4a56ba",
+              "px": [
+                448,
+                192
+              ],
+              "__worldX": 448,
+              "__worldY": 192
+            },
+            {
+              "__grid": [
+                3,
+                6
+              ],
+              "__identifier": "Gate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#6b9c9d",
+              "__tags": [],
+              "defUid": 6,
+              "fieldInstances": [],
+              "height": 80,
+              "width": 16,
+              "iid": "878d4d0a-0490-5e8d-98c3-f53b0989b0d2",
+              "px": [
+                96,
+                192
+              ],
+              "__worldX": 96,
+              "__worldY": 192
+            },
+            {
+              "__grid": [
+                17,
+                6
+              ],
+              "__identifier": "Gate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#6b9c9d",
+              "__tags": [],
+              "defUid": 6,
+              "fieldInstances": [],
+              "height": 80,
+              "width": 16,
+              "iid": "11049d8c-7070-5f3b-a394-7411f057c16d",
+              "px": [
+                544,
+                192
+              ],
+              "__worldX": 544,
+              "__worldY": 192
+            },
+            {
+              "__grid": [
+                4,
+                2
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "5396317a-b524-50b5-ae8b-27f95f30d821",
+              "px": [
+                144,
+                80
+              ],
+              "__worldX": 144,
+              "__worldY": 80
+            },
+            {
+              "__grid": [
+                5,
+                2
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "3697348f-7aeb-55b7-9f98-fa2223484631",
+              "px": [
+                176,
+                80
+              ],
+              "__worldX": 176,
+              "__worldY": 80
+            },
+            {
+              "__grid": [
+                4,
+                3
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "bae605f2-d2ae-502e-9ee6-68ac1fa1e9fa",
+              "px": [
+                144,
+                112
+              ],
+              "__worldX": 144,
+              "__worldY": 112
+            },
+            {
+              "__grid": [
+                14,
+                2
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "72114fd2-89e0-5081-a03e-59d51fb30265",
+              "px": [
+                448,
+                64
+              ],
+              "__worldX": 448,
+              "__worldY": 64
+            },
+            {
+              "__grid": [
+                15,
+                2
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "b620e545-2b5a-5540-b6e4-033e74ff7a5d",
+              "px": [
+                480,
+                64
+              ],
+              "__worldX": 480,
+              "__worldY": 64
+            },
+            {
+              "__grid": [
+                15,
+                9
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "9b20ab89-7533-5bf2-a5a2-043e6f8cbc67",
+              "px": [
+                496,
+                304
+              ],
+              "__worldX": 496,
+              "__worldY": 304
+            },
+            {
+              "__grid": [
+                14,
+                9
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "ed294be0-d297-52c6-926e-37a18c14f706",
+              "px": [
+                464,
+                304
+              ],
+              "__worldX": 464,
+              "__worldY": 304
+            },
+            {
+              "__grid": [
+                15,
+                8
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "803bd9fb-4056-5e42-9ff9-8c1910c19b0f",
+              "px": [
+                496,
+                272
+              ],
+              "__worldX": 496,
+              "__worldY": 272
+            },
+            {
+              "__grid": [
+                6,
+                9
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "cc44ca10-9af9-5f7a-8637-5277ac82daea",
+              "px": [
+                192,
+                304
+              ],
+              "__worldX": 192,
+              "__worldY": 304
+            },
+            {
+              "__grid": [
+                5,
+                9
+              ],
+              "__identifier": "Crate",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#d28241",
+              "__tags": [],
+              "defUid": 5,
+              "fieldInstances": [],
+              "height": 32,
+              "width": 32,
+              "iid": "b3fed277-5e03-5b39-85a3-415c17bf86b6",
+              "px": [
+                160,
+                304
+              ],
+              "__worldX": 160,
+              "__worldY": 304
+            },
+            {
+              "__grid": [
+                9,
+                2
+              ],
+              "__identifier": "Drone",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#ff6747",
+              "__tags": [],
+              "defUid": 8,
+              "fieldInstances": [
+                {
+                  "__identifier": "Health",
+                  "__type": "Int",
+                  "__value": 50,
+                  "defUid": 21,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        50
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "Speed",
+                  "__type": "Float",
+                  "__value": 32,
+                  "defUid": 22,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Float",
+                      "params": [
+                        32
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "height": 24,
+              "width": 28,
+              "iid": "2c26ea9f-b28c-5e47-98d7-23570650e1c7",
+              "px": [
+                296,
+                88
+              ],
+              "__worldX": 296,
+              "__worldY": 88
+            },
+            {
+              "__grid": [
+                10,
+                9
+              ],
+              "__identifier": "Drone",
+              "__pivot": [
+                0.5,
+                0.5
+              ],
+              "__smartColor": "#ff6747",
+              "__tags": [],
+              "defUid": 8,
+              "fieldInstances": [
+                {
+                  "__identifier": "Health",
+                  "__type": "Int",
+                  "__value": 80,
+                  "defUid": 21,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        80
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "Speed",
+                  "__type": "Float",
+                  "__value": 52,
+                  "defUid": 22,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Float",
+                      "params": [
+                        52
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "height": 24,
+              "width": 28,
+              "iid": "4e2f0065-b217-52ab-bd7a-13e34521bb09",
+              "px": [
+                344,
+                296
+              ],
+              "__worldX": 344,
+              "__worldY": 296
+            }
+          ],
+          "gridTiles": [],
+          "iid": "fb951768-ea9c-56b8-be5e-c6161dabe6c5",
+          "intGridCsv": [],
+          "layerDefUid": 1,
+          "levelId": 4,
+          "pxOffsetX": 0,
+          "pxOffsetY": 0,
+          "visible": true,
+          "optionalRules": [],
+          "seed": 0
+        }
+      ],
+      "externalRelPath": null
+    }
+  ],
+  "toc": [],
+  "worlds": [],
+  "appBuildId": 0,
+  "backupLimit": 10,
+  "backupOnSave": false,
+  "customCommands": [],
+  "defaultEntityHeight": 8,
+  "defaultEntityWidth": 8,
+  "defaultGridSize": 32,
+  "defaultLevelBgColor": "#293542",
+  "defaultPivotX": 0,
+  "defaultPivotY": 0,
+  "dummyWorldIid": "26eac25c-95c1-595e-8899-134d255ea449",
+  "exportLevelBg": false,
+  "exportTiled": false,
+  "flags": [],
+  "identifierStyle": "Capitalize",
+  "imageExportMode": "None",
+  "levelNamePattern": "Level_%idx",
+  "minifyJson": false,
+  "nextUid": 24,
+  "simplifiedExport": false,
+  "worldLayout": "Free",
+  "worldGridWidth": 640,
+  "worldGridHeight": 384,
+  "defaultLevelWidth": 640,
+  "defaultLevelHeight": 384
+}

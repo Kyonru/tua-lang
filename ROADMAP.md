@@ -284,10 +284,10 @@ results rather than maintaining a second parser.
 ### Expand The Framework Beyond 1.0.0
 
 - Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md),
-  with 2D collision and physics implemented locally and remaining native
-  release qualification open. Continue with prefabs and level integration.
-  Weighted navigation and movement ranges are available for hex maps in
-  `Hex.search` and for square maps in `Grid.search`.
+  with 2D collision, physics and [prefabs](docs/levels/prefabs.md) implemented
+  locally. Complete release qualification. Weighted navigation and movement
+  ranges are available for hex maps in `Hex.search` and for square maps in
+  `Grid.search`.
   Target headless, high-performance layout helpers for 1.1 or later, with
   game-owned drawing and interaction. General UI widgets are deferred.
 - Shape Scene3D ground from painted height PNGs and place objects over it in
