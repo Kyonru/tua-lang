@@ -161,6 +161,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Cleanup scopes](scope.md)
 - [Timers and scheduling](timers.md)
 - [Fixed-step simulation](fixed-step.md)
+- [Collision and physics](collision/index.md)
 - [Input](input.md)
 - [Tweening](tweening.md)
 - [Camera](camera.md)

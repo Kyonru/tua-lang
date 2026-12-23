@@ -1,0 +1,106 @@
+mod support;
+
+use std::fs;
+use std::process::Command;
+
+const SOURCE: &str = r#"type Layer = "player" | "wall" | "sensor"
+type Owner = { name: string }
+local layers: { Layer } = { "player", "wall", "sensor" }
+local options: CollisionOptions<Layer, Owner> = {
+  layers = layers,
+}
+local world = Collision.new(options)
+local player = world:add({
+  x = 0, y = 0, width = 10, height = 10,
+  layer = "player", owner = { name = "courier" },
+})
+local wall = world:add({
+  x = 50, y = 0, width = 10, height = 100,
+  layer = "wall", owner = { name = "wall" },
+})
+local buffer: { CollisionHit<Layer, Owner> } = {}
+local x, y, hits = world:move(player, 100, 20, { layers = { "wall", "sensor" } }, buffer)
+assert(x == 40 and y == 20 and hits == buffer and hits[1].collider == wall)
+local owner: string = hits[1].collider.owner.name
+assert(owner == "wall")
+world:close()
+"#;
+
+#[test]
+fn collision_is_typed_optional_and_runs_on_stock_lua() {
+    let project = support::TempDir::new("collision");
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(
+        project.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\ntarget = \"lua51\"\n",
+    )
+    .unwrap();
+    let main = project.path().join("src/main.tua");
+    fs::write(&main, SOURCE).unwrap();
+    let run = |command: &str| {
+        support::tua()
+            .arg(command)
+            .current_dir(project.path())
+            .output()
+            .unwrap()
+    };
+    let result = run("build");
+    assert!(result.status.success(), "{result:?}");
+    let build = project.path().join("build");
+    assert!(build.join("tuacollision.lua").exists());
+    assert!(!build.join("tuaphysics.lua").exists());
+    assert!(fs::read_to_string(build.join("main.lua"))
+        .unwrap()
+        .contains("require(\"tuacollision\")"));
+
+    if let Some(lua) = support::lua_executable() {
+        for source in ["main.lua", "collision_runtime.lua"] {
+            if source == "collision_runtime.lua" {
+                fs::write(
+                    build.join(source),
+                    include_str!("fixtures/collision_runtime.lua"),
+                )
+                .unwrap();
+            }
+            let result = Command::new(&lua)
+                .arg(source)
+                .current_dir(&build)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+        }
+    }
+
+    for invalid in [
+        "local options: CollisionOptions<number, string> = { layers = { 1 } }\nreturn Collision.new(options)".to_owned(),
+        r#"local collision = require("tuacollision")
+return collision.new({ layers = { "wall", 2 } })"#.to_owned(),
+        SOURCE.replace("layer = \"player\"", "layer = \"typo\""),
+        SOURCE.replace("owner = { name = \"courier\" }", "owner = 42"),
+        SOURCE.replace("layers = { \"wall\", \"sensor\" }", "layers = { \"typo\" }"),
+        SOURCE.replace("local owner: string", "local owner: number"),
+        SOURCE.replace(
+            "local x, y, hits = world:move(player, 100, 20,",
+            "local x, y, hits = world:move(player, \"fast\", 20,",
+        ),
+        SOURCE.replace("assert(owner == \"wall\")", "wall.x = 42"),
+    ] {
+        fs::write(&main, &invalid).unwrap();
+        let result = run("check");
+        assert!(!result.status.success(), "{invalid}");
+    }
+
+    fs::write(
+        &main,
+        format!("local Collision = require(\"tuacollision\")\n{SOURCE}"),
+    )
+    .unwrap();
+    assert!(run("check").status.success());
+    fs::write(
+        &main,
+        "local Collision = { new = function() return 5 end }\nreturn Collision.new()\n",
+    )
+    .unwrap();
+    assert!(run("build").status.success());
+    assert!(!build.join("tuacollision.lua").exists());
+}

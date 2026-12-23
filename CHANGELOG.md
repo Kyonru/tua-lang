@@ -5,6 +5,14 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ## [Unreleased]
 
+### Added
+
+- Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
+  and owners, reusable query and contact outputs, sensors, native fixture
+  ownership, deferred mutation and debug drawing. Two playable workshops
+  demonstrate platformer and top-down movement, fast projectiles and native
+  rigid bodies.
+
 ### Changed
 
 - Reorganized the example projects into 3D, framework, games, LÖVE and tooling

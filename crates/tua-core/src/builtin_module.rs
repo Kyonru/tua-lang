@@ -175,6 +175,22 @@ pub(crate) const FIXED_STEP: BuiltinModule = BuiltinModule {
     documentation: "Create a clock with `FixedStep.new(rate, options?)`. Call `simulation:update(dt, tick)`, queue input edges, and use `simulation:alpha()` between ticks. Pause, resume or reset an independent clock.",
 };
 
+pub(crate) const COLLISION: BuiltinModule = BuiltinModule {
+    name: "Collision",
+    runtime: "tuacollision",
+    source: include_str!("../../../vendor/runtime/tuacollision.lua"),
+    summary: "portable swept axis-aligned collision",
+    documentation: "Create a collision world with `Collision.new({ layers = {...} })`. Add typed bounds and owners, move through solid and sensor geometry, and reuse output arrays for overlaps, segment queries and sensor transitions.",
+};
+
+pub(crate) const PHYSICS: BuiltinModule = BuiltinModule {
+    name: "Physics",
+    runtime: "tuaphysics",
+    source: include_str!("../../../vendor/runtime/tuaphysics.lua"),
+    summary: "typed LÖVE rigid-body ownership and contact delivery",
+    documentation: "Create a native physics world with `Physics.new({ layers = {...} })`. Register stock LÖVE fixtures with typed owners and named masks, then step the world and consume contact events after the native lock is released.",
+};
+
 pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
     name: "Assets",
     runtime: "tuaassets",
@@ -201,6 +217,8 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     SCREENS,
     TIMER,
     FIXED_STEP,
+    COLLISION,
+    PHYSICS,
     ASSETS,
     SHOVE,
     PGM,

@@ -26,6 +26,30 @@ struct TweenValues final : tua_ecs_spike::NewSolverMagic
     }
 };
 
+// Both world constructors infer World<Layer, Owner>. Check Layer after
+// inference so a mutable array of string literals keeps its exact element
+// type. Requiring {Layer & string} would reject such arrays by invariance.
+struct WorldLayers final : tua_ecs_spike::NewSolverMagic
+{
+    bool infer(const MagicFunctionCallContext&) override
+    {
+        return false;
+    }
+
+    bool typeCheck(const MagicFunctionTypeCheckContext& context) override
+    {
+        const auto call = context.callSite;
+        const auto pack = context.typechecker->module->astTypePacks.find(call);
+        if (!pack || call->self || call->args.size != 1)
+            return false;
+        const auto result = first(*pack);
+        const auto world = result ? get<TableType>(follow(*result)) : nullptr;
+        if (world && world->instantiatedTypeParams.size() == 2)
+            context.typechecker->testIsSubtype(world->instantiatedTypeParams.front(), context.builtinTypes->stringType, call->args.data[0]->location);
+        return false;
+    }
+};
+
 // Luau accepts record-only tables as structurally compatible with arrays.
 // Rot consumes the sequence part of its operand and requires array input.
 struct RotArray final : tua_ecs_spike::NewSolverMagic
@@ -213,6 +237,9 @@ inline const char* editorDocumentation(TypeId type)
 inline void registerHooks(GlobalTypes& globals)
 {
     using tua_ecs_spike::lookupHostBinding;
+    for (const auto name : {"Collision", "Physics"})
+        if (const auto world = lookupHostBinding(globals, name))
+            attachMagicFunction(requiredCallableMember(*world, "new"), std::make_shared<WorldLayers>());
     if (const auto scene = lookupHostBinding(globals, "Scene3D"))
     {
         const auto world = globals.globalScope->lookupType("SceneWorld");

@@ -62,6 +62,12 @@ nav = [
     { "Bounded Queues" = "bounded-queues.md" },
     { "Camera" = "camera.md" },
     { "Cleanup scopes" = "scope.md" },
+    { "Collision and Physics" = [
+      { "Overview" = "collision/index.md" },
+      { "Swept collision" = "collision/kinematic.md" },
+      { "Native rigid bodies" = "collision/physics.md" },
+      { "API reference" = "collision/reference.md" },
+    ] },
     { "Dialogue" = [
       { "Overview" = "dialogue/index.md" },
       { "Dialect And Semantics" = [

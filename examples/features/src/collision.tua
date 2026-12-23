@@ -1,0 +1,60 @@
+-- Feature: typed swept collision and native physics ownership.
+type Layer = "player" | "wall" | "target"
+type Owner = { label: string } | number
+local options: CollisionOptions<Layer, Owner> = {
+  layers = { "player", "wall", "target" },
+}
+local collision = Collision.new(options)
+local player = collision:add({
+  layer = "player",
+  owner = { label = "courier" },
+  x = 0,
+  y = 0,
+  width = 16,
+  height = 16,
+})
+local wall = collision:add({
+  layer = "wall",
+  owner = { label = "wall" },
+  x = 100,
+  y = 0,
+  width = 2,
+  height = 120,
+})
+local contacts: { CollisionHit<Layer, Owner> } = {}
+local x, y = collision:move(player, 600, 30, { layers = { "wall" } }, contacts)
+assert(x == 84 and y == 30 and contacts[1].collider == wall)
+
+-- A collider can carry an ECS entity ID; remove both resources on destruction.
+local entities = ECS.world()
+local target = entities:create()
+local targetCollider = collision:add({
+  layer = "target",
+  owner = target,
+  x = 200,
+  y = 100,
+  width = 20,
+  height = 20,
+})
+local hits = collision:queryPoint(210, 110, { layers = { "target" } })
+local owner = hits[1].owner
+if type(owner) == "number" then
+  collision:remove(targetCollider)
+  entities:destroy(owner)
+end
+collision:close()
+
+-- The native integration is created only when the host requests it.
+local function startPhysics()
+  local settings: PhysicsOptions<Layer, Owner> = {
+    layers = { "player", "wall", "target" },
+    gravityY = 420,
+  }
+  local physics = Physics.new(settings)
+  local body = love.physics.newBody(physics.native, 20, 20, "dynamic")
+  local fixture = love.physics.newFixture(body, love.physics.newCircleShape(10))
+  physics:register(fixture, { layer = "player", owner = { label = "ball" } })
+  return physics
+end
+
+return { startPhysics = startPhysics }

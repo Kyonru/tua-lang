@@ -88,7 +88,7 @@ and use the LÖVE APIs directly.
 | Area | Features |
 | --- | --- |
 | Game lifecycle | [Screens and scenes](docs/screens.md), [typed resources](docs/resources.md), [timers](docs/timers.md), [fixed-step simulation](docs/fixed-step.md) |
-| Gameplay | [ECS](docs/ecs.md), [state machines](docs/state-machines.md), [signals](docs/signals.md), [object pooling](docs/object-pooling.md) |
+| Gameplay | [Collision and physics](docs/collision/index.md), [ECS](docs/ecs.md), [state machines](docs/state-machines.md), [signals](docs/signals.md), [object pooling](docs/object-pooling.md) |
 | Presentation | [Camera](docs/camera.md), [sprites](docs/sprites.md), [tweening](docs/tweening.md), [shader graph](docs/shader-graph/index.md), [audio](docs/audio.md) |
 | Game data | [Typed input](docs/input.md), [stores](docs/stores.md), [save contracts](docs/save-contracts.md), [localization](docs/localization.md) |
 | Content | [Dialogue](docs/dialogue/index.md), [level authoring](docs/level-authoring.md), [asset pipelines](docs/asset-pipelines.md) |

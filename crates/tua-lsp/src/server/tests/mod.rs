@@ -29,6 +29,7 @@ mod adopted_member_ranking;
 mod assets;
 mod audio_graph;
 mod code_actions;
+mod collision;
 mod completion;
 mod config;
 mod diagnostics;

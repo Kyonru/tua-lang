@@ -1,0 +1,80 @@
+---
+icon: lucide/box-select
+---
+
+# Collision and physics
+
+Use two independent helpers for two kinds of gameplay. Both integrate with
+[fixed-step simulation](../fixed-step.md), [cleanup scopes](../scope.md) and
+ordinary game objects or [ECS entities](../ecs.md).
+
+| I want to… | Choose |
+| --- | --- |
+| Move a player along walls, land on platforms, or detect a fast projectile | [Collision](kinematic.md) |
+| Query axis-aligned bounds, a point, or a segment | [Collision](kinematic.md#query-the-world) |
+| Simulate bouncing balls, rolling bodies, forces, circles, polygons or joints | [Physics](physics.md) |
+| React to triggers and contacts | [Collision sensors](kinematic.md#sensors) or [Physics contacts](physics.md#contacts) |
+
+`Collision` is portable Lua 5.1/LuaJIT logic. It uses swept axis-aligned
+bounding boxes and game-controlled positions. `Physics` integrates the
+stock LÖVE rigid-body engine with typed fixture ownership and named layers.
+Both helpers are bundled only when referenced.
+
+## Try a workshop
+
+| Example | What you can play |
+| --- | --- |
+| [Collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision) | Top-down sliding, platformer jumping, an overlap sensor and a fast projectile that removes an ECS target. |
+| [Physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics) | Falling and bouncing balls, a trigger and a pendulum connected by a native joint. |
+
+Run either example from its project directory.
+
+```sh
+tua check
+tua build
+love build
+```
+
+Both workshops use a 120 Hz simulation and support **F1** to draw indexed
+bounds or native fixture geometry.
+
+| Swept top-down collision | Native rigid bodies |
+| --- | --- |
+| [![The courier entering an amber sensor in the collision workshop](../assets/examples/collision-topdown.png)](../assets/examples/collision-topdown.png) | [![Balls and a pendulum with native fixture outlines in the physics workshop](../assets/examples/physics-workshop.png)](../assets/examples/physics-workshop.png) |
+
+These images come from deterministic native LÖVE replays. From the checkout
+root, regenerate them with:
+
+```sh
+python3 scripts/love_replay.py --project examples/framework/collision \
+  --tua target/debug/tua --love /path/to/love \
+  --scenario examples/framework/collision/tests/replay.lua \
+  --frames 420 --fps 60 --seed 71 --capture --output /tmp/collision-replay
+
+python3 scripts/love_replay.py --project examples/framework/physics \
+  --tua target/debug/tua --love /path/to/love \
+  --scenario examples/framework/physics/tests/replay.lua \
+  --frames 220 --fps 60 --seed 71 --capture --output /tmp/physics-replay
+```
+
+The collision screenshots use frames 177 (sensor) and 251 (platformer).
+The physics screenshot uses frame 135.
+
+## Start with typed layers
+
+```luau
+type Layer = "player" | "wall" | "sensor"
+type Owner = { name: string }
+
+local options: CollisionOptions<Layer, Owner> = {
+  layers = { "player", "wall", "sensor" },
+}
+local world = Collision.new(options)
+```
+
+The typed options record preserves the layer literals and owner shape in
+subsequent collider creation, queries, contacts and editor completion.
+Use the same pattern with `PhysicsOptions<Layer, Owner>` for native fixtures.
+
+[Move a player](kinematic.md) · [Register physics fixtures](physics.md) ·
+[API reference](reference.md)

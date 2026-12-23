@@ -1101,6 +1101,12 @@ const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer
 const FIXED_STEP_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuafixedstep.contract.d.luau");
 
+const COLLISION_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuacollision.contract.d.luau");
+
+const PHYSICS_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuaphysics.contract.d.luau");
+
 const ASSETS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaassets.contract.d.luau");
 
@@ -1465,10 +1471,20 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::FIXED_STEP.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::COLLISION.runtime,
+        &[crate::builtin_module::COLLISION.name],
+        true,
+    ));
     if crate::ProjectTarget::parse(&config.target)
         .love_version
         .is_some()
     {
+        modules.push(game_runtime_interface(
+            crate::builtin_module::PHYSICS.runtime,
+            &[crate::builtin_module::PHYSICS.name],
+            true,
+        ));
         modules.push(game_runtime_interface(
             crate::builtin_module::ASSETS.runtime,
             &[crate::builtin_module::ASSETS.name],
@@ -1522,6 +1538,14 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
         "FixedStep" => Some(crate::builtin_module::FIXED_STEP.runtime),
+        "Collision" => Some(crate::builtin_module::COLLISION.runtime),
+        "Physics"
+            if crate::ProjectTarget::parse(&config.target)
+                .love_version
+                .is_some() =>
+        {
+            Some(crate::builtin_module::PHYSICS.runtime)
+        }
         "Assets"
             if crate::ProjectTarget::parse(&config.target)
                 .love_version
@@ -1557,6 +1581,8 @@ fn append_qualified_game_definitions(
     source.push('\n');
     source.push_str(FIXED_STEP_DEFINITION);
     source.push('\n');
+    source.push_str(COLLISION_DEFINITION);
+    source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');
     source.push_str(include_str!(
@@ -1581,6 +1607,8 @@ fn append_qualified_game_definitions(
         source.push_str(AUDIO_DEFINITION);
         source.push('\n');
         source.push_str(SPRITE_DEFINITION);
+        source.push('\n');
+        source.push_str(PHYSICS_DEFINITION);
         source.push('\n');
         source.push_str(ASSETS_DEFINITION);
         source.push('\n');
