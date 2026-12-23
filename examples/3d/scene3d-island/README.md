@@ -135,9 +135,11 @@ for what each setting costs.
 | File | Contents |
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
-| `src/island.tua` | Reads the island's height map, sets the ground colors, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass. Reshapes the island when its images are saved or the terraces change |
-| `src/assets/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
-| `src/assets/island-ground.png` | The trail, painted in its own color on a transparent 176 × 176 image, four pixels to a world unit |
+| `src/island.tua` | Builds the island from its level: the ground from the height map and colors, the trees, rocks, cabin, dock and sea pillar where they are placed, the hiker and glider models, hidden colliders, water and the places of the sea glass. Reshapes the island when the level or its images are saved, or the terraces change |
+| `maps/island.json` | The level manifest: the height map and its range, the ground colors by height, the water height, and which LDtk objects become which placements |
+| `maps/island.ldtk` | The placed objects, for [LDtk](https://ldtk.io) 1.5.3: 46 trees, 8 rocks, the cabin, dock, sea pillar, keeper, mooring, the hiker's start and the 5 pieces of sea glass |
+| `maps/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
+| `maps/island-ground.png` | The trail, painted in its own color on a transparent 176 × 176 image, four pixels to a world unit |
 | `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
 | `src/boat.tua` | Drives, steers and floats the boat, and keeps its hull off solids with two swept spheres |
 | `src/wake.tua` | Drops foam marks behind the boat and draws the wake as ribbons on the water |
@@ -152,16 +154,28 @@ for what each setting costs.
 | `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips, the status line, prompts and the conversation panel |
 | `src/main.tua` | Input, the settings pages, talking, boarding and driving, the camera that follows the hiker, and focus easing |
 
-`Scene3D.heightmap` reads the island's shape from
-`src/assets/island-height.png`. Paint over it in an image editor and keep it
-16-bit grayscale. Under `tua dev`, saving it reshapes the running island in
-under a second, and the console prints `island: reshaped`. Otherwise, start
-the game again.
-`Scene3D.groundMesh` colors it: wet sand, sand, grass speckled with meadow,
-and snow by height, rock and cliff colors on facets steeper than 52°, and
-the trail from `src/assets/island-ground.png`. Paint over the trail image to
-move the trail, and move `TRAIL_POINTS` in `src/island.tua` with it, since
-the trees keep clear of those points. A reshape places the ground, its
+The [level importer](../../../docs/level-authoring.md) bakes
+`maps/island.json` into `src/generated/island/`: the level module, the
+images beside it and `preview.png`, the island seen from above.
+`Scene3D.heightmap` reads the island's shape from `maps/island-height.png`.
+Paint over it in an image editor and keep it 16-bit grayscale.
+`Scene3D.groundMesh` colors it with the manifest's bands: wet sand, sand,
+grass speckled with meadow, and snow by height, rock and cliff colors on
+facets steeper than 52°, and the trail from `maps/island-ground.png`.
+
+Open `maps/island.ldtk` in LDtk to move, add or remove trees, rocks and the
+other objects. Its level shows `preview.png` as the background, so build the
+game once before opening it. Each object's fields set its size, turn or lump
+seed. A heading is in degrees clockwise from the map's right edge. Trees,
+rocks, the cabin and the hiker's start stand on the ground. The sea glass
+and the keeper rest on whatever is under them: the cabin roof, the pillar,
+the dock or the ground.
+
+Under `tua dev`, saving the level or one of its images reshapes the running
+island in about a second, and the console prints `island: reshaped`. The
+hiker's start, the keeper and the mooring move when the game starts again,
+and so do changes to the numbers in `maps/island.json`. Without `tua dev`,
+start the game again. A reshape places the ground, its
 collider, the trees, rocks, cabin, dock and their colliders again, has the
 water measure its depths over the new ground, moves the sea glass, and
 stands the hiker on the new ground unless they are aboard the boat or in

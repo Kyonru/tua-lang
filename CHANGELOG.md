@@ -132,6 +132,7 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   prefab key the manifest maps to, placed or not. `level.placed.tree` fails
   the type check when the key is misspelled, and the editor completes the
   keys. `level:placements(key)` still serves keys known only at run time.
+  The module exports its `Placement` and `Placements` types.
 - When a type error lists the valid table keys or string literals, such as
   input action names, it ends with the closest one, as in
   `Did you mean "jump"?`.
@@ -154,6 +155,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Changed
 
+- The island example's trees, rocks, cabin, dock, sea pillar, keeper,
+  mooring, start and sea glass are placed in `maps/island.ldtk`, and its
+  height map, ground colors and water height live in `maps/island.json`.
+  Placed objects stand on the ground or rest on what is under them, and
+  under `tua dev`, saving the LDtk file reshapes the running island. Each
+  tree and rock shapes its lumps from its own seed.
 - Moving, adding or removing a Scene3D model that casts no shadow no longer
   redraws the shadow map.
 - Scene3D capsule and sphere queries skip solids whose bounds lie outside

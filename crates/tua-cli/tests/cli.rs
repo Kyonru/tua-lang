@@ -10842,7 +10842,7 @@ fn prefab_keys_are_typed_fields_of_placed() {
         .unwrap()
         .write_image_data(&[0; 8])
         .unwrap();
-    let main = "local isle = require('generated.isle.level')\nlocal trees = isle.placed.tree\nassert(#trees == 1 and trees[1].id == 'a' and trees == isle:placements('tree'))\nassert(isle.placed['sea-glass'][1].x == 0.5)\nassert(#isle.placed.reed == 0)\nlocal key: string = 'tree'\nassert(isle:placements(key) == trees and #isle:placements('missing') == 0)\nprint('typed keys ok')\n";
+    let main = "local isle = require('generated.isle.level')\nlocal function column(placement: isle.Placement): number\n  return placement.x + 1\nend\nlocal trees: isle.Placements = isle.placed.tree\nassert(#trees == 1 and trees[1].id == 'a' and trees == isle:placements('tree'))\nassert(column(isle.placed['sea-glass'][1]) == 1.5)\nassert(#isle.placed.reed == 0)\nlocal key: string = 'tree'\nassert(isle:placements(key) == trees and #isle:placements('missing') == 0)\nprint('typed keys ok')\n";
     fs::write(
         root.join("src/main.tua"),
         main.replace("placed.reed", "placed.reeds"),

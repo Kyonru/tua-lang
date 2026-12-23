@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "unitsPerCell": 1,
+  "heightMap": { "source": "island-height.png", "min": -2.4, "max": 10.8 },
+  "water": 0,
+  "ground": {
+    "bands": [
+      { "top": 0.05, "color": "#D1BD94" },
+      { "top": 0.55, "color": "#F2DBA3" },
+      { "top": 3.5, "color": "#8FC966", "cliff": "#B8A8A3", "speckle": { "color": "#73B35C", "share": 0.35 } },
+      { "top": 7, "color": "#8FC966", "cliff": "#94858F", "speckle": { "color": "#73B35C", "share": 0.35 } },
+      { "color": "#F7F7FF" }
+    ],
+    "cliffAngle": 52,
+    "paint": "island-ground.png"
+  },
+  "preview": {},
+  "ldtk": {
+    "source": "island.ldtk",
+    "level": "Island",
+    "entities": {
+      "layer": "Objects",
+      "prefabs": {
+        "Pine": { "prefab": "pine", "numbers": ["Size", "Turn"] },
+        "LeafyTree": { "prefab": "leafy", "numbers": ["Size", "Seed"] },
+        "AutumnTree": { "prefab": "autumn", "numbers": ["Size", "Seed"] },
+        "Rock": { "prefab": "rock", "numbers": ["Size", "Seed"] },
+        "Cabin": { "prefab": "cabin", "heading": "Heading" },
+        "Dock": { "prefab": "dock", "heading": "Heading" },
+        "Pillar": { "prefab": "pillar", "numbers": ["Top", "Size"] },
+        "Keeper": { "prefab": "keeper", "heading": "Heading" },
+        "Mooring": { "prefab": "mooring", "heading": "Heading" },
+        "Start": { "prefab": "start", "heading": "Heading" },
+        "SeaGlass": { "prefab": "glass", "numbers": ["Order"] }
+      }
+    }
+  }
+}

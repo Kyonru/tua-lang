@@ -146,7 +146,21 @@ own commit.
   closest one, which also covers input action names.)
 - The island's trees, rocks, cabin, keeper, sea glass, mooring and start point
   move to `maps/island.ldtk`. Placed objects take their height from the
-  terrain.
+  terrain. (Implemented, with the dock and sea pillar too. Trees, rocks, the
+  cabin and the start stand on the ground; the sea glass and the keeper rest
+  on whatever is under them. Saving the LDtk file reshapes the running
+  island. The start, keeper and mooring, and numbers changed in the
+  manifest, apply on restart: a hot reload keeps the data in a module's
+  tables.)
+- Checked with LDtk 1.5.3: it opens `maps/island.ldtk` with the preview as
+  the level background, and a file it saved after an entity was moved
+  imports with the new position. LDtk rounds the `__value` of a float field
+  to three decimals and keeps the full number in `realEditorValues`, which a
+  heading does not need. With a release build of `tua`, a saved LDtk file
+  reaches the running island in about 0.97 s and a saved paint image in
+  about 0.84 s. The preview is written at the default PNG compression: the
+  best compression saved 3% of its size and took about 0.25 s longer in a
+  debug build.
 
 ### 5. Starter and tutorial
 
@@ -163,6 +177,9 @@ own commit.
   would cut the save-to-screen time on the Mac to about 0.3 s.
 - Sculpting brushes inside the running game that write back to the PNG
   through `tua dev`.
+- Have `tua dev` mark modules that asset pipelines generate, and have the
+  game replace their data in place on reload, so numbers changed in a level
+  manifest apply without a restart.
 - Vertical cliff walls placed along terrace edges.
 - An LDtk IntGrid of height levels as a coarse height source, softened by
   hardness.
@@ -173,5 +190,6 @@ own commit.
 
 - Whether terraces should leave the seabed smooth by default, or always
   start at `base`.
-- Whether LDtk picks up a regenerated background while it is open, or needs a
-  reload.
+- Whether LDtk redraws a regenerated background while it is open. It
+  watches the file and logs "Changed on disk" when `tua` rewrites it; whether
+  the canvas updates without reopening the project is unconfirmed.

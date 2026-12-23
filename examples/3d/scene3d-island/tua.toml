@@ -7,3 +7,17 @@ emit_maps = true
 
 [scene3d]
 enabled = true
+
+# The island's shape, colors and placed objects. Paint the PNGs in any image
+# editor and place objects in maps/island.ldtk; `tua dev` bakes them again on
+# save.
+[[asset_pipelines]]
+name = "island"
+builtin = "level"
+inputs = [
+  "maps/island.json",
+  "maps/island.ldtk",
+  "maps/island-height.png",
+  "maps/island-ground.png",
+]
+output = "src/generated/island"

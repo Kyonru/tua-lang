@@ -16,8 +16,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/assets/experimental-3d/terrain"
-HEIGHT_MAP = ROOT / "examples/3d/scene3d-island/src/assets/island-height.png"
-GROUND_PAINT = ROOT / "examples/3d/scene3d-island/src/assets/island-ground.png"
+HEIGHT_MAP = ROOT / "examples/3d/scene3d-island/maps/island-height.png"
+GROUND_PAINT = ROOT / "examples/3d/scene3d-island/maps/island-ground.png"
 MAC_LOVE = Path("/Applications/love.app/Contents/MacOS/love")
 FIGURES = ["terrace-hardness.png", "ground-colors.png"]
 

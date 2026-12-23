@@ -214,7 +214,12 @@ background image, unscaled. Paths in LDtk are relative to the `.ldtk` file,
 for example `../src/generated/island/preview.png`.
 
 The preview is copied into the build with the rest of the generated folder.
-The island's 704 × 704 preview takes about 150 KB.
+The island's 704 × 704 preview takes about 160 KB.
+
+The [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island)
+keeps its height map, ground colors and water in `maps/island.json` and its
+trees, rocks, buildings and characters in `maps/island.ldtk`, over this
+preview.
 
 ## Place entities and draw routes in LDtk
 
@@ -279,7 +284,10 @@ samples its terrain at that world position.
 
 The generated module exposes `version`, `width`, `height`, `origin`,
 `unitsPerCell`, and these fields and methods. In the table, **XZ** denotes a
-record with numeric `x` and `z` fields.
+record with numeric `x` and `z` fields. It also exports the `Placement` and
+`Placements` types, so a function can take one placement:
+`function plant(placement: level.Placement)` after
+`local level = require("generated.island.level")`.
 
 | Call | Result | Boundary behavior |
 | --- | --- | --- |

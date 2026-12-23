@@ -3,6 +3,10 @@
 -- hiker resting by the trail and five pieces of sea glass to find.
 local lowpoly = require("lowpoly")
 local Sea = require("sea")
+-- The island's shape, colors, water and placed objects: maps/island.json
+-- names the height and paint images and the objects placed in
+-- maps/island.ldtk, and the level importer bakes them into this module.
+local level = require("generated.island.level")
 
 local point = lowpoly.point
 
@@ -43,7 +47,7 @@ local COLORS = {
   { 0.97, 0.89, 0.75 },
   { 0.84, 0.38, 0.32 },
   { 0.70, 0.50, 0.33 },
-  { 0.84, 0.72, 0.52 }, -- the trail, now painted in assets/island-ground.png
+  { 0.84, 0.72, 0.52 }, -- the trail, now painted in maps/island-ground.png
   { 0.98, 0.52, 0.38 },
   { 0.99, 0.82, 0.66 },
   { 0.28, 0.25, 0.33 },
@@ -53,17 +57,12 @@ local COLORS = {
   { 0.99, 0.80, 0.28 },
 }
 
-local CABIN = point(-7, 0, 5.5)
-local HIKER = point(0.6, 0, 7.3)
--- A rock pillar out at sea, standing on the seabed with its top dry.
-local PILLAR = point(-17, 1.5, 7)
-local PILLAR_SIZE = 1.6
-
 -- The island's shape is a 16-bit grayscale PNG. Each pixel is a grid corner
 -- one unit from the next, and the map is centered on the origin. Black is
--- the seabed and white is the top of the crag. The images load through an
--- asset manager, so under `tua dev` saving one reshapes the running island.
-local assets = Assets.new("assets")
+-- the seabed and white is the top of the crag. The importer copies the
+-- images beside the level module, and they load through an asset manager,
+-- so under `tua dev` saving one reshapes the running island.
+local assets = Assets.new("generated/island")
 
 local function decode(path: string): ImageData
   return love.image.newImageData(path)
@@ -73,9 +72,9 @@ end
 local terrace: SceneTerrace? = nil
 
 local function shape(): SceneHeightfield
-  return Scene3D.heightmap(assets:load("island-height.png", decode), {
-    low = -2.4,
-    high = 10.8,
+  return Scene3D.heightmap(assets:load("height.png", decode), {
+    low = level.heightMap.low,
+    high = level.heightMap.high,
     terrace = terrace,
   })
 end
@@ -87,93 +86,78 @@ local function height(x: number, z: number): number
   return y
 end
 
+-- A number set on an object in LDtk, or its default.
+local function field(placement: level.Placement, name: string, default: number): number
+  local numbers = placement.numbers
+  return numbers and numbers[name] or default
+end
+
+-- An object's heading set in LDtk, in radians clockwise on the map from its
+-- right edge: 0 points toward +X and a quarter turn toward +Z. lowpoly turns
+-- a built object's +X side to its heading. Scene3D turns placements the
+-- opposite way from lowpoly, so colliders negate it.
+local function heading(placement: level.Placement): number
+  return math.rad(placement.headingDegrees or 0)
+end
+
+-- The Scene3D yaw that faces a figure or the boat along its heading.
+local function facing(placement: level.Placement): number
+  return math.pi / 2 - heading(placement)
+end
+
 -- A point on the cabin, measured from its floor and turned with it.
--- Scene3D turns placements the opposite way from lowpoly.box, so the
--- colliders negate the drawn yaw.
 local function cabinPoint(dx: number, dy: number, dz: number): ScenePoint
-  local floor = height(CABIN.x, CABIN.z)
-  local c, s = math.cos(0.35), math.sin(0.35)
-  return point(CABIN.x + dx * c - dz * s, floor + dy, CABIN.z + dx * s + dz * c)
+  local cabin = level.placed.cabin[1]
+  local floor = height(cabin.x, cabin.z)
+  local c, s = math.cos(heading(cabin)), math.sin(heading(cabin))
+  return point(cabin.x + dx * c - dz * s, floor + dy, cabin.z + dx * s + dz * c)
 end
 
--- Where the sea glass waits, from easy to hard: the beach, the ridge among
--- the trees, the cabin roof, the pillar out at sea and the top of the crag.
-local function glassSpots(): { ScenePoint }
-  return {
-    point(5, height(5, 10.5) + 0.6, 10.5),
-    point(-7.5, height(-7.5, -7.5) + 0.6, -7.5),
-    cabinPoint(0, 3.45, 0),
-    point(PILLAR.x, PILLAR.y + 0.6, PILLAR.z),
-    point(2.5, height(2.5, -4) + 0.6, -4),
-  }
-end
-
--- The ground's colors by height, lowest first. Facets steeper than 52
--- degrees show their band's cliff color, and painted pixels color the gentle
--- facets under them.
-local GROUND: SceneGroundStyle = {
-  bands = {
-    {
-      top = 0.05,
-      color = COLORS[WET_SAND],
+-- The top of whatever stands at a point: the ground, or a rock, the cabin
+-- roof, the dock or the pillar above it. Trees are left out. The ground's
+-- height comes from the heightfield itself, which a swept sphere would
+-- only approach on a slope.
+local function restingHeight(world: SceneWorld, x: number, z: number): number
+  local top = height(x, z)
+  local radius = 0.05
+  local contact = world:sweepSphere(point(x, 40, z), radius, point(0, -80, 0), {
+    mask = {
+      props = true,
     },
-    {
-      top = 0.55,
-      color = COLORS[SAND],
-    },
-    {
-      top = 3.5,
-      color = COLORS[GRASS],
-      cliff = COLORS[ROCK],
-      speckle = {
-        color = COLORS[MEADOW],
-        share = 0.35,
-      },
-    },
-    {
-      top = 7,
-      color = COLORS[GRASS],
-      cliff = COLORS[CLIFF],
-      speckle = {
-        color = COLORS[MEADOW],
-        share = 0.35,
-      },
-    },
-    {
-      color = COLORS[SNOW],
-    },
-  },
-  cliffAngle = math.rad(52),
-  -- The trail, painted in its own color on a transparent PNG stretched over
-  -- the map, four pixels to a world unit.
-  paint = assets:load("island-ground.png", decode),
-}
-
--- The trail's center line, from the dock to the cabin and up the hill. Trees
--- keep clear of it. island-ground.png paints the same trail, so move both
--- together until the trees are placed by hand.
-local TRAIL_POINTS = {
-  { x = 9.5, z = 5.8 },
-  { x = 7, z = 5.2 },
-  { x = 3, z = 5.5 },
-  { x = -2.5, z = 6 },
-  { x = -5, z = 2.5 },
-  { x = -3, z = -1.5 },
-  { x = -1.2, z = -0.4 },
-  { x = 1.6, z = -0.6 },
-}
-
-local function trailDistance(x: number, z: number): number
-  local best = math.huge
-  for index = 1, #TRAIL_POINTS - 1 do
-    local a, b = TRAIL_POINTS[index], TRAIL_POINTS[index + 1]
-    local dx, dz = b.x - a.x, b.z - a.z
-    local t = math.max(0, math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)))
-    local px, pz = a.x + dx * t, a.z + dz * t
-    best = math.min(best, math.sqrt((x - px) ^ 2 + (z - pz) ^ 2))
+  })
+  if contact ~= nil then
+    top = math.max(top, 40 - 80 * contact.fraction - radius)
   end
-  return best
+  return top
 end
+
+-- Where the sea glass waits, in the order set in LDtk, from easy to hard:
+-- the beach, the ridge among the trees, the cabin roof, the pillar out at
+-- sea and the top of the crag. Each piece rests above what is under it.
+local function glassSpots(world: SceneWorld): { ScenePoint }
+  local pieces: { level.Placement } = {}
+  for _, piece in ipairs(level.placed.glass) do
+    table.insert(pieces, piece)
+  end
+  table.sort(pieces, function(a, b)
+    return field(a, "Order", 0) < field(b, "Order", 0)
+  end)
+  local spots = {}
+  for _, piece in ipairs(pieces) do
+    table.insert(spots, point(piece.x, restingHeight(world, piece.x, piece.z) + 0.6, piece.z))
+  end
+  return spots
+end
+
+-- The ground's colors by height, lowest first, from maps/island.json. Facets
+-- steeper than its cliff angle show their band's cliff color, and painted
+-- pixels color the gentle facets under them. The paint loads through the
+-- asset manager, so saving it recolors the running island.
+local GROUND: SceneGroundStyle = {
+  bands = level.ground.bands,
+  cliffAngle = level.ground.cliffAngle,
+  paint = assets:load("ground.png", decode),
+}
 
 local function pine(mesh: lowpoly.Builder, base: ScenePoint, size: number, turn: number)
   lowpoly.cone(mesh, base, 0.16 * size, 0.6 * size, 5, TRUNK, 0.1 * size, turn)
@@ -196,40 +180,49 @@ local function roundTree(
   lowpoly.blob(mesh, crown, point(1.5 * size, 1.3 * size, 1.5 * size), leaves, random, 0.12)
 end
 
-local function cabin(mesh: lowpoly.Builder)
-  local base = point(CABIN.x, height(CABIN.x, CABIN.z), CABIN.z)
-  local yaw = 0.35
-  lowpoly.box(mesh, point(base.x, base.y + 0.9, base.z), point(2.8, 1.8, 2.2), WALL, yaw)
-  lowpoly.roof(mesh, point(base.x, base.y + 1.8, base.z), 3.3, 2.8, 1.2, ROOF, WALL, yaw)
-  local c, s = math.cos(yaw), math.sin(yaw)
+local function cabin(mesh: lowpoly.Builder, placement: level.Placement)
+  local base = point(placement.x, height(placement.x, placement.z), placement.z)
+  local turn = heading(placement)
+  lowpoly.box(mesh, point(base.x, base.y + 0.9, base.z), point(2.8, 1.8, 2.2), WALL, turn)
+  lowpoly.roof(mesh, point(base.x, base.y + 1.8, base.z), 3.3, 2.8, 1.2, ROOF, WALL, turn)
+  local c, s = math.cos(turn), math.sin(turn)
   local function local_(dx: number, dy: number, dz: number): ScenePoint
     return point(base.x + dx * c - dz * s, base.y + dy, base.z + dx * s + dz * c)
   end
-  lowpoly.box(mesh, local_(0.9, 2.55, 0.5), point(0.4, 1.1, 0.4), CLIFF, yaw)
-  lowpoly.box(mesh, local_(-0.3, 0.6, 1.12), point(0.6, 1.2, 0.08), DARK, yaw)
-  lowpoly.box(mesh, local_(0.75, 1.05, 1.12), point(0.55, 0.45, 0.08), DARK, yaw)
-  lowpoly.box(mesh, local_(-1.42, 1.05, -0.2), point(0.08, 0.45, 0.55), DARK, yaw)
+  lowpoly.box(mesh, local_(0.9, 2.55, 0.5), point(0.4, 1.1, 0.4), CLIFF, turn)
+  lowpoly.box(mesh, local_(-0.3, 0.6, 1.12), point(0.6, 1.2, 0.08), DARK, turn)
+  lowpoly.box(mesh, local_(0.75, 1.05, 1.12), point(0.55, 0.45, 0.08), DARK, turn)
+  lowpoly.box(mesh, local_(-1.42, 1.05, -0.2), point(0.08, 0.45, 0.55), DARK, turn)
 end
 
-local function dock(mesh: lowpoly.Builder)
-  local yaw = 0.55
-  local c, s = math.cos(yaw), math.sin(yaw)
+-- A point measured along the dock from its shore end and across it, at a
+-- height above the water.
+local function dockPoint(placement: level.Placement, along: number, across: number, y: number)
+  local c, s = math.cos(heading(placement)), math.sin(heading(placement))
+  return point(
+    placement.x + along * c - across * s,
+    (level.water or 0) + y,
+    placement.z + along * s + across * c
+  )
+end
+
+-- The dock runs five units out to sea from its shore end. Its deck stands
+-- on posts at a fixed height above the water.
+local function dock(mesh: lowpoly.Builder, placement: level.Placement)
+  local turn = heading(placement)
   for plank = 0, 7 do
-    local along = 11.2 + plank * 0.7
-    local x, z = along * c, along * s
     lowpoly.box(
       mesh,
-      point(x, 0.32, z),
+      dockPoint(placement, plank * 0.7, 0, 0.32),
       point(0.6, 0.12, 1.6),
       plank % 3 == 0 and TRUNK or PLANK,
-      yaw
+      turn
     )
   end
   for post = 0, 3 do
-    local along = 11.5 + post * 1.6
     for _, side in ipairs({ -0.75, 0.75 }) do
-      local x, z = along * c - side * s, along * s + side * c
-      lowpoly.box(mesh, point(x, -0.2, z), point(0.18, 1.2, 0.18), TRUNK, yaw)
+      local base = dockPoint(placement, 0.3 + post * 1.6, side, -0.2)
+      lowpoly.box(mesh, base, point(0.18, 1.2, 0.18), TRUNK, turn)
     end
   end
 end
@@ -372,22 +365,19 @@ local function shard(mesh: lowpoly.Builder)
   lowpoly.blob(mesh, point(0, 0, 0), point(0.24, 0.36, 0.24), GLASS, random, 0.2)
 end
 
--- A square rock pillar with a grassy cap. Its collider matches the drawn box.
-local function pillar(mesh: lowpoly.Builder)
-  local bottom = -2.4
-  local rock = PILLAR.y - 0.12 - bottom
+-- A square rock pillar with a grassy cap, standing on the seabed with its
+-- top dry. Its collider matches the drawn box.
+local function pillar(mesh: lowpoly.Builder, placement: level.Placement)
+  local top, size = field(placement, "Top", 1.5), field(placement, "Size", 1.6)
+  local bottom = level.heightMap.low
+  local rock = top - 0.12 - bottom
   lowpoly.box(
     mesh,
-    point(PILLAR.x, bottom + rock / 2, PILLAR.z),
-    point(PILLAR_SIZE, rock, PILLAR_SIZE),
+    point(placement.x, bottom + rock / 2, placement.z),
+    point(size, rock, size),
     ROCK
   )
-  lowpoly.box(
-    mesh,
-    point(PILLAR.x, PILLAR.y - 0.06, PILLAR.z),
-    point(PILLAR_SIZE, 0.12, PILLAR_SIZE),
-    MEADOW
-  )
+  lowpoly.box(mesh, point(placement.x, top - 0.06, placement.z), point(size, 0.12, size), MEADOW)
 end
 
 -- A flat dark disc under the hiker's feet, for profiles where the hiker
@@ -416,65 +406,50 @@ type Obstacle = {
   layer: string,
 }
 
-local function scatter(mesh: lowpoly.Builder): { Obstacle }
+-- The trees and rocks placed in LDtk, standing on the ground. Each shapes
+-- its lumps from its own seed, so moving or adding one leaves the others as
+-- they were.
+local function plant(mesh: lowpoly.Builder): { Obstacle }
   local obstacles: { Obstacle } = {}
-  local random = love.math.newRandomGenerator(23)
-  local placed: { ScenePoint } = {}
-  local function clear(x: number, z: number, room: number): boolean
-    if trailDistance(x, z) < 1.4 then
-      return false
-    end
-    if (x - CABIN.x) ^ 2 + (z - CABIN.z) ^ 2 < 9 or (x - HIKER.x) ^ 2 + (z - HIKER.z) ^ 2 < 2.5 then
-      return false
-    end
-    for _, other in ipairs(placed) do
-      if (x - other.x) ^ 2 + (z - other.z) ^ 2 < room * room then
-        return false
-      end
-    end
-    return true
+  local function tree(placement: level.Placement, size: number)
+    local y = height(placement.x, placement.z)
+    table.insert(obstacles, {
+      center = point(placement.x, y + 1.2 * size, placement.z),
+      size = point(size, 2.4 * size, size),
+      layer = "trees",
+    })
+    return point(placement.x, y - 0.1, placement.z)
   end
-  local attempts = 0
-  while #placed < 46 and attempts < 4000 do
-    attempts = attempts + 1
-    local x = (random:random() * 2 - 1) * 16
-    local z = (random:random() * 2 - 1) * 16
-    local y = height(x, z)
-    if y > 0.9 and y < 4.8 and clear(x, z, 1.7) then
-      local base = point(x, y - 0.1, z)
-      local roll = random:random()
-      local size
-      if y > 2.3 or roll < 0.45 then
-        size = 0.75 + random:random() * 0.55
-        pine(mesh, base, size, random:random() * 6)
-      else
-        local leaves = roll < 0.8 and LEAF or AUTUMN
-        size = 0.6 + random:random() * 0.35
-        roundTree(mesh, base, size, random, leaves)
-      end
-      table.insert(placed, base)
-      table.insert(obstacles, {
-        center = point(x, y + 1.2 * size, z),
-        size = point(size, 2.4 * size, size),
-        layer = "trees",
-      })
+  for _, placement in ipairs(level.placed.pine) do
+    local size = field(placement, "Size", 1)
+    pine(mesh, tree(placement, size), size, field(placement, "Turn", 0))
+  end
+  for _, kind in ipairs({
+    {
+      trees = level.placed.leafy,
+      leaves = LEAF,
+    },
+    {
+      trees = level.placed.autumn,
+      leaves = AUTUMN,
+    },
+  }) do
+    for _, placement in ipairs(kind.trees) do
+      local size = field(placement, "Size", 0.8)
+      local random = love.math.newRandomGenerator(field(placement, "Seed", 1))
+      roundTree(mesh, tree(placement, size), size, random, kind.leaves)
     end
   end
-  for _ = 1, 26 do
-    local x = (random:random() * 2 - 1) * 16
-    local z = (random:random() * 2 - 1) * 16
-    local y = height(x, z)
-    if y > -0.6 and y < 5 and clear(x, z, 0.9) then
-      local size = 0.35 + random:random() * 0.6
-      local center = point(x, y + size * 0.25, z)
-      lowpoly.blob(mesh, center, point(size * 1.3, size, size * 1.1), ROCK, random, 0.25)
-      table.insert(placed, center)
-      table.insert(obstacles, {
-        center = center,
-        size = point(size * 1.1, size, size * 0.9),
-        layer = "props",
-      })
-    end
+  for _, placement in ipairs(level.placed.rock) do
+    local size = field(placement, "Size", 0.6)
+    local random = love.math.newRandomGenerator(field(placement, "Seed", 1))
+    local center = point(placement.x, height(placement.x, placement.z) + size * 0.25, placement.z)
+    lowpoly.blob(mesh, center, point(size * 1.3, size, size * 1.1), ROCK, random, 0.25)
+    table.insert(obstacles, {
+      center = center,
+      size = point(size * 1.1, size, size * 0.9),
+      layer = "props",
+    })
   end
   return obstacles
 end
@@ -540,10 +515,13 @@ local function placeGround(
     table.insert(layer.placed, instance)
   end
   local mesh = lowpoly.builder(colors)
-  local obstacles = scatter(mesh)
-  cabin(mesh)
-  dock(mesh)
-  pillar(mesh)
+  local obstacles = plant(mesh)
+  local home = level.placed.cabin[1]
+  local deck = level.placed.dock[1]
+  local seaPillar = level.placed.pillar[1]
+  cabin(mesh, home)
+  dock(mesh, deck)
+  pillar(mesh, seaPillar)
   local groundMesh = Scene3D.groundMesh(ground, GROUND)
   table.insert(layer.meshes, groundMesh)
   local propsMesh = lowpoly.build(mesh)
@@ -571,7 +549,7 @@ local function placeGround(
   add(world:addBox({
     center = cabinPoint(0, eave / 2, 0),
     size = point(2.8, eave, 2.2),
-    yaw = -0.35,
+    yaw = -heading(home),
     visible = false,
     layer = "props",
   }))
@@ -579,7 +557,7 @@ local function placeGround(
     add(world:addRamp({
       center = cabinPoint(0, eave + (3 - eave) / 2, side * 0.55),
       size = point(1.1, 3 - eave, 2.8),
-      yaw = -0.35 + side * math.pi / 2,
+      yaw = -heading(home) + side * math.pi / 2,
       visible = false,
       layer = "props",
     }))
@@ -587,28 +565,26 @@ local function placeGround(
   add(world:addBox({
     center = cabinPoint(0.9, 2.55, 0.5),
     size = point(0.4, 1.1, 0.4),
-    yaw = -0.35,
+    yaw = -heading(home),
     visible = false,
     layer = "props",
   }))
+  local top, bottom = field(seaPillar, "Top", 1.5), level.heightMap.low
+  local width = field(seaPillar, "Size", 1.6)
   add(world:addBox({
-    center = point(PILLAR.x, (PILLAR.y - 2.4) / 2, PILLAR.z),
-    size = point(PILLAR_SIZE, PILLAR.y + 2.4, PILLAR_SIZE),
+    center = point(seaPillar.x, (top + bottom) / 2, seaPillar.z),
+    size = point(width, top - bottom, width),
     visible = false,
     layer = "props",
   }))
   -- The deck. Its edges are open, so the hiker can jump or walk into the sea.
-  local function dockBox(along: number, across: number, y: number, size: ScenePoint)
-    local c, s = math.cos(0.55), math.sin(0.55)
-    add(world:addBox({
-      center = point(along * c - across * s, y, along * s + across * c),
-      size = size,
-      yaw = -0.55,
-      visible = false,
-      layer = "props",
-    }))
-  end
-  dockBox(13.65, 0, 0.32, point(5.5, 0.12, 1.6))
+  add(world:addBox({
+    center = dockPoint(deck, 2.45, 0, 0.32),
+    size = point(5.5, 0.12, 1.6),
+    yaw = -heading(deck),
+    visible = false,
+    layer = "props",
+  }))
   for _, obstacle in ipairs(obstacles) do
     add(world:addBox({
       center = obstacle.center,
@@ -699,10 +675,10 @@ local function create(): Island
     meshes = {},
   }
   placeGround(world, colors, material, layer)
-  -- The keeper stands to one side near the foot of the dock, facing the
-  -- shore, and leaves room to walk past.
-  local alongX, alongZ = math.cos(0.55), math.sin(0.55)
-  local keeper = point(11.7 * alongX + 0.5 * alongZ, 0.38, 11.7 * alongZ - 0.5 * alongX)
+  -- The keeper stands on whatever is under them, near the foot of the dock.
+  local keeperPlace = level.placed.keeper[1]
+  local keeper =
+    point(keeperPlace.x, restingHeight(world, keeperPlace.x, keeperPlace.z), keeperPlace.z)
   local keeperAsset: SceneModelAsset = {
     parts = {
       {
@@ -713,7 +689,7 @@ local function create(): Island
   }
   world:addModel(keeperAsset, {
     position = keeper,
-    yaw = math.atan2(-alongX, -alongZ),
+    yaw = facing(keeperPlace),
   })
   world:addBox({
     center = point(keeper.x, keeper.y + 0.85, keeper.z),
@@ -721,8 +697,9 @@ local function create(): Island
     visible = false,
     layer = "props",
   })
+  local start, mooring = level.placed.start[1], level.placed.mooring[1]
   local water = Scene3D.waterSurface({
-    center = point(0, 0, 0),
+    center = point(0, level.water or 0, 0),
     size = {
       x = 90,
       z = 90,
@@ -743,11 +720,11 @@ local function create(): Island
       blob = blobAsset,
       glider = gliderAsset,
     },
-    start = point(HIKER.x, height(HIKER.x, HIKER.z) + 0.2, HIKER.z),
-    startYaw = math.pi,
+    start = point(start.x, height(start.x, start.z) + 0.2, start.z),
+    startYaw = facing(start),
     cabin = cabinPoint(0, 1.2, 0),
     glassAsset = glassAsset,
-    glassSpots = glassSpots(),
+    glassSpots = glassSpots(world),
     height = height,
     keeper = keeper,
     boatAsset = {
@@ -759,8 +736,8 @@ local function create(): Island
       },
     },
     -- Off the end of the dock, in deep enough water, bow out to sea.
-    mooring = point(18.1 * alongX, 0, 18.1 * alongZ),
-    mooringYaw = math.atan2(alongX, alongZ),
+    mooring = point(mooring.x, level.water or 0, mooring.z),
+    mooringYaw = facing(mooring),
     helm = HELM,
   }
 end
@@ -771,7 +748,7 @@ end
 -- then settles the hiker and the sea glass.
 local function reshape(island: Island)
   local field = shape()
-  local paint = assets:load("island-ground.png", decode)
+  local paint = assets:load("ground.png", decode)
   local previous, previousPaint = ground, GROUND.paint
   ground, GROUND.paint = field, paint
   local fresh: GroundLayer = {
@@ -788,25 +765,27 @@ local function reshape(island: Island)
   island.layer = fresh
   island.water:setTerrain(field)
   island.cabin = cabinPoint(0, 1.2, 0)
-  island.glassSpots = glassSpots()
+  island.glassSpots = glassSpots(island.world)
 end
 
 -- Under `tua dev`, the asset manager reloads a saved height or paint image
--- and counts a revision. Reshape the island once per revision and say so in
--- the console, or report an image that cannot be read instead of stopping
--- the game. Returns whether the island changed.
-local seen = assets:revision()
+-- and counts a revision. Saving maps/island.ldtk bakes the level module
+-- again, and once it reloads, `level.placed` hands out new arrays. Reshape
+-- the island once for either and say so in the console, or report an image
+-- that cannot be read instead of stopping the game. Returns whether the
+-- island changed.
+local seen, seenPlaced = assets:revision(), level.placed.start
 local function refresh(island: Island): boolean
-  local revision = assets:revision()
-  if revision == seen then
+  local revision, placed = assets:revision(), level.placed.start
+  if revision == seen and placed == seenPlaced then
     return false
   end
-  seen = revision
+  seen, seenPlaced = revision, placed
   local started = love.timer.getTime()
   local ok, message = pcall(reshape, island)
   if ok then
     print(
-      ("island: reshaped from the saved images in %.0f ms"):format(
+      ("island: reshaped from the saved level in %.0f ms"):format(
         (love.timer.getTime() - started) * 1000
       )
     )

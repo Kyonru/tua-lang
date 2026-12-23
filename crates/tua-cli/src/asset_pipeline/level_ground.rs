@@ -408,7 +408,7 @@ pub(super) fn preview(
         let mut encoder = png::Encoder::new(&mut png_bytes, width as u32, height as u32);
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Best);
+        encoder.set_compression(png::Compression::Default);
         encoder
             .write_header()
             .and_then(|mut writer| writer.write_image_data(&pixels))

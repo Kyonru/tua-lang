@@ -1,0 +1,4715 @@
+{
+ "__header__": {
+  "fileType": "LDtk Project JSON",
+  "app": "LDtk",
+  "doc": "https://ldtk.io/json",
+  "schema": "https://ldtk.io/files/JSON_SCHEMA.json",
+  "appAuthor": "Sebastien 'deepnight' Benard",
+  "appVersion": "1.5.3",
+  "url": "https://ldtk.io"
+ },
+ "iid": "c824c527-f35a-5e5b-8dc3-2bd311cb8027",
+ "jsonVersion": "1.5.3",
+ "appBuildId": 473703,
+ "nextUid": 30,
+ "identifierStyle": "Capitalize",
+ "toc": [],
+ "worldLayout": "Free",
+ "worldGridWidth": 704,
+ "worldGridHeight": 704,
+ "defaultLevelWidth": 704,
+ "defaultLevelHeight": 704,
+ "defaultPivotX": 0.5,
+ "defaultPivotY": 0.5,
+ "defaultGridSize": 16,
+ "defaultEntityWidth": 16,
+ "defaultEntityHeight": 16,
+ "bgColor": "#40465B",
+ "defaultLevelBgColor": "#2F6F9F",
+ "minifyJson": false,
+ "externalLevels": false,
+ "exportTiled": false,
+ "simplifiedExport": false,
+ "imageExportMode": "None",
+ "exportLevelBg": true,
+ "pngFilePattern": null,
+ "backupOnSave": false,
+ "backupLimit": 10,
+ "backupRelPath": null,
+ "levelNamePattern": "Level_%idx",
+ "tutorialDesc": null,
+ "customCommands": [],
+ "flags": [],
+ "defs": {
+  "layers": [
+   {
+    "__type": "Entities",
+    "identifier": "Objects",
+    "type": "Entities",
+    "uid": 1,
+    "doc": "Everything that stands on the island.",
+    "uiColor": null,
+    "gridSize": 16,
+    "guideGridWid": 0,
+    "guideGridHei": 0,
+    "displayOpacity": 1,
+    "inactiveOpacity": 0.6,
+    "hideInList": false,
+    "hideFieldsWhenInactive": true,
+    "canSelectWhenInactive": true,
+    "renderInWorldView": true,
+    "pxOffsetX": 0,
+    "pxOffsetY": 0,
+    "parallaxFactorX": 0,
+    "parallaxFactorY": 0,
+    "parallaxScaling": true,
+    "requiredTags": [],
+    "excludedTags": [],
+    "autoTilesKilledByOtherLayerUid": null,
+    "uiFilterTags": [],
+    "useAsyncRender": false,
+    "intGridValues": [],
+    "intGridValuesGroups": [],
+    "autoRuleGroups": [],
+    "autoSourceLayerDefUid": null,
+    "tilesetDefUid": null,
+    "tilePivotX": 0,
+    "tilePivotY": 0,
+    "biomeFieldUid": null
+   }
+  ],
+  "entities": [
+   {
+    "identifier": "Pine",
+    "uid": 4,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "A pine tree.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#3D8566",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 0,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Size",
+      "doc": "Height scale: 1 is about 3 units tall.",
+      "__type": "Float",
+      "uid": 2,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": 0.1,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        1
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     },
+     {
+      "identifier": "Turn",
+      "doc": "Turns the branches, in radians.",
+      "__type": "Float",
+      "uid": 3,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "LeafyTree",
+    "uid": 7,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "A round green tree.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#70B852",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 0,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Size",
+      "doc": "Height scale: 1 is about 3 units tall.",
+      "__type": "Float",
+      "uid": 5,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": 0.1,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0.8
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     },
+     {
+      "identifier": "Seed",
+      "doc": "Picks the crown's lumps.",
+      "__type": "Int",
+      "uid": 6,
+      "type": "F_Int",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Int",
+       "params": [
+        1
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "AutumnTree",
+    "uid": 10,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "A round orange tree.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#F5A34D",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 0,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Size",
+      "doc": "Height scale: 1 is about 3 units tall.",
+      "__type": "Float",
+      "uid": 8,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": 0.1,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0.8
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     },
+     {
+      "identifier": "Seed",
+      "doc": "Picks the crown's lumps.",
+      "__type": "Int",
+      "uid": 9,
+      "type": "F_Int",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Int",
+       "params": [
+        1
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Rock",
+    "uid": 13,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "A rock the hiker can climb.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#B8A8A3",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 0,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Size",
+      "doc": "Width in units.",
+      "__type": "Float",
+      "uid": 11,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": 0.1,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0.6
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     },
+     {
+      "identifier": "Seed",
+      "doc": "Picks the rock's lumps.",
+      "__type": "Int",
+      "uid": 12,
+      "type": "F_Int",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Int",
+       "params": [
+        1
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Cabin",
+    "uid": 15,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "The cabin. Its floor sits on the ground.",
+    "width": 48,
+    "height": 48,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#D6614F",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 1,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Heading",
+      "doc": "Its roof ridge runs this way, and its door faces a quarter turn clockwise. Degrees clockwise from the map's right edge.",
+      "__type": "Float",
+      "uid": 14,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Dock",
+    "uid": 17,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "The dock's shore end; it runs 5 units along its heading.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#B38054",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 1,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Heading",
+      "doc": "Out to sea. Degrees clockwise from the map's right edge.",
+      "__type": "Float",
+      "uid": 16,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Pillar",
+    "uid": 20,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "A square rock pillar standing on the seabed.",
+    "width": 24,
+    "height": 24,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#94858F",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 0,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Top",
+      "doc": "Height of its top.",
+      "__type": "Float",
+      "uid": 18,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        1.5
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     },
+     {
+      "identifier": "Size",
+      "doc": "Width in units.",
+      "__type": "Float",
+      "uid": 19,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": 0.2,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        1.6
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Keeper",
+    "uid": 22,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "The boat keeper. They stand on whatever is under them.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#4D85C2",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 1,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Heading",
+      "doc": "Facing. Degrees clockwise from the map's right edge.",
+      "__type": "Float",
+      "uid": 21,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Mooring",
+    "uid": 24,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "Where the boat waits, on the water.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#FCCC47",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 1,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Heading",
+      "doc": "The bow. Degrees clockwise from the map's right edge.",
+      "__type": "Float",
+      "uid": 23,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "Start",
+    "uid": 26,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "Where the hiker starts.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#FAD1A8",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 1,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Heading",
+      "doc": "Facing. Degrees clockwise from the map's right edge.",
+      "__type": "Float",
+      "uid": 25,
+      "type": "F_Float",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": null,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Float",
+       "params": [
+        0
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   },
+   {
+    "identifier": "SeaGlass",
+    "uid": 28,
+    "tags": [],
+    "exportToToc": false,
+    "allowOutOfBounds": false,
+    "doc": "A piece of sea glass. It rests on whatever is under it.",
+    "width": 16,
+    "height": 16,
+    "resizableX": false,
+    "resizableY": false,
+    "minWidth": null,
+    "maxWidth": null,
+    "minHeight": null,
+    "maxHeight": null,
+    "keepAspectRatio": false,
+    "tileOpacity": 1,
+    "fillOpacity": 0.4,
+    "lineOpacity": 1,
+    "hollow": false,
+    "color": "#8CEDD9",
+    "renderMode": "Ellipse",
+    "showName": true,
+    "tilesetId": null,
+    "tileRenderMode": "FitInside",
+    "tileRect": null,
+    "uiTileRect": null,
+    "nineSliceBorders": [],
+    "maxCount": 0,
+    "limitScope": "PerLevel",
+    "limitBehavior": "MoveLastOne",
+    "pivotX": 0.5,
+    "pivotY": 0.5,
+    "fieldDefs": [
+     {
+      "identifier": "Order",
+      "doc": "Its place from easy to hard.",
+      "__type": "Int",
+      "uid": 27,
+      "type": "F_Int",
+      "isArray": false,
+      "canBeNull": false,
+      "arrayMinLength": null,
+      "arrayMaxLength": null,
+      "editorDisplayMode": "NameAndValue",
+      "editorDisplayScale": 1,
+      "editorDisplayPos": "Above",
+      "editorLinkStyle": "CurvedArrow",
+      "editorDisplayColor": null,
+      "editorAlwaysShow": false,
+      "editorShowInWorld": true,
+      "editorCutLongValues": true,
+      "editorTextSuffix": null,
+      "editorTextPrefix": null,
+      "useForSmartColor": false,
+      "exportToToc": false,
+      "searchable": false,
+      "min": 1,
+      "max": null,
+      "regex": null,
+      "acceptFileTypes": null,
+      "defaultOverride": {
+       "id": "V_Int",
+       "params": [
+        1
+       ]
+      },
+      "textLanguageMode": null,
+      "symmetricalRef": false,
+      "autoChainRef": false,
+      "allowOutOfLevelRef": false,
+      "allowedRefs": "OnlySame",
+      "allowedRefsEntityUid": null,
+      "allowedRefTags": [],
+      "tilesetUid": null
+     }
+    ]
+   }
+  ],
+  "tilesets": [],
+  "enums": [],
+  "externalEnums": [],
+  "levelFields": []
+ },
+ "levels": [
+  {
+   "identifier": "Island",
+   "iid": "ffb58f9b-068a-5dc3-bbee-bacb7779a23f",
+   "uid": 29,
+   "worldX": 0,
+   "worldY": 0,
+   "worldDepth": 0,
+   "pxWid": 704,
+   "pxHei": 704,
+   "__bgColor": "#2F6F9F",
+   "bgColor": null,
+   "useAutoIdentifier": false,
+   "bgRelPath": "../src/generated/island/preview.png",
+   "bgPos": "Unscaled",
+   "bgPivotX": 0.5,
+   "bgPivotY": 0.5,
+   "__smartColor": "#97B7CF",
+   "__bgPos": {
+    "topLeftPx": [
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1
+    ],
+    "cropRect": [
+     0,
+     0,
+     704,
+     704
+    ]
+   },
+   "externalRelPath": null,
+   "fieldInstances": [],
+   "layerInstances": [
+    {
+     "__identifier": "Objects",
+     "__type": "Entities",
+     "__cWid": 44,
+     "__cHei": 44,
+     "__gridSize": 16,
+     "__opacity": 1,
+     "__pxTotalOffsetX": 0,
+     "__pxTotalOffsetY": 0,
+     "__tilesetDefUid": null,
+     "__tilesetRelPath": null,
+     "iid": "8a07c010-b8e4-54c1-af0b-21759845f458",
+     "levelId": 29,
+     "layerDefUid": 1,
+     "pxOffsetX": 0,
+     "pxOffsetY": 0,
+     "visible": true,
+     "optionalRules": [],
+     "intGridCsv": [],
+     "autoLayerTiles": [],
+     "seed": 4242,
+     "overrideTilesetUid": null,
+     "gridTiles": [],
+     "entityInstances": [
+      {
+       "__identifier": "AutumnTree",
+       "__grid": [
+        22,
+        25
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#F5A34D",
+       "iid": "478ec4ef-e409-5386-9d2c-21ee5bdcf53d",
+       "width": 16,
+       "height": 16,
+       "defUid": 10,
+       "px": [
+        359,
+        407
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.657,
+         "__tile": null,
+         "defUid": 8,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.657
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 1,
+         "__tile": null,
+         "defUid": 9,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            1
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 359,
+       "__worldY": 407
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        28,
+        20
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "ebbd6454-42ae-572f-bde9-ad3e9ba60f61",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        448,
+        329
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.144,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.144
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.022,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.022
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 448,
+       "__worldY": 329
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        16,
+        19
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "6e5c727a-b701-5334-8552-0518fa9964cb",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        271,
+        311
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.261,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.261
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 0.34,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.34
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 271,
+       "__worldY": 311
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        16,
+        15
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "940de317-1713-5f63-9785-67f1490cdfb4",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        257,
+        240
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.935,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.935
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 4,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            4
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 257,
+       "__worldY": 240
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        21,
+        14
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "3abb81db-73e2-5282-b8f7-57ffad07ff3b",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        348,
+        225
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.845,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.845
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 3.978,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            3.978
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 348,
+       "__worldY": 225
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        21,
+        23
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "093bf089-4cb9-5e05-adfe-2f6a4c7d1edc",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        340,
+        375
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.049,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.049
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.395,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.395
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 340,
+       "__worldY": 375
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        26,
+        24
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "db444431-41ca-558d-b59e-f80cfe2a4dd3",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        431,
+        388
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.893,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.893
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 7,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            7
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 431,
+       "__worldY": 388
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        30,
+        20
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "e3383cd2-2d0c-5d89-a203-b37284301499",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        485,
+        329
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.97,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.97
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.0,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.0
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 485,
+       "__worldY": 329
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        20,
+        15
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "d788024d-21c1-5c9e-b16e-25fdf038b94c",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        327,
+        253
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.855,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.855
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.155,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.155
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 327,
+       "__worldY": 253
+      },
+      {
+       "__identifier": "AutumnTree",
+       "__grid": [
+        18,
+        11
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#F5A34D",
+       "iid": "ad0451dc-a08a-5e9c-b481-d9400a47af27",
+       "width": 16,
+       "height": 16,
+       "defUid": 10,
+       "px": [
+        302,
+        191
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.796,
+         "__tile": null,
+         "defUid": 8,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.796
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 10,
+         "__tile": null,
+         "defUid": 9,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            10
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 302,
+       "__worldY": 191
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        18,
+        17
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "c6b31a36-6089-5256-8522-cb4d2aa81e52",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        288,
+        276
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.157,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.157
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 2.829,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            2.829
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 288,
+       "__worldY": 276
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        26,
+        17
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "5ee68824-0109-59dc-b545-8a941659cdcf",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        428,
+        284
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.145,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.145
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 2.671,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            2.671
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 428,
+       "__worldY": 284
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        29,
+        24
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "eefb061d-29c2-5462-9dee-feb7c4387e57",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        473,
+        390
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.737,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.737
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 13,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            13
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 473,
+       "__worldY": 390
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        15,
+        21
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "f6fdc3c3-955d-575a-8e77-0c1dc7f6c7bf",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        254,
+        348
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.947,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.947
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 14,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            14
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 254,
+       "__worldY": 348
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        14,
+        22
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "eb3ba042-87bc-5f7e-9a5e-0a61d997312e",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        225,
+        365
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.651,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.651
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 15,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            15
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 225,
+       "__worldY": 365
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        20,
+        19
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "6fb55833-d4bf-5596-b56d-7abf2567f6f2",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        334,
+        306
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.17,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.17
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.642,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.642
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 334,
+       "__worldY": 306
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        21,
+        12
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "f5303342-c39e-5d77-b184-dde7fc22eeab",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        338,
+        197
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.675,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.675
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 17,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            17
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 338,
+       "__worldY": 197
+      },
+      {
+       "__identifier": "AutumnTree",
+       "__grid": [
+        12,
+        21
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#F5A34D",
+       "iid": "96e5ed63-33e1-5fe2-8439-79d13fb371dd",
+       "width": 16,
+       "height": 16,
+       "defUid": 10,
+       "px": [
+        203,
+        337
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.626,
+         "__tile": null,
+         "defUid": 8,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.626
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 18,
+         "__tile": null,
+         "defUid": 9,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            18
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 203,
+       "__worldY": 337
+      },
+      {
+       "__identifier": "AutumnTree",
+       "__grid": [
+        18,
+        14
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#F5A34D",
+       "iid": "1839eb00-84f0-5736-accc-67e4ee18b0df",
+       "width": 16,
+       "height": 16,
+       "defUid": 10,
+       "px": [
+        292,
+        229
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.795,
+         "__tile": null,
+         "defUid": 8,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.795
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 19,
+         "__tile": null,
+         "defUid": 9,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            19
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 292,
+       "__worldY": 229
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        16,
+        12
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "d3547709-55e6-5200-aef0-c03f904673b9",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        260,
+        203
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.993,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.993
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 5.808,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            5.808
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 260,
+       "__worldY": 203
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        23,
+        12
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "f3916bec-5988-5d58-b304-bfa261b6792b",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        371,
+        192
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.263,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.263
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 2.263,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            2.263
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 371,
+       "__worldY": 192
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        23,
+        14
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "212397b2-9b99-576a-8a6d-ba9ee354e4b2",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        377,
+        237
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.855,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.855
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 5.979,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            5.979
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 377,
+       "__worldY": 237
+      },
+      {
+       "__identifier": "AutumnTree",
+       "__grid": [
+        29,
+        17
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#F5A34D",
+       "iid": "2132e864-2b61-53b4-a33d-2104bb9ab6ae",
+       "width": 16,
+       "height": 16,
+       "defUid": 10,
+       "px": [
+        471,
+        285
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.766,
+         "__tile": null,
+         "defUid": 8,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.766
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 23,
+         "__tile": null,
+         "defUid": 9,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            23
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 471,
+       "__worldY": 285
+      },
+      {
+       "__identifier": "AutumnTree",
+       "__grid": [
+        27,
+        14
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#F5A34D",
+       "iid": "8c1ea086-bc74-5889-abe3-09b8e22c0283",
+       "width": 16,
+       "height": 16,
+       "defUid": 10,
+       "px": [
+        434,
+        227
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.93,
+         "__tile": null,
+         "defUid": 8,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.93
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 24,
+         "__tile": null,
+         "defUid": 9,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            24
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 434,
+       "__worldY": 227
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        20,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "1ceaf8a3-1ffd-56fd-9fe1-5a2c85935b30",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        333,
+        477
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.016,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.016
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 0.907,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.907
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 333,
+       "__worldY": 477
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        18,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "9f46d04b-77c8-58bb-be5e-1fcf4e081225",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        300,
+        471
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.838,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.838
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 26,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            26
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 300,
+       "__worldY": 471
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        13,
+        24
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "02da1d68-a93a-5964-a3ab-22f03e1a07d4",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        213,
+        397
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.078,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.078
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 5.16,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            5.16
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 213,
+       "__worldY": 397
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        24,
+        24
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "4a3c424b-320f-51eb-a025-4c47a73edbe3",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        387,
+        390
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.867,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.867
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 2.062,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            2.062
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 387,
+       "__worldY": 390
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        25,
+        14
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "2af868bb-809d-5e3c-8d90-911151571e8b",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        404,
+        236
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.148,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.148
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 0.223,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.223
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 404,
+       "__worldY": 236
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        14,
+        18
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "fdcae25a-499f-503c-a52d-047918c87b96",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        236,
+        303
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.989,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.989
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 5.696,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            5.696
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 236,
+       "__worldY": 303
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        12,
+        17
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "7c4678e9-b136-5fe8-9e30-1b44623f63fb",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        194,
+        275
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.69,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.69
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 31,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            31
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 194,
+       "__worldY": 275
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        18,
+        19
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "246819dd-eb5d-5a51-8d77-89b1d5c6d566",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        299,
+        305
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.232,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.232
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 4.071,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            4.071
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 299,
+       "__worldY": 305
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        15,
+        24
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "12bd61e9-9ef4-5bef-952c-bfeb293b7e3a",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        246,
+        390
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.974,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.974
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 0.041,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.041
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 246,
+       "__worldY": 390
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        30,
+        22
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "d3034ccf-4114-57c4-92f9-67b346580fa7",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        493,
+        356
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.857,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.857
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 2.202,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            2.202
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 493,
+       "__worldY": 356
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        19,
+        24
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "90168071-8bc5-5ae2-9f50-ea3280e6860e",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        309,
+        385
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.14,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.14
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 4.938,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            4.938
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 309,
+       "__worldY": 385
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        20,
+        26
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "a9d33283-1e0c-568c-b0f1-19e7c677f7dc",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        321,
+        421
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.121,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.121
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.299,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.299
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 321,
+       "__worldY": 421
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        25,
+        22
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "d5656c8b-848a-5052-b354-fcbcf481b8be",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        412,
+        352
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.111,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.111
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 0.208,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.208
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 412,
+       "__worldY": 352
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        28,
+        22
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "ffa77997-58a1-522a-bf3a-12da411511e0",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        451,
+        359
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.082,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.082
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 4.859,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            4.859
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 451,
+       "__worldY": 359
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        14,
+        17
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "c57a4e2b-619c-5181-9183-1e262be63fa2",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        237,
+        274
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.283,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.283
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 4.843,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            4.843
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 237,
+       "__worldY": 274
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        19,
+        13
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "ac63d5e4-57aa-5721-bc60-2e9784c2ccfb",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        317,
+        215
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.896,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.896
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 3.692,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            3.692
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 317,
+       "__worldY": 215
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        26,
+        16
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "1dab5b46-f021-5dfa-99e0-ac48e3bc1748",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        422,
+        257
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.192,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.192
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 5.655,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            5.655
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 422,
+       "__worldY": 257
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        25,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "8e9a883b-ffa8-550a-933e-cfba710f88f4",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        401,
+        467
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.611,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.611
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 42,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            42
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 401,
+       "__worldY": 467
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        28,
+        15
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "885f224a-7351-58c8-a302-b95f30290390",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        451,
+        251
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.818,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.818
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.985,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.985
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 451,
+       "__worldY": 251
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        22,
+        23
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "d5d43890-7311-57ed-9611-def37afb8954",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        367,
+        369
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.026,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.026
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 2.585,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            2.585
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 367,
+       "__worldY": 369
+      },
+      {
+       "__identifier": "LeafyTree",
+       "__grid": [
+        25,
+        11
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#70B852",
+       "iid": "4fd6e6fa-08cc-5ae5-bc20-4e0f69edb10a",
+       "width": 16,
+       "height": 16,
+       "defUid": 7,
+       "px": [
+        400,
+        187
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.727,
+         "__tile": null,
+         "defUid": 5,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.727
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 45,
+         "__tile": null,
+         "defUid": 6,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            45
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 400,
+       "__worldY": 187
+      },
+      {
+       "__identifier": "Pine",
+       "__grid": [
+        26,
+        19
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#3D8566",
+       "iid": "2017da14-a1d2-5334-91ef-b15211b088f4",
+       "width": 16,
+       "height": 16,
+       "defUid": 4,
+       "px": [
+        425,
+        314
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.089,
+         "__tile": null,
+         "defUid": 2,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.089
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Turn",
+         "__type": "Float",
+         "__value": 1.74,
+         "__tile": null,
+         "defUid": 3,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.74
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 425,
+       "__worldY": 314
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        21,
+        16
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "fed94229-1b72-5cfb-803a-9c5b97c3a69a",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        348,
+        264
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.363,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.363
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 47,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            47
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 348,
+       "__worldY": 264
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        10,
+        25
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "b0848271-fd86-5869-b3ab-e809ab42bf4b",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        162,
+        407
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.378,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.378
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 48,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            48
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 162,
+       "__worldY": 407
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        19,
+        32
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "32ec109f-0dfa-5e72-8df8-6084efc8a1cc",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        313,
+        519
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.528,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.528
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 49,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            49
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 313,
+       "__worldY": 519
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        22,
+        13
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "8b362a8a-208e-592b-9261-8ebd1d0c21a6",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        362,
+        209
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.811,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.811
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 50,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            50
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 362,
+       "__worldY": 209
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        19,
+        30
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "add73c0d-5d47-5b18-ad02-54a0a2dc1cf9",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        317,
+        494
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.513,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.513
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 51,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            51
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 317,
+       "__worldY": 494
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        9,
+        30
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "cb4a4d4a-123e-5865-bac0-c9fa01d8a2ef",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        144,
+        490
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.805,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.805
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 52,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            52
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 144,
+       "__worldY": 490
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        9,
+        25
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "31fb9491-bf79-59d9-b6bc-729a50eff9cd",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        147,
+        407
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.422,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.422
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 53,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            53
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 147,
+       "__worldY": 407
+      },
+      {
+       "__identifier": "Rock",
+       "__grid": [
+        32,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B8A8A3",
+       "iid": "ae2fb9bd-fa25-5b74-94b6-a9c07b4ed5fc",
+       "width": 16,
+       "height": 16,
+       "defUid": 13,
+       "px": [
+        519,
+        472
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 0.458,
+         "__tile": null,
+         "defUid": 11,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            0.458
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Seed",
+         "__type": "Int",
+         "__value": 54,
+         "__tile": null,
+         "defUid": 12,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            54
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 519,
+       "__worldY": 472
+      },
+      {
+       "__identifier": "Cabin",
+       "__grid": [
+        15,
+        27
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#D6614F",
+       "iid": "304b7d73-0d05-5a4e-a887-96572febfff2",
+       "width": 48,
+       "height": 48,
+       "defUid": 15,
+       "px": [
+        240,
+        440
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Heading",
+         "__type": "Float",
+         "__value": 20.0535,
+         "__tile": null,
+         "defUid": 14,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            20.0535
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 240,
+       "__worldY": 440
+      },
+      {
+       "__identifier": "Dock",
+       "__grid": [
+        31,
+        27
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#B38054",
+       "iid": "9319fd08-9169-5123-b22a-4a7c7b433fef",
+       "width": 16,
+       "height": 16,
+       "defUid": 17,
+       "px": [
+        505,
+        446
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Heading",
+         "__type": "Float",
+         "__value": 31.5127,
+         "__tile": null,
+         "defUid": 16,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            31.5127
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 505,
+       "__worldY": 446
+      },
+      {
+       "__identifier": "Pillar",
+       "__grid": [
+        5,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#94858F",
+       "iid": "eb58575d-7440-5387-8cba-3d89bec1d3ae",
+       "width": 24,
+       "height": 24,
+       "defUid": 20,
+       "px": [
+        80,
+        464
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Top",
+         "__type": "Float",
+         "__value": 1.5,
+         "__tile": null,
+         "defUid": 18,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.5
+           ]
+          }
+         ]
+        },
+        {
+         "__identifier": "Size",
+         "__type": "Float",
+         "__value": 1.6,
+         "__tile": null,
+         "defUid": 19,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            1.6
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 80,
+       "__worldY": 464
+      },
+      {
+       "__identifier": "Keeper",
+       "__grid": [
+        32,
+        27
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#4D85C2",
+       "iid": "7cd7003d-f2d2-558c-ad61-5cae8de833aa",
+       "width": 16,
+       "height": 16,
+       "defUid": 22,
+       "px": [
+        516,
+        443
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Heading",
+         "__type": "Float",
+         "__value": 211.5127,
+         "__tile": null,
+         "defUid": 21,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            211.5127
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 516,
+       "__worldY": 443
+      },
+      {
+       "__identifier": "Mooring",
+       "__grid": [
+        37,
+        31
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#FCCC47",
+       "iid": "20c781b0-a640-5b87-a513-6c96b7b275e7",
+       "width": 16,
+       "height": 16,
+       "defUid": 24,
+       "px": [
+        599,
+        503
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Heading",
+         "__type": "Float",
+         "__value": 31.5127,
+         "__tile": null,
+         "defUid": 23,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            31.5127
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 599,
+       "__worldY": 503
+      },
+      {
+       "__identifier": "Start",
+       "__grid": [
+        22,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#FAD1A8",
+       "iid": "100c1b2a-27c3-5f14-aaf3-1ff99dd6b7f8",
+       "width": 16,
+       "height": 16,
+       "defUid": 26,
+       "px": [
+        362,
+        469
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Heading",
+         "__type": "Float",
+         "__value": 270,
+         "__tile": null,
+         "defUid": 25,
+         "realEditorValues": [
+          {
+           "id": "V_Float",
+           "params": [
+            270
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 362,
+       "__worldY": 469
+      },
+      {
+       "__identifier": "SeaGlass",
+       "__grid": [
+        27,
+        32
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#8CEDD9",
+       "iid": "3e1d2674-49e7-5c1a-8113-2dcd1c0a3060",
+       "width": 16,
+       "height": 16,
+       "defUid": 28,
+       "px": [
+        432,
+        520
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Order",
+         "__type": "Int",
+         "__value": 1,
+         "__tile": null,
+         "defUid": 27,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            1
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 432,
+       "__worldY": 520
+      },
+      {
+       "__identifier": "SeaGlass",
+       "__grid": [
+        14,
+        14
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#8CEDD9",
+       "iid": "dea7097c-b3e6-5d9c-967d-9875bf1ea141",
+       "width": 16,
+       "height": 16,
+       "defUid": 28,
+       "px": [
+        232,
+        232
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Order",
+         "__type": "Int",
+         "__value": 2,
+         "__tile": null,
+         "defUid": 27,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            2
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 232,
+       "__worldY": 232
+      },
+      {
+       "__identifier": "SeaGlass",
+       "__grid": [
+        15,
+        27
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#8CEDD9",
+       "iid": "206c26bf-43ed-5694-bf4d-9cbf66e9ce3a",
+       "width": 16,
+       "height": 16,
+       "defUid": 28,
+       "px": [
+        240,
+        440
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Order",
+         "__type": "Int",
+         "__value": 3,
+         "__tile": null,
+         "defUid": 27,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            3
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 240,
+       "__worldY": 440
+      },
+      {
+       "__identifier": "SeaGlass",
+       "__grid": [
+        5,
+        29
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#8CEDD9",
+       "iid": "14a1373a-2685-5195-8278-796b156be1a6",
+       "width": 16,
+       "height": 16,
+       "defUid": 28,
+       "px": [
+        80,
+        464
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Order",
+         "__type": "Int",
+         "__value": 4,
+         "__tile": null,
+         "defUid": 27,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            4
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 80,
+       "__worldY": 464
+      },
+      {
+       "__identifier": "SeaGlass",
+       "__grid": [
+        24,
+        18
+       ],
+       "__pivot": [
+        0.5,
+        0.5
+       ],
+       "__tags": [],
+       "__tile": null,
+       "__smartColor": "#8CEDD9",
+       "iid": "927777ff-7ed5-569b-b92e-fd261000fe14",
+       "width": 16,
+       "height": 16,
+       "defUid": 28,
+       "px": [
+        392,
+        288
+       ],
+       "fieldInstances": [
+        {
+         "__identifier": "Order",
+         "__type": "Int",
+         "__value": 5,
+         "__tile": null,
+         "defUid": 27,
+         "realEditorValues": [
+          {
+           "id": "V_Int",
+           "params": [
+            5
+           ]
+          }
+         ]
+        }
+       ],
+       "__worldX": 392,
+       "__worldY": 288
+      }
+     ]
+    }
+   ],
+   "__neighbours": []
+  }
+ ],
+ "worlds": [],
+ "dummyWorldIid": "93c914f5-f3e6-564c-9c87-dfc7355a54fd"
+}

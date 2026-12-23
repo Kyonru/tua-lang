@@ -305,13 +305,13 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         groups.entry(prefab).or_default();
     }
     let mut module = String::from(
-        "type Placement = { id: string, x: number, z: number, headingDegrees: number?, points: { { x: number, z: number } }?",
+        "export type Placement = { id: string, x: number, z: number, headingDegrees: number?, points: { { x: number, z: number } }?",
     );
     if let Some(fields) = fields {
         module.push_str(&fields);
     }
     module.push_str(
-        " }\ntype Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n",
+        " }\nexport type Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n",
     );
     report.push_str(&legend);
     writeln!(report, "Placements: {}", level.markers.len()).unwrap();
