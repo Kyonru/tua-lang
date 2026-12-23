@@ -175,5 +175,7 @@ the cabin roof and up the pillar, the crag needing one pip more than the
 hiker starts with, and finding sea glass. It walks the hiker under each
 lighting profile and counts the shadow passes: one per frame for Dynamic,
 none for the others. `python3 scripts/render-island-figures.py` renders the
-figures in the lens guide from `tests/figures.lua` and the shore figure in
-the surfaces guide from `tests/shore-figure.lua`.
+figures in the lens guide from `tests/figures.lua`, the shore figure in the
+surfaces guide from `tests/shore-figure.lua` and the repository README's tour
+from `tests/tour-figure.lua`. Add `--only tour-figure.lua` to render just one
+timeline.

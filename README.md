@@ -127,7 +127,7 @@ stepping and performance captures.
 | [Feature tour](examples/features) | Focused Luau and game helper samples |
 | [3D examples](examples/3d) | Experimental 3D rendering, movement, models and playable projects |
 
-[![Beacon Run gameplay](docs/assets/examples/beacon-run.png)](examples/games/beacon-run)
+[![A hiker walks on a low-poly island while the camera swings around it, past the beach, the dock, a boat and a cabin among the trees](docs/assets/experimental-3d/island/island-tour.gif)](examples/3d/scene3d-island)
 
 Open an example's project folder in VS Code, or run `tua check` and `tua build`
 from the folder containing `tua.toml`. The example catalog links to project instructions, controls and requirements.
