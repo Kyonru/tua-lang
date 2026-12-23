@@ -39,4 +39,22 @@ assert(name.bounds.width == 556)
 name:invalidate()
 assert(toolbar:arrange(viewport))
 
+-- Measure content at the width left after siblings and padding.
+local words = 9
+local reply = Layout.box({
+  height = Layout.fit,
+  measure = function(width: number?, _height: number?): (number, number)
+    local perLine = math.max(1, math.floor((width or 360) / 40))
+    return math.min(words, perLine) * 40, math.ceil(words / perLine) * 20
+  end,
+})
+local number = Layout.box({ width = 20 })
+local choice = Layout.row({ height = Layout.fit, children = { number, reply } })
+assert(choice:arrange(Layout.rect(0, 0, 180, 80)))
+assert(reply.bounds.width == 160 and choice.bounds.height == 60)
+words = 4
+reply:invalidate()
+assert(choice:arrange(Layout.rect(0, 0, 180, 80)))
+assert(choice.bounds.height == 20)
+
 return { pausePanel = pausePanel, toolbar = toolbar }

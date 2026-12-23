@@ -436,7 +436,11 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   changes. It updates each node's `bounds`, returns false on overflow and
   reuses unchanged layouts. Use `node:setConstraints({...})` to replace both
   axes' sizing rules. `node:invalidate()` marks a subtree for recalculation.
-  The optional `tualayout` module does no drawing.
+  For wrapped text use `Layout.box({ height = Layout.fit, measure = callback })`.
+  The callback receives inner width and height limits (nil if unbounded) and
+  returns content width and height. In LÖVE it can return
+  `Layout.measureText(font, text, width, lineHeight?)`. Invalidate when the
+  content or font changes. The optional `tualayout` module does no drawing.
 
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).
   `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way

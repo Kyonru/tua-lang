@@ -71,6 +71,9 @@ fn layout_is_typed_optional_and_runs_on_emitted_lua() {
         "Layout.box():setConstraints({ minWidth = true })",
         "Layout.stack():arrange(r, 'stats')",
         "Layout.row():invalidate(42)",
+        "return Layout.box({ measure = 1 })",
+        "return Layout.box({ measure = function() return 'wide', 10 end })",
+        "return Layout.measureText(false, 'hello', 100)",
     ] {
         let result = run("check", &format!("{rect}{invalid}\n"));
         assert!(!result.status.success(), "accepted {invalid}");

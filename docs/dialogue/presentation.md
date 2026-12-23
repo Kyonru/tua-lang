@@ -68,6 +68,9 @@ asset path and pixel size, load each `Font` once and release the cache with the
 presenter. Use the resolved run font for text measurement and drawing, and keep
 the same layout while reveal advances. The [showcase](showcase.md) includes
 `font_cache.tua` and a presenter that consumes base fonts and line-run overrides.
+Its [measured layout](../layout.md#measure-wrapped-text) wraps the full line
+and reuses glyph positions while more characters appear. Changing the width
+rewraps the line using cached glyph widths.
 Choice and disabled-reason runs expose the same font metadata for custom choice
 renderers. Preload fonts during game initialization when first-use latency matters.
 Font objects remain local to the renderer, and the headless player carries only

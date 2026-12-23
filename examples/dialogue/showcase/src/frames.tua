@@ -8,7 +8,8 @@ local function draw(
   tx: number,
   tw: number,
   speaker: string,
-  font: Font
+  font: Font,
+  speakerWidth: number
 ): boolean
   love.graphics.setFont(font)
   if mode == "mythic" then
@@ -40,7 +41,7 @@ local function draw(
     love.graphics.setColor(0.67, 0.55, 0.30)
     love.graphics.setLineWidth(1)
     love.graphics.rectangle("line", x + 9, y + 9, w - 18, h - 18)
-    local tabWidth = math.min(tw, math.max(150, font:getWidth(speaker) + 38))
+    local tabWidth = math.min(tw, math.max(150, speakerWidth + 38))
     love.graphics.setColor(0.67, 0.55, 0.30)
     love.graphics.polygon(
       "fill",
@@ -80,7 +81,7 @@ local function draw(
     love.graphics.setColor(0.60, 0.54, 0.40)
     love.graphics.setLineWidth(1)
     love.graphics.rectangle("line", x + 8, y + 8, w - 16, h - 16)
-    local tabWidth = math.min(tw, math.max(120, font:getWidth(speaker) + 28))
+    local tabWidth = math.min(tw, math.max(120, speakerWidth + 28))
     love.graphics.setColor(0.27, 0.15, 0.21)
     love.graphics.rectangle("fill", tx - 7, y - 23, tabWidth + 4, 34)
     love.graphics.setColor(0.62, 0.19, 0.31)

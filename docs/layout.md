@@ -4,8 +4,9 @@ icon: lucide/layout-dashboard
 
 # Layout
 
-Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar)
-or [anchor an overlay](#position-groups-and-overlays). The same rectangle supplies the coordinates for
+Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar),
+[wrap dialogue](#measure-wrapped-text) or [anchor an overlay](#position-groups-and-overlays).
+The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
 
 Tua bundles `tualayout.lua` when you use `Layout`. In plain Lua, use
@@ -76,8 +77,7 @@ The row has 744 units left after padding and two gaps. At first, the
 portrait takes 64 and the coin label takes 100. The name fills the remaining
 580. A longer label takes 40 more units, so the name gets 40 fewer.
 
-For a real label, supply its measured width and height from the font you
-use to draw it. Layout does not load fonts or wrap text. Use
+For a label, supply its size or [measure it with your font](#measure-wrapped-text). Use
 `name.bounds:unpack()` to draw a background or `name.bounds:contains(x, y)`
 to check a pointer. Keep the same `bounds` reference across arrangements.
 Treat it as read-only and use your own rectangle for temporary calculations.
@@ -87,11 +87,90 @@ and [Beacon Run's HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/gam
 Beacon Run anchors two rows on its fixed canvas and arranges them once per
 level visit. For a resizable game, arrange again when the logical area changes.
 
+## Measure wrapped text
+
+For a dialogue choice, let the number keep its width and the reply fill the
+remaining space. Set the reply's **height** to `Layout.fit` so a longer
+translation pushes the next row down.
+
+```tua
+local font = love.graphics.newFont(18)
+local message = "Open the gate"
+local reply = Layout.box({
+  height = Layout.fit,
+  measure = function(width: number?, _height: number?): (number, number)
+    return Layout.measureText(font, message, width)
+  end,
+})
+local choice = Layout.row({
+  height = Layout.fit,
+  gap = 8,
+  children = { Layout.box({ width = 32 }), reply },
+})
+local area = Layout.rect(20, 20, 240, 160)
+choice:arrange(area)
+
+message = "Ouvrir la grande porte de la ville"
+reply:invalidate()
+choice:arrange(area)
+function love.draw()
+  local bounds = reply.bounds
+  love.graphics.setFont(font)
+  love.graphics.printf(message, bounds.x, bounds.y, bounds.width)
+end
+
+function love.quit()
+  font:release()
+end
+```
+
+Here the reply gets 200 units after the number and gap. In a game, create
+the font and tree once, draw inside `love.draw` and release the font when
+the screen closes. Use `choice.bounds` for the whole highlight.
+
+**When to measure again**
+
+| Change | Action |
+| --- | --- |
+| Available width, siblings or padding in the parent area | Arrange again. Layout passes the new inner width when it changes |
+| Translation, font metrics, spacing or other values read by the callback | Call `reply:invalidate()` and arrange again |
+| Reveal, scroll, tint or motion | Reuse the full text's measured bounds. Draw just the visible part |
+
+The [dialogue showcase](dialogue/showcase.md) keeps rich glyph positions,
+choice labels and the selected disabled reason in one column. It uses the
+same measured rows for highlights and scrolling. See
+[the layout code](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/text_layout.tua).
+
+### Measurement reference
+
+`Layout.box({ measure = callback })` calls the function with two limits
+after padding. Return the content width and height as finite, nonnegative
+numbers, excluding padding. A sprite, custom text renderer or plain Lua
+project can supply its own metrics. Keep any wrapped lines or glyph positions
+in game-owned storage. Avoid editing the tree inside a callback.
+
+| Dimension | Limit passed to the callback |
+| --- | --- |
+| Fixed | Fixed size minus padding, at least zero |
+| Fit | Maximum minus padding, or `nil` when uncapped |
+| Fill | Allocated size minus padding, at least zero |
+
+Layout resolves widths first. When an intrinsic fit width depends on the
+callback, the final fill height is still unknown. In that case the height
+argument is its maximum after padding, or `nil`. A zero limit means no space
+is available. It differs from an unbounded limit.
+
+`Layout.measureText(font, text, width?, lineHeight?)` uses the supplied
+font's `getWrap` and returns the widest line and total height. Omit width
+for explicit line breaks only. The optional fourth argument is the advance
+per line in logical units. It defaults to `font:getHeight() * font:getLineHeight()`.
+Layout never loads or releases fonts.
+
 ## Position groups and overlays
 
 | Constructor | Arrangement |
 | --- | --- |
-| `Layout.box(options?)` | One leaf. Use `box:setContentSize(width, height)` to supply its natural size |
+| `Layout.box(options?)` | One leaf. Supply a natural size or a [measurement callback](#measurement-reference) |
 | `Layout.row(options?)` | Children run left to right |
 | `Layout.column(options?)` | Children run top to bottom |
 | `Layout.stack(options?)` | Each child uses the same inner region. Children can overlap |
@@ -152,7 +231,7 @@ of a flexible child on the fitted axis, avoiding a circular calculation.
 
 | Operation | Effect on the next arrangement |
 | --- | --- |
-| `box:setContentSize(w, h)` | Replace the box's measured content size, initially zero |
+| `box:setContentSize(w, h)` | Supply a size for a box without a callback. Defaults to zero |
 | `node:setConstraints(options)` | Replace the width, height and their minimum and maximum limits |
 | `node:invalidate()` | Recalculate a subtree using the latest supplied sizes |
 | `node:setVisible(false)` | Exclude the subtree and its gap, and clear its bounds to zero |
@@ -179,7 +258,8 @@ its coordinates and dimensions each time.
 
 An edit marks the path to the root for measurement. When the edited branch
 still occupies the same space, Layout can skip its siblings. Resizing or
-moving the viewport updates positions while reusing measured sizes. Draw-only
+moving the viewport updates positions. A callback runs again only when its
+limits change or you invalidate it. Draw-only
 changes such as tint, opacity or animation offsets need no invalidation.
 
 ```tua
@@ -205,12 +285,13 @@ previous settings remain in effect.
 
 Use `node:invalidate()` to force a fresh calculation of a branch and its
 dependent ancestors. A group invalidates all its descendants too. Layout
-has no access to the game's font cache. If glyph sizes change, supply the
-new measurements with `box:setContentSize`.
+keeps the most recent result per measured leaf. A box with a manual size
+needs a new `box:setContentSize` when its metrics change.
 
 The optional `LayoutStats` table is reset on each call. `visited` counts
 nodes checked for placement or clearing, including branches skipped at their
-root. `measured` counts nodes in the measurement pass and `arranged` counts
+root. `measured` counts measurement visits, including a second pass when
+wrapping changes a size. It can differ from callback calls. `arranged` counts
 nodes whose bounds were written by placement. A cache hit visits only the
 root. Omit the table when you don't need counters.
 

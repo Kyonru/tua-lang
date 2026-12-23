@@ -21,7 +21,16 @@ return panel:contains(10, 10)
     server.send(did_open(&uri, source));
     server.send(completion_request(2, &uri, source, "Layout."));
     let module = completion_labels(server.output(), 2);
-    for item in ["rect", "row", "column", "stack", "box", "fit", "fill"] {
+    for item in [
+        "rect",
+        "row",
+        "column",
+        "stack",
+        "box",
+        "fit",
+        "fill",
+        "measureText",
+    ] {
         assert!(module.contains(&item), "{module:?}");
     }
     server.send(completion_request(3, &uri, source, "panel:"));

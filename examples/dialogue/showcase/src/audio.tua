@@ -40,6 +40,7 @@ local function new(backend: Backend, seed: number)
   assert(seed >= 1 and seed < 2147483647 and seed % 1 == 0)
   local reveal = Dialogue.reveal({ rate = 32, speech = true, minCueInterval = 0 })
   local identity = ""
+  local clusters = reveal:clusters()
   local paused = false
   local disposed = false
   local muted = false
@@ -61,7 +62,11 @@ local function new(backend: Backend, seed: number)
       previousVisible = 0
       elapsed = 60
     end
-    reveal:present(snapshot)
+    -- Keep one immutable cluster list per presentation, including a new
+    -- identity when a translation changes only the choices.
+    if reveal:present(snapshot) or changed then
+      clusters = reveal:clusters()
+    end
     local node = snapshot.node
     local active = snapshot.state == "awaiting_advance" and node ~= nil and node.kind == "line"
     if not active then
@@ -106,7 +111,6 @@ local function new(backend: Backend, seed: number)
     local eligible = #view.cues > 0
     if profile.cadence == "word" and eligible then
       eligible = false
-      local clusters = reveal:clusters()
       for index = before + 1, view.visible do
         local cluster = clusters[index]
         if cluster.speakable and backend.wordStart(node.text, cluster.startByte) then
@@ -151,11 +155,12 @@ local function new(backend: Backend, seed: number)
     dispose = dispose,
     reset = function()
       reveal:clear()
+      clusters = reveal:clusters()
       backend.stop()
       identity = ""
     end,
     clusters = function()
-      return reveal:clusters()
+      return clusters
     end,
   }
 end

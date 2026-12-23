@@ -152,6 +152,14 @@ local max = math.max
 
 Layout.fit = "fit"
 
+-- The game owns the font. No LÖVE dependency is needed to load Layout.
+function Layout.measureText(font, text, width, lineHeight)
+  local limit = width == nil and huge or size(width, "wrap width")
+  local advance = lineHeight == nil and font:getHeight() * font:getLineHeight() or lineHeight
+  local widest, lines = font:getWrap(text, limit)
+  return widest, #lines * size(advance, "line height")
+end
+
 function Layout.fill(weight)
   if finite(weight, "fill weight") <= 0 then
     error("Layout fill weight must be positive", 2)
@@ -246,7 +254,7 @@ function Node:setConstraints(options)
 end
 
 local function invalidateSubtree(node)
-  node.fits, node.onlyChild = nil, nil
+  node.fits, node.onlyChild, node.measured = nil, nil, nil
   if node.children then
     for _, child in ipairs(node.children) do
       invalidateSubtree(child)
@@ -259,6 +267,18 @@ function Node:invalidate()
   invalidateSubtree(self)
 end
 
+-- Track measured branches across moves, even while hidden. Ordinary
+-- layouts never need the width pass for wrapped content.
+local function track(node, count)
+  if count == 0 then
+    return
+  end
+  while node do
+    node.callbacks = node.callbacks + count
+    node = node.parent
+  end
+end
+
 local function create(kind, options)
   local opts = options or {}
   local node = setmetatable({
@@ -268,12 +288,20 @@ local function create(kind, options)
     overflowY = 0,
     visible = opts.visible ~= false,
     anchor = anchor(opts.anchor),
+    callbacks = 0,
     contentWidth = 0,
     contentHeight = 0,
     gap = edge(opts.gap, "gap"),
   }, Node)
   constraints(node, opts)
   node.left, node.right, node.top, node.bottom = insets(opts.padding or 0)
+  if opts.measure ~= nil then
+    if kind ~= "box" or type(opts.measure) ~= "function" then
+      error("Layout measure must be a function on a box", 3)
+    end
+    node.callback = opts.measure
+    node.callbacks = 1
+  end
   if kind == "box" then
     if opts.children then
       error("Layout.box cannot have children", 3)
@@ -293,6 +321,7 @@ local function create(kind, options)
       node.children[i] = child
     end
     for _, child in ipairs(node.children) do
+      node.callbacks = node.callbacks + child.callbacks
       child.parent = node
       child.fits, child.onlyChild = nil, nil
     end
@@ -317,8 +346,8 @@ function Layout.stack(options)
 end
 
 function Node:setContentSize(width, height)
-  if self.children then
-    error("Only Layout.box accepts a content size", 2)
+  if self.children or self.callback then
+    error("Only Layout.box without a measure callback accepts a content size", 2)
   end
   size(width, "content width")
   size(height, "content height")
@@ -345,6 +374,7 @@ function Node:remove(child)
   for i, current in ipairs(self.children) do
     if child == current then
       table.remove(self.children, i)
+      track(self, -child.callbacks)
       child.parent = nil
       child.fits, child.onlyChild = nil, nil
       changed(self)
@@ -374,6 +404,7 @@ function Node:insert(child, index)
     child.parent:remove(child)
   end
   table.insert(self.children, index, child)
+  track(self, child.callbacks)
   child.parent = self
   child.fits, child.onlyChild = nil, nil
   changed(self)
@@ -384,6 +415,22 @@ local function preferred(content, low, high, weight)
     return low
   end
   return min(high, max(low, content))
+end
+
+-- An uncapped fit axis has no limit. Zero is a real constraint.
+local function measureContent(node, w, h)
+  local width = w < huge and max(0, w - node.left - node.right) or nil
+  local height = h < huge and max(0, h - node.top - node.bottom) or nil
+  if node.measured and node.wrapWidth == width and node.wrapHeight == height then
+    return false
+  end
+  local cw, ch = node.callback(width, height)
+  size(cw, "measured width")
+  size(ch, "measured height")
+  node.measured, node.wrapWidth, node.wrapHeight = true, width, height
+  local resized = cw ~= node.contentWidth or ch ~= node.contentHeight
+  node.contentWidth, node.contentHeight = cw, ch
+  return resized
 end
 
 -- Measure from leaves up. A fitted group sums its main axis, takes the
@@ -400,6 +447,14 @@ local function measure(node, stats)
       return
     end
     node.onlyChild = nil
+  end
+  -- Fit widths must be known before a row can divide the remaining space.
+  if
+    node.callback
+    and node.weightX == 0
+    and (node.weightY == 0 or node.minWidth ~= node.maxWidth)
+  then
+    measureContent(node, node.maxWidth, node.maxHeight)
   end
   local width, height = node.contentWidth, node.contentHeight
   if node.children then
@@ -504,6 +559,41 @@ local function stretch(base, weight, limit, available)
   return base
 end
 
+-- Width is independent of wrapped height. Use the same row shares and
+-- caps as placement, then propagate changed heights before laying out columns.
+local function wrap(node, w)
+  if node.fits ~= nil and node.fits ~= HIDDEN and node.bounds.width == w then
+    return false
+  end
+  -- A single edit with unchanged preferred sizes keeps its previous slot.
+  local edited = node.onlyChild
+  if edited and node.bounds.width == w then
+    return edited.callbacks > 0 and wrap(edited, edited.bounds.width)
+  end
+  if node.callback then
+    if node.weightX > 0 and node.weightY == 0 and measureContent(node, w, node.maxHeight) then
+      changed(node)
+      return true
+    end
+    return false
+  end
+  local row = node.kind == "row"
+  if row then
+    distribute(node.children, w - node.requiredWidth, "w", "weightX", "maxWidth")
+  end
+  local _, width = insetAxis(w, node.left, node.right)
+  local resized = false
+  for _, child in ipairs(node.children) do
+    if child.visible and child.callbacks > 0 then
+      local cw = row and child.share or stretch(child.w, child.weightX, child.maxWidth, width)
+      if wrap(child, cw) then
+        resized = true
+      end
+    end
+  end
+  return resized
+end
+
 local function clear(node, stats)
   if stats then
     stats.visited = stats.visited + 1
@@ -547,6 +637,22 @@ local function arrange(node, x, y, w, h, stats)
   end
   if stats then
     stats.arranged = stats.arranged + 1
+  end
+  -- A callback may throw partway through placement. Never let a retry
+  -- reuse a partially updated branch as if it still held its previous bounds.
+  if node.callbacks > 0 then
+    node.fits = nil
+  end
+  -- With fill height and a fixed or flexible width, only overflow depends
+  -- on content. Both dimensions are now known, including column shares.
+  if
+    node.callback
+    and node.weightY > 0
+    and (node.weightX > 0 or node.minWidth == node.maxWidth)
+  then
+    measureContent(node, w, h)
+    node.requiredWidth = node.contentWidth + node.left + node.right
+    node.requiredHeight = node.contentHeight + node.top + node.bottom
   end
   write(bounds, x, y, w, h)
   node.overflowX = max(0, node.requiredWidth - w)
@@ -626,14 +732,17 @@ function Node:arrange(viewport, stats)
     end
     return self.fits
   end
-  self.viewX, self.viewY = viewport.x, viewport.y
-  self.viewWidth, self.viewHeight = viewport.width, viewport.height
   local w = stretch(self.w, self.weightX, self.maxWidth, viewport.width)
+  if self.callbacks > 0 and wrap(self, w) then
+    measure(self, stats)
+  end
   local h = stretch(self.h, self.weightY, self.maxHeight, viewport.height)
   local point = self.anchor or anchors.topLeft
   local x = viewport.x + (viewport.width - w) * point[1]
   local y = viewport.y + (viewport.height - h) * point[2]
   local fits = arrange(self, x, y, w, h, stats)
+  self.viewX, self.viewY = viewport.x, viewport.y
+  self.viewWidth, self.viewHeight = viewport.width, viewport.height
   self.overflowX = max(self.overflowX, w - viewport.width)
   self.overflowY = max(self.overflowY, h - viewport.height)
   self.fits = fits and self.overflowX == 0 and self.overflowY == 0

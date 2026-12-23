@@ -91,7 +91,15 @@ local function attach(id, side)
 end
 
 for id = 1, 8 do
-  cells[id] = { node = Layout.box(), width = 0, visible = true, limits = {} }
+  local cell = { width = 0, visible = true, limits = {} }
+  if id % 2 == 0 then
+    cell.measure = function(width)
+      local limit = math.max(1, width or cell.width)
+      return math.min(limit, cell.width), 10 * math.ceil(cell.width / limit)
+    end
+  end
+  cell.node = Layout.box({ measure = cell.measure })
+  cells[id] = cell
   attach(id, 1 + id % 2)
 end
 
@@ -108,9 +116,12 @@ local function compare()
     fresh[side + 1]:setVisible(live[side + 1].visible)
     for _, id in ipairs(list) do
       local cell = cells[id]
-      local box = Layout.box(cell.limits)
+      local box = Layout.box({ measure = cell.measure })
+      box:setConstraints(cell.limits)
       box:setVisible(cell.visible)
-      box:setContentSize(cell.width, cell.width / 2)
+      if not cell.measure then
+        box:setContentSize(cell.width, cell.width / 2)
+      end
       fresh[side + 1]:insert(box)
       boxes[id] = box
     end
@@ -141,7 +152,11 @@ for step = 1, 500 do
     local cell = cells[id]
     if action <= 2 then
       cell.width = pick(210)
-      cell.node:setContentSize(cell.width, cell.width / 2)
+      if cell.measure then
+        cell.node:invalidate()
+      else
+        cell.node:setContentSize(cell.width, cell.width / 2)
+      end
     elseif action <= 4 then
       cell.limits = {
         height = pick(2) == 1 and Layout.fit or Layout.fill(pick(3)),

@@ -21,7 +21,14 @@ export type LayoutRect = {
 
 export type LayoutWeight = { read weight: number }
 export type LayoutSize = number | "fit" | LayoutWeight | ((weight: number) -> LayoutWeight)
+export type LayoutFont<F> = {
+  read getWrap: (self: F, text: string, limit: number) -> (number, unknown),
+  read getHeight: (self: F) -> number,
+  read getLineHeight: (self: F) -> number,
+}
+export type LayoutMeasure = (width: number?, height: number?) -> (number, number)
 export type LayoutOptions = {
+  read measure: LayoutMeasure?,
   read width: LayoutSize?,
   read height: LayoutSize?,
   read minWidth: number?,
@@ -80,6 +87,7 @@ export type LayoutGroupOptions = {
 
 declare Layout: {
   fit: "fit",
+  measureText: <F>(font: F & LayoutFont<F>, text: string, width: number?, lineHeight: number?) -> (number, number),
   fill: (weight: number) -> LayoutWeight,
   box: (options: LayoutOptions?) -> LayoutBox,
   row: (options: LayoutGroupOptions?) -> LayoutGroup,

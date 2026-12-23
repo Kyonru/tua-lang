@@ -30,12 +30,12 @@ for asset in manifest["assets"]:
 
 for command in [
     [tua, "fmt", "--check"],
-    [tua, "fmt", "--check", "src/conf.lua", "tests/controller.lua", "tests/replay.lua", "tests/host_ui.lua", "tests/story.lua", "tests/styles.lua", "tests/portraits.lua", "tests/rich.lua", "tests/rich_replay.lua", "tests/staging.lua", "tests/staging_replay.lua", "tests/transcript_replay.lua"],
+    [tua, "fmt", "--check", "src/conf.lua", "tests/controller.lua", "tests/replay.lua", "tests/host_ui.lua", "tests/story.lua", "tests/styles.lua", "tests/portraits.lua", "tests/rich.lua", "tests/layout.lua", "tests/rich_replay.lua", "tests/staging.lua", "tests/staging_replay.lua", "tests/transcript_replay.lua"],
     [tua, "check"],
     [tua, "build"],
 ]:
     subprocess.run(command, cwd=root, check=True)
-for test in ["controller", "host_ui", "story", "portraits", "rich", "staging"]:
+for test in ["controller", "host_ui", "story", "portraits", "rich", "layout", "staging"]:
     subprocess.run(["lua", f"../tests/{test}.lua"], cwd=root / "build", check=True)
 if args.love:
     output = args.output

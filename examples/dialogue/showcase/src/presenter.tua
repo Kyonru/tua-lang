@@ -2,28 +2,12 @@
 local Theme = require("theme")
 local Frames = require("frames")
 local RichStyles = require("rich_styles")
-type Effects = RichStyles.Effects
+local TextLayout = require("text_layout")
 local Portraits = require("portraits")
 local FontCache = require("font_cache")
-export type Run = {
-  firstCluster: number,
-  lastCluster: number,
-  emphasis: boolean,
-  styles: { string },
-  font: string?,
-}
-export type Cluster = { index: number, text: string }
-export type Node = {
-  font: string?,
-  text: string,
-  speaker: string?,
-  speakerKey: string?,
-  textId: string?,
-  portrait: string?,
-  expression: string?,
-  presentation: { runs: { Run } }?,
-  options: { { text: string, enabled: boolean?, reason: string?, font: string? } },
-}
+export type Run = TextLayout.Run
+export type Cluster = TextLayout.Cluster
+export type Node = TextLayout.Node
 export type Placement = {
   x: number,
   y: number,
@@ -44,8 +28,10 @@ local function new()
   local label = fonts.get("assets/fonts/manrope.ttf", 12)
   local disposed = false
   local clock = 0
-  local lastFocus = -1
-  local lastContent = ""
+  local conversation = TextLayout.new(fonts.get, label)
+  local radio = TextLayout.new(fonts.get, label)
+  local lastSpeaker, speakerWidth = "", 0
+  local lastViewport = 0
   local function update(dt: number)
     clock += dt
   end
@@ -108,6 +94,7 @@ local function new()
       tx += 28
       tw -= 28
     end
+    tw = math.max(0, tw)
     local font = mode == "bubble" and literary or body
     local fontSize = mode == "bubble" and 22 or 21
     if mode == "tactics" then
@@ -129,9 +116,17 @@ local function new()
     if node.font then
       font = fonts.get(node.font, fontSize, font)
     end
-    local _, textLines = font:getWrap(node.text, tw)
+    local lineHeight = announcement and 19 or 32
+    local choiceFont = (mode == "tactics" or mode == "terminal") and font or body
+    if placement and width < 800 then
+      choiceFont = compact
+      lineHeight = 26
+    end
+    local layout = announcement and radio or conversation
+    local glyphs, rows, textHeight, contentHeight, reflow =
+      layout(node, clusters, font, fontSize, lineHeight, choiceFont, tw, math.max(0, h), selected)
     if placement == nil and not announcement and #node.options == 0 then
-      h = math.min(h, math.max(side and portraitSize + 56 or 180, #textLines * 32 + 110))
+      h = math.min(h, math.max(side and portraitSize + 56 or 180, textHeight + 110))
       y = height - h - 84
     end
     if placement == nil and reserveAnnouncement and height < 650 then
@@ -145,11 +140,9 @@ local function new()
     end
     local ty = y + (announcement and 42 or (framed and 48 or 72))
     local viewport = h - (announcement and 50 or (framed and 86 or 110))
-    local lineHeight = announcement and 19 or 32
     if placement then
       ty = y + 50
       viewport = h - 86
-      lineHeight = width < 800 and 26 or 32
     end
     local speaker = node.speaker or (#node.options > 0 and "YOUR REPLY" or "THE CROSSING")
     if transmission then
@@ -201,7 +194,11 @@ local function new()
         )
       end
     end
-    local namedFrame = Frames.draw(mode, x, y, w, h, tx, tw, speaker, nameFont)
+    if framed and speaker ~= lastSpeaker then
+      lastSpeaker = speaker
+      speakerWidth = nameFont:getWidth(speaker)
+    end
+    local namedFrame = Frames.draw(mode, x, y, w, h, tx, tw, speaker, nameFont, speakerWidth)
     if hasPortrait and portrait then
       local px = portraitPosition == "right" and x + w - 28 - portraitSize or x + 28
       if mode == "terminal" and portraitPosition == "left" then
@@ -228,110 +225,16 @@ local function new()
     if not namedFrame then
       love.graphics.print(speaker, tx, y + 25)
     end
-    local runs: Readonly<{ Run }> = {}
-    if node.presentation then
-      runs = node.presentation.runs
+    local maxScroll = math.max(0, contentHeight - viewport)
+    local focus = rows[selected]
+    if focus and (reflow or lastViewport ~= viewport) then
+      local bounds = focus.group.bounds
+      scroll = math.min(bounds.y, math.max(scroll, bounds.y + bounds.height - viewport))
     end
-    -- Resolve each run's cached font once, then walk cluster ranges in order.
-    local clusterFonts: { Font } = {}
-    local widths: { number } = {}
-    local runIndex = 1
-    local run = runs[runIndex]
-    local runFont = font
-    for index, cluster in ipairs(clusters) do
-      while run and index > run.lastCluster do
-        runIndex += 1
-        run = runs[runIndex]
-        runFont = font
-      end
-      if run and index == run.firstCluster and run.font then
-        runFont = fonts.get(run.font, fontSize, font)
-        lineHeight = math.max(lineHeight, runFont:getHeight() + 4)
-      end
-      clusterFonts[index] = runFont
-      widths[index] = runFont:getWidth(cluster.text)
-    end
-    -- Measure complete text so reveal never changes wrapping or choice positions.
-    local cx = 0
-    local cy = 0
-    local glyphs: { { text: string, x: number, y: number, effects: Effects, font: Font } } = {}
-    for index, cluster in ipairs(clusters) do
-      local effects = RichStyles.resolve(runs, index)
-      local previous: Readonly<Cluster> | nil = clusters[index - 1]
-      if cluster.text ~= " " and (previous == nil or previous.text == " ") then
-        local wordWidth = 0
-        for nextIndex = index, #clusters do
-          local nextCluster = clusters[nextIndex]
-          if nextCluster.text == " " or nextCluster.text == "\n" then
-            break
-          end
-          wordWidth += widths[nextIndex]
-        end
-        if cx > 0 and cx + wordWidth > tw then
-          cx = 0
-          cy += lineHeight
-        end
-      end
-      local cw = widths[index]
-      if cx + cw > tw or cluster.text == "\n" then
-        cx = 0
-        cy += lineHeight
-      end
-      glyphs[#glyphs + 1] = {
-        text = cluster.text,
-        x = cx,
-        y = cy,
-        effects = effects,
-        font = clusterFonts[index],
-      }
-      if cluster.text ~= "\n" and not (cx == 0 and cluster.text == " ") then
-        cx += cw
-      end
-    end
-    if #clusters > 0 then
-      cy += lineHeight
-    end
-    local choiceFont = (mode == "tactics" or mode == "terminal") and font or body
-    if placement and width < 800 then
-      choiceFont = compact
-    end
-    local rows: { { y: number, height: number, text: string, reason: string, font: Font } } = {}
-    local focusTop = 0
-    local focusBottom = 0
-    for index, option in ipairs(node.options) do
-      local optionFont = option.font and fonts.get(option.font, fontSize, choiceFont) or choiceFont
-      local _, lines = optionFont:getWrap(option.text, tw - 48)
-      local rowHeight = #lines * 29 + 20
-      local reason = ""
-      local disabledReason = option.reason
-      if index == selected and option.enabled == false and disabledReason then
-        reason = disabledReason
-        local _, reasonLines = label:getWrap(reason, tw - 48)
-        rowHeight += #reasonLines * 18 + 6
-      end
-      rows[#rows + 1] =
-        { y = cy, height = rowHeight, text = option.text, reason = reason, font = optionFont }
-      if index == selected then
-        focusTop = cy
-        focusBottom = cy + rowHeight
-      end
-      cy += rowHeight + 6
-    end
-    local maxScroll = math.max(0, cy - viewport)
-    local content = node.text .. tostring(#node.options) .. mode .. portraitPosition
-    if selected ~= lastFocus or content ~= lastContent then
-      if focusBottom > scroll + viewport then
-        scroll = focusBottom - viewport
-      end
-      if focusTop < scroll and #rows > 0 then
-        scroll = focusTop
-      end
+    if not announcement then
+      lastViewport = viewport
     end
     scroll = math.max(0, math.min(scroll, maxScroll))
-    if not announcement then
-      lastFocus = selected
-      lastContent = content
-    end
     love.graphics.intersectScissor(tx - 4, ty - 4, tw + 8, viewport + 4)
     love.graphics.setFont(font)
     local activeFont = font
@@ -350,7 +253,9 @@ local function new()
           ty + glyph.y - scroll,
           index,
           clock,
-          reduced
+          reduced,
+          glyph.width,
+          glyph.height
         )
       end
     end
@@ -360,25 +265,27 @@ local function new()
     end
     for index, row in ipairs(rows) do
       local option = node.options[index]
-      local ry = ty + row.y - scroll
+      local bounds = row.group.bounds
+      local ry = ty + bounds.y - scroll
       if index == selected then
         if not minimal then
           love.graphics.setColor(theme.focus)
-          love.graphics.rectangle("fill", tx, ry, tw, row.height, 3, 3)
+          love.graphics.rectangle("fill", tx, ry, bounds.width, bounds.height, 3, 3)
         end
         love.graphics.setColor(theme.accent)
-        love.graphics.rectangle("fill", tx, ry, 2, row.height)
+        love.graphics.rectangle("fill", tx, ry, 2, bounds.height)
       end
       love.graphics.setFont(label)
       love.graphics.setColor(theme.muted)
       love.graphics.print(string.format("%02d", index), tx + 12, ry + 15)
       love.graphics.setFont(row.font)
       love.graphics.setColor(option.enabled == false and theme.muted or theme.text)
-      love.graphics.printf(row.text, tx + 40, ry + 8, tw - 48)
-      if row.reason ~= "" then
-        local _, lines = row.font:getWrap(row.text, tw - 48)
+      local text = row.text.bounds
+      love.graphics.printf(option.text, tx + text.x, ty + text.y - scroll, text.width)
+      if row.reason.visible and option.reason then
+        local reason = row.reason.bounds
         love.graphics.setFont(label)
-        love.graphics.printf(row.reason, tx + 40, ry + 13 + #lines * 29, tw - 48)
+        love.graphics.printf(option.reason, tx + reason.x, ty + reason.y - scroll, reason.width)
       end
     end
     love.graphics.setScissor()

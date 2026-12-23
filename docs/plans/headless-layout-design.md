@@ -135,11 +135,11 @@ behavior can be demonstrated.
 
 ### Fit dialogue to its content {#measurement}
 
-Provide a leaf measurement callback for text, sprites and custom content.
-The callback needs to know which axes are constrained and how much room is
-available. A LÖVE adapter could use a game-supplied font to measure ordinary
-text. Custom renderers should be able to reuse their own wrapped lines, run
-metrics, baselines and line spacing when they draw.
+The [measurement callback](../layout.md#measurement-reference) receives inner
+width and height limits for text, sprites or other content. Use
+`Layout.measureText` with a game-supplied LÖVE font for ordinary text.
+Custom renderers can keep wrapped lines, run metrics, baselines and line
+spacing for drawing.
 
 ```text
 Short choice               Longer localized choice

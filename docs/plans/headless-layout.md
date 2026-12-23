@@ -6,7 +6,7 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-[F8.1 rectangles, F8.2 groups and F8.3 caching](../layout.md) are implemented on the feature branch.
+The feature branch implements [F8.1–F8.4](../layout.md), from rectangles to measured text.
 Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
@@ -103,16 +103,19 @@ the [benchmark results](#f83-measurements).
 
 ### F8.4 · Measure localized dialogue {#f8-4}
 
-Follow the [translated choice example](headless-layout-design.md#measurement)
-from text measurement through scrolling and reveal.
+See [measured text](../layout.md#measure-wrapped-text) and the
+[translated choice example](headless-layout-design.md#measurement).
+The [showcase recording test](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/tests/layout.lua)
+checks that 120 draws leave choices stationary with no further font measurements.
+The rich replay resizes and switches to French mid-line.
 
-- [ ] Give a leaf a measurement callback that receives available space.
+- [x] Give a leaf a measurement callback that receives available space.
   Offer an optional LÖVE font adapter and allow custom text or sprite metrics.
   Reuse measurements until content, font metrics or relevant constraints change.
-- [ ] Use the [dialogue showcase presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+- [x] Use the [dialogue showcase presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
   to test wrapped choices, per-choice fonts and the extra reason shown for a
   disabled choice. Make the measured bounds available to the drawing code.
-- [ ] Switch languages and resize during [text reveal](../dialogue/presentation.md).
+- [x] Switch languages and resize during [text reveal](../dialogue/presentation.md).
   Measure the full line once per change. Revealing more characters should
   leave the choices stationary and trigger no new measurements.
 
