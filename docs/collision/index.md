@@ -26,7 +26,7 @@ Both helpers are bundled only when referenced.
 
 | Example | What you can play |
 | --- | --- |
-| [Collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision) | Top-down sliding, platformer jumping, an overlap sensor and a fast projectile that removes an ECS target. |
+| [Collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision) | Slide along walls, shoot an ECS target, jump onto a moving platform and ride a lift through a sensor. |
 | [Physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics) | Falling and bouncing balls, a trigger and a pendulum connected by a native joint. |
 
 Run either example from its project directory.
@@ -51,7 +51,7 @@ root, regenerate them with:
 python3 scripts/love_replay.py --project examples/framework/collision \
   --tua target/debug/tua --love /path/to/love \
   --scenario examples/framework/collision/tests/replay.lua \
-  --frames 420 --fps 60 --seed 71 --capture --output /tmp/collision-replay
+  --frames 540 --fps 60 --seed 71 --capture --output /tmp/collision-replay
 
 python3 scripts/love_replay.py --project examples/framework/physics \
   --tua target/debug/tua --love /path/to/love \
@@ -59,7 +59,9 @@ python3 scripts/love_replay.py --project examples/framework/physics \
   --frames 220 --fps 60 --seed 71 --capture --output /tmp/physics-replay
 ```
 
-The collision screenshots use frames 177 (sensor) and 304 (platformer).
+The collision screenshots use frames 177 (sensor), 304 (platformer)
+and 390 (diagonal lift). The replay then drops from the descending lift
+onto a lower shelf and checks that a second press reaches the floor.
 The physics screenshot uses frame 135.
 
 ## Start with typed layers

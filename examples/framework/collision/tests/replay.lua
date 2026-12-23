@@ -2,6 +2,7 @@ local game = require("__tua_replay_game")
 local stage = "wall"
 local entered, exited, struck, jumped = false, false, false, false
 local rideOffset, rideStart
+local previousY
 
 local function tap(context, key)
   context.key(key, true)
@@ -95,6 +96,58 @@ local function beforeFrame(context)
       stage = "drop"
     end
   elseif stage == "drop" and snapshot.grounded and player.y == 410 then
+    -- Show the lift path and scanner without the debug bounds.
+    tap(context, "f1")
+    tap(context, "3")
+    stage = "pickup"
+  elseif stage == "pickup" then
+    assert(snapshot.mode == "lifts" and player.x == 350)
+    assert(player.y + player.height <= snapshot.lift.y, "rising lift passed through the courier")
+    if snapshot.riding then
+      assert(snapshot.lift.y > 275, "missed the first pickup")
+      rideOffset = player.x - snapshot.lift.x
+      previousY = snapshot.lift.y
+      stage = "vertical"
+    end
+  elseif stage == "vertical" or stage == "diagonal" or stage == "descent" then
+    local lift = snapshot.lift
+    assert(snapshot.riding and player.y + player.height == lift.y, "lost lift contact")
+    assert(math.abs(player.x - lift.x - rideOffset) < 0.0001, "rider drifted sideways")
+    if stage == "vertical" then
+      assert(lift.x == 300 and lift.y < previousY, "expected vertical ascent")
+      if lift.y <= 228 then
+        print("COLLISION_CAPTURE vertical", context.frame)
+        stage = "diagonal"
+      end
+    elseif stage == "diagonal" then
+      assert(lift.x > 300 and lift.y < previousY, "expected diagonal ascent")
+      if lift.x >= 396 then
+        assert(snapshot.sensorActive, "diagonal ride missed the scanner")
+        print("COLLISION_CAPTURE diagonal", context.frame)
+        stage = "descent"
+      end
+    else
+      assert(lift.y > previousY, "expected a descending lift")
+      if lift.x == 300 and lift.y >= 234 then
+        tap(context, "down")
+        stage = "descending drop"
+      end
+    end
+    previousY = lift.y
+  elseif stage == "descending drop" then
+    assert(not snapshot.riding, "descending lift recaptured the courier")
+    if snapshot.grounded then
+      assert(snapshot.ground.owner == "shelf" and player.y == 334, "missed the lower ledge")
+      print("COLLISION_CAPTURE shelf", context.frame)
+      stage = "shelf"
+    end
+  elseif stage == "shelf" then
+    assert(snapshot.ground.owner == "shelf", "one drop skipped two platforms")
+    tap(context, "s")
+    stage = "floor"
+  elseif stage == "floor" and snapshot.grounded then
+    assert(snapshot.ground.owner == "floor" and player.y == 410)
+    print("COLLISION_CAPTURE floor", context.frame)
     stage = "done"
   end
 end
@@ -102,7 +155,7 @@ end
 local function verify()
   assert(
     entered and exited and struck and jumped and stage == "done",
-    "Expected sensor, projectile, jump, platform ride and drop to the floor, reached " .. stage
+    "Collision workshop replay stopped at " .. stage
   )
 end
 

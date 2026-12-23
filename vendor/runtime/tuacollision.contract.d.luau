@@ -60,6 +60,11 @@ export type CollisionSensorEvent<L, O> = {
   sensor: CollisionCollider<L, O>,
   kind: "enter" | "exit",
 }
+export type CollisionPlatformCrossing<L, O> = {
+  body: CollisionCollider<L, O>,
+  sensor: CollisionCollider<L, O>,
+  time: number,
+}
 export type CollisionStats = {
   read colliders: number,
   read cells: number,
@@ -84,7 +89,7 @@ export type CollisionCharacter<L, O> = {
 }
 export type CollisionWorld<L, O> = {
   character: (self: CollisionWorld<L, O>, actor: CollisionCollider<L, O>, options: CollisionCharacterOptions) -> CollisionCharacter<L, O>,
-  movePlatform: (self: CollisionWorld<L, O>, platform: CollisionCollider<L, O>, goalX: number, goalY: number, riders: { CollisionCollider<L, O> }) -> (number, number, number),
+  movePlatform: (self: CollisionWorld<L, O>, platform: CollisionCollider<L, O>, goalX: number, goalY: number, riders: { CollisionCollider<L, O> }, crossings: { CollisionPlatformCrossing<L, O> }?) -> (number, number, number),
   add: (self: CollisionWorld<L, O>, spec: CollisionSpec<L, O>) -> CollisionCollider<L, O>,
   contains: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>) -> boolean,
   remove: (self: CollisionWorld<L, O>, collider: CollisionCollider<L, O>) -> boolean,
