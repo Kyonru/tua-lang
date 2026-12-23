@@ -948,6 +948,26 @@ local wedge =
   lifetime:addRamp({ center = { x = 10, y = 1, z = 0 }, size = { x = 4, y = 2, z = 1 } })
 wedge:setTransform({ yaw = math.pi })
 assert(downAt(9, 0).point.y > downAt(11, 0).point.y)
+-- Capsule and sphere queries skip solids outside cached bounds. A moved box
+-- and a moved character are found at their new places, not their old ones.
+do
+  local bounded = scene.world()
+  local crate =
+    bounded:addBox({ center = { x = 0, y = 0.5, z = 0 }, size = { x = 1, y = 1, z = 1 } })
+  local body = { feet = { x = -3, y = 0, z = 0 }, radius = 0.3, height = 1.6 }
+  local east = { x = 6, y = 0, z = 0 }
+  assert(bounded:sweepCapsule(body, east).instance == crate)
+  crate:setTransform({ center = { x = 0, y = 0.5, z = 5 } })
+  assert(bounded:sweepCapsule(body, east) == nil)
+  assert(bounded:overlapSphere({ x = 0, y = 0.5, z = 5 }, 0.6)[1].instance == crate)
+  local walker =
+    bounded:addCharacter({ feet = { x = 10, y = 0, z = 0 }, radius = 0.4, height = 1.8 })
+  assert(bounded:sweepCapsule(body, east) == nil)
+  walker:move({ x = -8, y = 0, z = 0 })
+  assert(bounded:sweepCapsule(body, east).instance == walker)
+  bounded:release()
+end
+
 lifetime:release()
 lifetime:release()
 assert(not pcall(downAt, 0, 0))

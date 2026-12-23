@@ -2,9 +2,12 @@
 
 A small low-poly island seen through a miniature lens. Walk a hiker across
 the beach, along the trail and out onto the dock, past pines, round trees,
-rocks and a cabin under a snowy peak. Wave crests drift across the sea, which
-washes up and down the beach and draws foam where it meets the sand, the dock
-posts and the rocks.
+rocks and a cabin under a snowy peak. The hiker jumps, glides on a leaf,
+climbs steep faces until their stamina runs out, and swims. Five pieces of
+sea glass lie around the island, and each one found adds a pip of stamina:
+enough, with one piece, to climb the crag to the summit. Wave crests drift
+across the sea, which washes up and down the beach and draws foam where it
+meets the sand, the dock posts and the rocks.
 Everything is built in code from flat-colored triangles. The scene shows the Scene3D
 [pixel view, tilt-shift and depth of field](../../../docs/experimental-3d/lens.md),
 and it plays with a keyboard and mouse or a gamepad, including on a handheld.
@@ -25,7 +28,8 @@ When using a Tua compiler built in this checkout, run
 
 | Keyboard | Gamepad | Action |
 | --- | --- | --- |
-| Arrows or WASD | D-pad or left stick | Walk |
+| Arrows or WASD | D-pad or left stick | Walk or swim. Keep pushing into a steep face to climb it |
+| Space | Bottom face button | Jump. Hold while falling to glide |
 | Q, E | L2, R2 | Turn the camera around the hiker |
 | Q + E + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
 | P | L1 + left face button | Cycle the pixel view, then full resolution |
@@ -75,27 +79,33 @@ for what each setting costs.
 | File | Contents |
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
-| `src/island.tua` | Shapes the island, scatters trees and rocks, and adds the cabin, dock, hiker model, hidden colliders and water |
-| `src/hiker.tua` | Walks the hiker's character capsule, turns it toward its heading, keeps it out of the sea, and swaps its shadow for a disc |
+| `src/island.tua` | Shapes the island and its crag, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
+| `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model and swaps its shadow for a disc |
+| `src/seaglass.tua` | Places the sea glass, finds the pieces the hiker reaches with a sensor sphere, and spins the rest |
 | `src/lens.tua` | The lens settings |
 | `src/sunlight.tua` | Moves the sun and warms its color near the horizon |
 | `src/lighting.tua` | The lighting profiles and the settings that change them |
-| `src/hud.tua` | Draws the lens and light panels and the hint strip |
+| `src/hud.tua` | Draws the lens and light panels, the hint strip, the stamina pips and the sea glass count |
 | `src/main.tua` | Input, the camera that follows the hiker, and focus easing |
 
 The terrain triangles split each cell the same way as `Scene3D.heightfield`.
 A hidden heightfield with the same heights carries the hiker and answers
 clicks, so a click focuses on the facet under the pointer. Hidden boxes block
-the cabin, the trees and the rocks, and invisible rails along the dock keep
-the hiker on its planks. A step counts only if it ends on support above the
-water's resting level, so the hiker walks the beach but not into the sea.
+the cabin walls, the chimney, the trees, the rocks and the pillar, and two
+hidden ramps form the roof. Each update moves the hiker's capsule once and
+reads the contacts: a face steeper than 50° can be climbed, a floor ends a
+fall or a climb, and the water's current level decides when wading turns
+into swimming. Far out, an invisible limit stops the swimmer before the
+terrain ends.
 
 ## Test
 
 From the repository root, `make scene3d-island-replay` replays the keyboard
-and mouse controls in LÖVE. It opens a window. The replay also walks a hiker
-to the shore, toward the cabin and to the end of the dock, and checks where
-each walk stops. It walks the hiker under each lighting profile and counts
+and mouse controls in LÖVE. It opens a window. The replay also checks the
+hiker's moves: the height of a jump, a glide lasting longer than a fall, a
+swim out to sea and back, walking off the dock, climbing onto the cabin roof
+and up the pillar, the crag needing one pip more than the hiker starts with,
+and finding sea glass. It walks the hiker under each lighting profile and counts
 the shadow passes: one per frame for Dynamic, none for the others. `python3 scripts/render-island-figures.py` renders the figures
 in the lens guide from `tests/figures.lua` and the shore figure in the surfaces guide from
 `tests/shore-figure.lua`.

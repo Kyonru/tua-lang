@@ -51,7 +51,11 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   methods.
 - Add the Scene3D island example: a small low-poly island built from
   flat-colored triangles. Walk a hiker over the terrain and onto the dock
-  while the camera follows, turns and tilts around them. Change the lens and
+  while the camera follows, turns and tilts around them. The hiker jumps,
+  glides, climbs steep faces with limited stamina and swims, and each of
+  five pieces of sea glass adds stamina for the climb to the summit. The
+  movement guide shows how the controller reads its capsule contacts.
+  Change the lens and
   how much of the view stays in focus, move the sun and pull focus with a
   keyboard and mouse or a gamepad. Switch between
   four lighting profiles, or change shadow settings one at a time. The HUD
@@ -80,6 +84,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 - Moving, adding or removing a Scene3D model that casts no shadow no longer
   redraws the shadow map.
+- Scene3D capsule and sphere queries skip solids whose bounds lie outside
+  the swept volume. On the island, a capsule sweep takes about half as long,
+  with the same results.
 - Reorganized the example projects into 3D, framework, games, LÖVE and tooling
   collections. Updated documentation, scripts and test fixtures to use the new
   paths, and added a browsable example catalog.

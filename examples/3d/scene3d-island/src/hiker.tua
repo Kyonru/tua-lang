@@ -1,6 +1,25 @@
--- The hiker: an upright capsule that walks over the island, turns toward
--- its heading and stays on dry land or the dock. When the hiker casts no
--- shadow, a dark disc follows its feet instead.
+-- The hiker: an upright capsule that walks, jumps, glides, climbs steep faces
+-- and swims. The game passes an Intent each update. An update moves the
+-- capsule once, or not at all while the hiker stands still, and reads the
+-- contacts of that move to change mode. When the hiker casts no shadow, a
+-- dark disc stays on the ground under it instead.
+export type Mode = "ground" | "air" | "glide" | "climb" | "swim"
+
+export type Intent = {
+  -- World-space direction to move, of length up to one.
+  x: number,
+  z: number,
+  -- Jump was pressed this update, and is held down.
+  jump: boolean,
+  hold: boolean,
+}
+
+export type Assets = {
+  hiker: SceneModelAsset,
+  blob: SceneModelAsset,
+  glider: SceneModelAsset,
+}
+
 export type Hiker = {
   world: SceneWorld,
   model: SceneModelInstance,
@@ -8,59 +27,207 @@ export type Hiker = {
   feet: ScenePoint,
   -- Normal of the ground under the feet, for tilting the disc.
   ground: ScenePoint,
+  mode: Mode,
+  velocity: ScenePoint,
   yaw: number,
   stride: number,
-  blobAsset: SceneModelAsset,
+  -- Seconds left to jump after walking off a ledge, and to use an early
+  -- jump press.
+  coyote: number,
+  buffered: number,
+  -- Climbing stamina, in whole and partial pips. A hiker who runs out while
+  -- climbing is tired and cannot grab a face until it refills.
+  stamina: number,
+  staminaMax: number,
+  tired: boolean,
+  -- The face being climbed, the outward direction it faced when the hiker
+  -- grabbed it, and how long the hiker has pushed into a face.
+  wall: ScenePoint?,
+  grip: ScenePoint,
+  pushing: number,
+  -- Landing squash, easing back to zero.
+  squash: number,
+  -- Whether the hiker and its glider cast shadows.
+  casts: boolean,
+  assets: Assets,
   blob: SceneModelInstance?,
+  glider: SceneModelInstance?,
 }
 
-local SPEED = 3.2
+local WALK_SPEED = 3.2
+local SWIM_SPEED = 2.1
+local GLIDE_SPEED = 4.6
 local TURN_RATE = 12
--- Feet must end each step on walkable support at or above this height,
--- so the hiker walks the beach and the dock but not into the sea.
-local SHORE = 0.02
+-- How quickly the speed in the air follows the stick, per second.
+local AIR_CONTROL = 7
+local GRAVITY = 20
+-- Rises about 1.1 units.
+local JUMP_SPEED = 6.6
+local MAX_FALL = 16
+local GLIDE_FALL = 1.4
+local COYOTE = 0.12
+local BUFFER = 0.12
+local CLIMB_SPEED = 1.5
+-- Pips per second while climbing, and while hanging still.
+local CLIMB_DRAIN = 1
+local HANG_DRAIN = 0.3
+-- Seconds of pushing into a face before the hiker grabs it from the ground.
+local GRAB_DELAY = 0.12
+-- Pips per second refilled while standing on the ground.
+local REFILL = 4
+local START_STAMINA = 2
+-- While swimming the feet float this far under the surface. Deeper water than
+-- SWIM_DEPTH at the feet starts a swim.
+local FLOAT = 1.05
+local SWIM_DEPTH = 1.15
+-- The terrain ends 22 units from the center; swimmers stop before it.
+local SEA_LIMIT = 20.5
+local RADIUS = 0.3
+
 local FILTER: SceneQueryFilter = {
   mask = {
     ground = true,
     props = true,
+    trees = true,
   },
 }
-local FOLLOW: SceneGroundFollow = {
-  maxDrop = 0.6,
-  stepHeight = 0.3,
-  maxSlopeAngle = math.rad(50),
+-- Terrain, rocks and the cabin can be climbed. Tree trunks sit inside their
+-- crowns, so they cannot.
+local CLIMBABLE: { [string]: boolean } = {
+  ground = true,
+  props = true,
 }
+local MAX_SLOPE = math.rad(50)
+-- Surfaces whose normal is at least this upright can be walked on.
+local WALKABLE = math.cos(MAX_SLOPE)
 
-local UP: ScenePoint = {
-  x = 0,
-  y = 1,
-  z = 0,
-}
-local RADIUS = 0.3
+local function point(x: number, y: number, z: number): ScenePoint
+  return {
+    x = x,
+    y = y,
+    z = z,
+  }
+end
 
-local function pose(hiker: Hiker)
-  -- A small bob while walking.
-  local lift = math.abs(math.sin(hiker.stride)) * 0.06
+local UP = point(0, 1, 0)
+
+-- The horizontal part of a normal, as a unit vector.
+local function flat(n: ScenePoint): ScenePoint
+  local length = math.sqrt(n.x * n.x + n.z * n.z)
+  if length < 1e-6 then
+    return point(0, 0, 0)
+  end
+  return point(n.x / length, 0, n.z / length)
+end
+
+-- The steepest climbable face among the contacts, or nil.
+local function steepFace(contacts: { SceneCapsuleContact }): ScenePoint?
+  local best: ScenePoint? = nil
+  for _, contact in ipairs(contacts) do
+    local n = contact.normal
+    if CLIMBABLE[contact.layer] and n.y < WALKABLE and n.y > -0.2 then
+      if not best or n.y < best.y then
+        best = n
+      end
+    end
+  end
+  return best
+end
+
+-- The most upright walkable surface among the contacts, or nil.
+local function floor(contacts: { SceneCapsuleContact }): ScenePoint?
+  local best: ScenePoint? = nil
+  for _, contact in ipairs(contacts) do
+    local n = contact.normal
+    if n.y >= WALKABLE and (not best or n.y > best.y) then
+      best = n
+    end
+  end
+  return best
+end
+
+local function ceiling(contacts: { SceneCapsuleContact }): boolean
+  for _, contact in ipairs(contacts) do
+    if contact.normal.y < -0.3 then
+      return true
+    end
+  end
+  return false
+end
+
+-- The leaf held overhead while gliding, added when the glide starts.
+local function gliderModel(hiker: Hiker): SceneModelInstance
+  local glider = hiker.glider
+  if glider then
+    return glider
+  end
+  local made = hiker.world:addModel(hiker.assets.glider, { position = hiker.feet })
+  made:setCastShadow(hiker.casts)
+  hiker.glider = made
+  return made
+end
+
+local function pose(hiker: Hiker, dt: number)
+  local mode = hiker.mode
+  local lift = 0
+  if mode == "ground" or mode == "climb" then
+    -- A small bob while walking or climbing.
+    lift = math.abs(math.sin(hiker.stride)) * 0.06
+  elseif mode == "swim" then
+    lift = math.sin(hiker.stride * 0.5) * 0.04
+  end
+  hiker.squash = hiker.squash * math.exp(-10 * dt)
+  local stretch = 0
+  if mode == "air" and hiker.velocity.y > 0 then
+    stretch = math.min(0.1, hiker.velocity.y * 0.015)
+  end
+  local tall = 1 - hiker.squash + stretch
+  local wide = 1 + hiker.squash * 0.5 - stretch * 0.4
+  local lean = 0
+  if mode == "glide" then
+    lean = 0.3
+  elseif mode == "swim" then
+    lean = 0.2
+  end
+  local feet = hiker.feet
   hiker.model:setTransform({
-    position = {
-      x = hiker.feet.x,
-      y = hiker.feet.y + lift,
-      z = hiker.feet.z,
-    },
+    position = point(feet.x, feet.y + lift, feet.z),
     yaw = hiker.yaw,
+    pitch = lean,
+    scale = point(wide, tall, wide),
   })
+
+  local glider = hiker.glider
+  if mode == "glide" then
+    gliderModel(hiker):setTransform({
+      position = point(feet.x, feet.y + 1.95, feet.z),
+      yaw = hiker.yaw,
+      pitch = 0.12,
+    })
+  elseif glider then
+    hiker.world:remove(glider)
+    hiker.glider = nil
+  end
+
   local blob = hiker.blob
   if blob then
-    -- On a slope the capsule's round bottom touches uphill, so the ground
-    -- under its center sits a little lower than the feet.
-    local n = hiker.ground
-    local sink = RADIUS * (1 / math.max(n.y, 0.5) - 1)
+    -- Off the ground, drop the disc onto whatever lies below.
+    local base, n, sink = feet, hiker.ground, 0
+    if mode == "air" or mode == "glide" or mode == "climb" then
+      local hit = hiker.world:raycast({
+        origin = point(feet.x, feet.y + 0.1, feet.z),
+        direction = point(0, -1, 0),
+      }, 40, FILTER)
+      if hit then
+        base, n = hit.point, hit.normal
+      end
+    else
+      -- On a slope the capsule's round bottom touches uphill, so the ground
+      -- under its center sits a little lower than the feet.
+      sink = RADIUS * (1 / math.max(n.y, 0.5) - 1)
+    end
     blob:setTransform({
-      position = {
-        x = hiker.feet.x,
-        y = hiker.feet.y + 0.04 - sink,
-        z = hiker.feet.z,
-      },
+      position = point(base.x, base.y + 0.04 - sink, base.z),
       pitch = math.atan2(n.z, n.y),
       roll = math.atan2(-n.x, n.y),
     })
@@ -69,124 +236,346 @@ end
 
 -- Cast a real shadow, or show the disc under the feet instead.
 local function setShadow(hiker: Hiker, casts: boolean)
+  hiker.casts = casts
   hiker.model:setCastShadow(casts)
+  local glider = hiker.glider
+  if glider then
+    glider:setCastShadow(casts)
+  end
   local blob = hiker.blob
   if casts and blob then
     hiker.world:remove(blob)
     hiker.blob = nil
   elseif not casts and not blob then
-    hiker.blob = hiker.world:addModel(hiker.blobAsset, { position = hiker.feet })
-    pose(hiker)
+    hiker.blob = hiker.world:addModel(hiker.assets.blob, { position = hiker.feet })
+    pose(hiker, 0)
   end
 end
 
-local function create(
-  world: SceneWorld,
-  asset: SceneModelAsset,
-  blobAsset: SceneModelAsset,
-  feet: ScenePoint,
-  yaw: number
-): Hiker
+local function create(world: SceneWorld, assets: Assets, feet: ScenePoint, yaw: number): Hiker
   local body = world:addCharacter({
     owner = "hiker",
     layer = "actors",
     feet = feet,
     radius = RADIUS,
     height = 1.75,
-    maxDrop = FOLLOW.maxDrop,
-    stepHeight = FOLLOW.stepHeight,
-    maxSlopeAngle = FOLLOW.maxSlopeAngle,
+    maxDrop = 0.6,
+    stepHeight = 0.3,
+    maxSlopeAngle = MAX_SLOPE,
   })
   -- Settle onto the ground below the starting point.
   local support = body:support(2, FILTER)
   if support then
-    body:move({
-      x = 0,
-      y = -support.gap,
-      z = 0,
-    }, false, FILTER)
+    body:move(point(0, -support.gap, 0), false, FILTER)
   end
   local hiker: Hiker = {
     world = world,
-    model = world:addModel(asset, { position = body:shape().feet, yaw = yaw }),
+    model = world:addModel(assets.hiker, { position = body:shape().feet, yaw = yaw }),
     body = body,
     feet = body:shape().feet,
     ground = support and support.normal or UP,
+    mode = if support then "ground" else "air",
+    velocity = point(0, 0, 0),
     yaw = yaw,
     stride = 0,
-    blobAsset = blobAsset,
+    coyote = 0,
+    buffered = 0,
+    stamina = START_STAMINA,
+    staminaMax = START_STAMINA,
+    tired = false,
+    wall = nil,
+    grip = point(0, 0, 1),
+    pushing = 0,
+    squash = 0,
+    casts = true,
+    assets = assets,
   }
-  pose(hiker)
+  pose(hiker, 0)
   return hiker
 end
 
--- Whether a step of this size ends on dry, walkable support.
-local function allowed(hiker: Hiker, x: number, z: number): boolean
-  local motion = hiker.world:moveCapsule(hiker.body:shape(), {
-    x = x,
-    y = 0,
-    z = z,
-  }, FILTER, FOLLOW)
-  return motion.support ~= nil and motion.feet.y >= SHORE
+local function face(hiker: Hiker, x: number, z: number, dt: number)
+  if x * x + z * z < 1e-6 then
+    return
+  end
+  local wanted = math.atan2(x, z)
+  local turn = (wanted - hiker.yaw + math.pi) % (2 * math.pi) - math.pi
+  hiker.yaw = hiker.yaw + turn * (1 - math.exp(-TURN_RATE * dt))
 end
 
--- Walk along a world-space direction of length up to one. Returns whether
--- the hiker moved. A blocked diagonal step slides along one axis, so the
--- hiker follows the shoreline instead of stopping.
-local function walk(hiker: Hiker, dx: number, dz: number, dt: number): boolean
-  local amount = math.sqrt(dx * dx + dz * dz)
+local function jump(hiker: Hiker, intent: Intent)
+  hiker.mode = "air"
+  hiker.velocity = point(intent.x * WALK_SPEED, JUMP_SPEED, intent.z * WALK_SPEED)
+  hiker.buffered = 0
+  hiker.coyote = 0
+end
+
+local function land(hiker: Hiker, normal: ScenePoint)
+  hiker.squash = math.min(0.22, -hiker.velocity.y * 0.018)
+  hiker.mode = "ground"
+  hiker.ground = normal
+  hiker.velocity = point(0, 0, 0)
+  hiker.wall = nil
+end
+
+local function startSwim(hiker: Hiker)
+  hiker.mode = "swim"
+  hiker.velocity = point(0, 0, 0)
+  hiker.wall = nil
+end
+
+-- How directly the input pushes into a face with this normal, from -1 to 1.
+local function into(intent: Intent, n: ScenePoint): number
+  local h = flat(n)
+  return -(intent.x * h.x + intent.z * h.z)
+end
+
+-- After a move against a steep face, count how long the hiker has pushed
+-- into it, and grab it once that is long enough.
+local function tryGrab(hiker: Hiker, intent: Intent, wall: ScenePoint?, delay: number, dt: number)
+  if wall and not hiker.tired and hiker.stamina > 0 and into(intent, wall) > 0.35 then
+    hiker.pushing = hiker.pushing + dt
+    if hiker.pushing >= delay then
+      hiker.mode = "climb"
+      hiker.wall = wall
+      hiker.grip = flat(wall)
+      hiker.velocity = point(0, 0, 0)
+      hiker.pushing = 0
+    end
+  else
+    hiker.pushing = 0
+  end
+end
+
+local function walkStep(hiker: Hiker, intent: Intent, sea: number, dt: number)
+  hiker.stamina = math.min(hiker.staminaMax, hiker.stamina + REFILL * dt)
+  if hiker.stamina >= hiker.staminaMax then
+    hiker.tired = false
+  end
+  local amount = math.sqrt(intent.x * intent.x + intent.z * intent.z)
   if amount < 0.05 then
     hiker.stride = 0
-    pose(hiker)
-    return false
-  end
-  local step = SPEED * dt * math.min(1, amount) / amount
-  local x, z = dx * step, dz * step
-  if not allowed(hiker, x, z) then
-    if allowed(hiker, x, 0) then
-      z = 0
-    elseif allowed(hiker, 0, z) then
-      x = 0
-    else
-      x, z = 0, 0
-    end
-  end
-  local moved = false
-  if x ~= 0 or z ~= 0 then
-    local before = hiker.feet
-    local motion = hiker.body:move({
-      x = x,
-      y = 0,
-      z = z,
-    }, true, FILTER)
+    hiker.pushing = 0
+  else
+    local scale = WALK_SPEED * dt * math.min(1, amount) / amount
+    local dx, dz = intent.x * scale, intent.z * scale
+    local motion = hiker.body:move(point(dx, 0, dz), true, FILTER)
     hiker.feet = motion.feet
+    hiker.stride = hiker.stride + dt * 11
+    face(hiker, intent.x, intent.z, dt)
     local support = motion.support
+    -- Pushing into a steep face for a moment grabs it, even while sliding
+    -- along it.
+    local wall = steepFace(motion.contacts)
+    local stepBack = not support and (motion.exhausted or motion.displacement.y > 1e-6)
+    if stepBack then
+      -- Wedged into a corner, or pushed up a face too steep to stand on:
+      -- step back to where the hiker stood.
+      motion = hiker.body:move(
+        point(-motion.displacement.x, -motion.displacement.y, -motion.displacement.z),
+        true,
+        FILTER
+      )
+      hiker.feet = motion.feet
+      support = motion.support
+    elseif not support then
+      -- Walked off a ledge: fall, but allow a late jump.
+      hiker.mode = "air"
+      hiker.coyote = COYOTE
+      hiker.velocity = point(dx / dt, 0, dz / dt)
+      return
+    end
     if support then
       hiker.ground = support.normal
     end
-    moved = (hiker.feet.x - before.x) ^ 2 + (hiker.feet.z - before.z) ^ 2 > 1e-8
+    tryGrab(hiker, intent, wall, GRAB_DELAY, dt)
   end
-  local wanted = math.atan2(dx, dz)
-  local turn = (wanted - hiker.yaw + math.pi) % (2 * math.pi) - math.pi
-  hiker.yaw = hiker.yaw + turn * (1 - math.exp(-TURN_RATE * dt))
-  hiker.stride = moved and hiker.stride + dt * 11 or 0
-  pose(hiker)
-  return moved
+  -- Wading deeper, or a rising tide, starts a swim.
+  if hiker.mode == "ground" and sea - hiker.feet.y > SWIM_DEPTH then
+    startSwim(hiker)
+  end
+end
+
+local function airStep(hiker: Hiker, intent: Intent, sea: number, dt: number)
+  if hiker.coyote > 0 and hiker.buffered > 0 then
+    jump(hiker, intent)
+  end
+  local v = hiker.velocity
+  -- Hold jump on the way down to glide.
+  if hiker.mode == "air" and intent.hold and v.y < 0 then
+    hiker.mode = "glide"
+  elseif hiker.mode == "glide" and not intent.hold then
+    hiker.mode = "air"
+  end
+  local gliding = hiker.mode == "glide"
+  local speed = gliding and GLIDE_SPEED or WALK_SPEED
+  local follow = 1 - math.exp(-AIR_CONTROL * dt)
+  local vx = v.x + (intent.x * speed - v.x) * follow
+  local vz = v.z + (intent.z * speed - v.z) * follow
+  local vy = math.max(-MAX_FALL, v.y - GRAVITY * dt)
+  if gliding then
+    -- Opening the glider during a fast fall slows it down over a moment.
+    vy = if v.y < -GLIDE_FALL
+      then v.y + (-GLIDE_FALL - v.y) * (1 - math.exp(-6 * dt))
+      else math.max(-GLIDE_FALL, vy)
+  end
+  hiker.velocity = point(vx, vy, vz)
+  local motion = hiker.body:move(point(vx * dt, vy * dt, vz * dt), false, FILTER)
+  hiker.feet = motion.feet
+  face(hiker, intent.x, intent.z, dt)
+  local contacts = motion.contacts
+  local ground = floor(contacts)
+  if ground and vy <= 0 then
+    land(hiker, ground)
+  elseif sea - hiker.feet.y >= FLOAT and vy <= 0 then
+    startSwim(hiker)
+  else
+    if vy > 0 and ceiling(contacts) then
+      hiker.velocity = point(vx, 0, vz)
+    end
+    tryGrab(hiker, intent, steepFace(contacts), 0, dt)
+  end
+end
+
+local function climbStep(hiker: Hiker, intent: Intent, dt: number)
+  local n = hiker.wall or UP
+  local away = flat(n)
+  if hiker.buffered > 0 then
+    -- Hop back off the face.
+    hiker.mode = "air"
+    hiker.buffered = 0
+    hiker.velocity = point(away.x * 3, JUMP_SPEED * 0.75, away.z * 3)
+    hiker.wall = nil
+    return
+  end
+  -- Read the stick against the face as it was grabbed, so the hiker keeps
+  -- climbing straight up where the face turns, as at a corner.
+  local grip = hiker.grip
+  local push = -(intent.x * grip.x + intent.z * grip.z)
+  if push < -0.3 or hiker.stamina <= 0 then
+    -- Let go, or slip off with no stamina left.
+    hiker.tired = hiker.stamina <= 0
+    hiker.mode = "air"
+    hiker.velocity = point(away.x * 1.5, 0, away.z * 1.5)
+    hiker.wall = nil
+    return
+  end
+  -- Climb along the face toward its top while pushing into it, and keep
+  -- pressing on the face. A push mostly into the face climbs at full speed;
+  -- a push mostly along it steps sideways.
+  local across = math.sqrt(1 - n.y * n.y)
+  local upX, upY, upZ = -n.x * n.y / across, across, -n.z * n.y / across
+  local upward = push > 0.25 and 1 or 0
+  local side = push > 0.25 and 0 or intent.x * grip.z - intent.z * grip.x
+  local climb = upward * CLIMB_SPEED * dt
+  local step = side * CLIMB_SPEED * 0.6 * dt
+  -- Press straight into the face, so the hiker keeps hold where it bulges
+  -- without the press sliding them up a slope.
+  local press = 1.5 * dt
+  local motion = hiker.body:move(
+    point(
+      upX * climb + away.z * step - n.x * press,
+      upY * climb - n.y * press,
+      upZ * climb - away.x * step - n.z * press
+    ),
+    false,
+    FILTER
+  )
+  hiker.feet = motion.feet
+  local busy = push > 0.1 or math.abs(side) > 0.1
+  hiker.stamina = math.max(0, hiker.stamina - (busy and CLIMB_DRAIN or HANG_DRAIN) * dt)
+  if busy then
+    hiker.stride = hiker.stride + dt * 9
+  end
+  hiker.yaw = math.atan2(-away.x, -away.z)
+  local wall = steepFace(motion.contacts)
+  if wall then
+    hiker.wall = wall
+    return
+  end
+  local ground = floor(motion.contacts)
+  if ground then
+    -- The face eased into a walkable slope.
+    land(hiker, ground)
+  else
+    -- Past the top edge: hop over it.
+    hiker.mode = "air"
+    hiker.wall = nil
+    hiker.velocity = point(-away.x * 2.4, 3.2, -away.z * 2.4)
+  end
+end
+
+local function swimStep(hiker: Hiker, intent: Intent, sea: number, dt: number)
+  local amount = math.sqrt(intent.x * intent.x + intent.z * intent.z)
+  local scale = amount > 0.05 and SWIM_SPEED * dt * math.min(1, amount) / amount or 0
+  local dx, dz = intent.x * scale, intent.z * scale
+  -- Turn back before the edge of the terrain.
+  local feet = hiker.feet
+  local x, z = feet.x + dx, feet.z + dz
+  local reach = math.sqrt(x * x + z * z)
+  if reach > SEA_LIMIT then
+    local outward = (dx * x + dz * z) / reach
+    if outward > 0 then
+      dx, dz = dx - outward * x / reach, dz - outward * z / reach
+    end
+  end
+  -- Ride the tide at the floating depth.
+  local dy = (sea - FLOAT - feet.y) * (1 - math.exp(-6 * dt))
+  local motion = hiker.body:move(point(dx, dy, dz), false, FILTER)
+  hiker.feet = motion.feet
+  hiker.stride = hiker.stride + dt * (amount > 0.05 and 9 or 3)
+  face(hiker, intent.x, intent.z, dt)
+  local ground = floor(motion.contacts)
+  if ground and sea - hiker.feet.y < SWIM_DEPTH then
+    -- Shallow enough to stand.
+    land(hiker, ground)
+    return
+  end
+  local wall = amount > 0.05 and steepFace(motion.contacts) or nil
+  tryGrab(hiker, intent, wall, GRAB_DELAY, dt)
+end
+
+-- Move the hiker for one update. Sea is the current water height. Returns
+-- whether the hiker moved.
+local function update(hiker: Hiker, intent: Intent, sea: number, dt: number): boolean
+  local before = hiker.feet
+  hiker.buffered = intent.jump and BUFFER or math.max(0, hiker.buffered - dt)
+  hiker.coyote = math.max(0, hiker.coyote - dt)
+  if hiker.mode == "ground" and hiker.buffered > 0 then
+    jump(hiker, intent)
+  end
+  local mode = hiker.mode
+  if mode == "ground" then
+    walkStep(hiker, intent, sea, dt)
+  elseif mode == "climb" then
+    climbStep(hiker, intent, dt)
+  elseif mode == "swim" then
+    swimStep(hiker, intent, sea, dt)
+  else
+    airStep(hiker, intent, sea, dt)
+  end
+  pose(hiker, dt)
+  local feet = hiker.feet
+  return (feet.x - before.x) ^ 2 + (feet.y - before.y) ^ 2 + (feet.z - before.z) ^ 2 > 1e-8
+end
+
+-- Raise the stamina limit by one pip and refill it.
+local function addStamina(hiker: Hiker)
+  hiker.staminaMax = hiker.staminaMax + 1
+  hiker.stamina = hiker.staminaMax
 end
 
 -- A point at chest height for the camera and the lens focus.
 local function chest(hiker: Hiker): ScenePoint
-  return {
-    x = hiker.feet.x,
-    y = hiker.feet.y + 1.1,
-    z = hiker.feet.z,
-  }
+  return point(hiker.feet.x, hiker.feet.y + 1.1, hiker.feet.z)
 end
 
 return {
   create = create,
   setShadow = setShadow,
-  walk = walk,
+  update = update,
+  addStamina = addStamina,
   chest = chest,
-  SHORE = SHORE,
+  FLOAT = FLOAT,
+  START_STAMINA = START_STAMINA,
 }

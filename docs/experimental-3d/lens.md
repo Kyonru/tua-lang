@@ -28,13 +28,15 @@ after the scene, such as the HUD, stays at full resolution.
 
 From the Tua checkout, run `cd examples/3d/scene3d-island`, then `tua dev`.
 A hiker stands on the beach in a pixel view with tilt-shift. Walk them around
-the island, onto the dock, and between the trees and the cabin. The camera
-follows and turns around them. Depth of field and the tilt-shift band stay on
-the hiker.
+the island, onto the dock, and between the trees and the cabin. They can
+jump, glide, climb and swim, and each piece of sea glass they find adds
+climbing stamina. The camera follows and turns around them. Depth of field
+and the tilt-shift band stay on the hiker.
 
 | Keyboard | Gamepad | Action |
 | --- | --- | --- |
-| Arrows or WASD | D-pad or left stick | Walk |
+| Arrows or WASD | D-pad or left stick | Walk or swim. Keep pushing into a steep face to climb it |
+| Space | Bottom face button | Jump. Hold while falling to glide |
 | **Q**, **E** | L2, R2 | Turn the camera around the hiker |
 | **Q** + **E** + arrows | L2 + R2 + D-pad | Tilt the camera up toward a top view or down toward the water, or turn it |
 | **P** | L1 + left face button | Cycle the pixel view: an eighth, a sixth, a quarter, a third and half of the window height, then full resolution |
@@ -68,9 +70,10 @@ eases toward each point, like a camera operator pulling focus:
 
 The island is built from flat-colored triangles in `src/lowpoly.tua`, lit by
 the daylight sun with a four-step toon ramp. The hiker in `src/hiker.tua` is
-a Scene3D character capsule that follows the ground. Hidden boxes block the
-cabin, the trees and the rocks, and invisible rails keep the hiker on the dock.
-`src/lens.tua` holds the lens settings, `src/sunlight.tua` moves the sun,
+a Scene3D character capsule; see
+[Jump, glide, climb and swim](movement.md#jump-glide-climb-and-swim) for how
+it reads its contacts. Hidden boxes block the cabin, the trees and the rocks.
+`src/seaglass.tua` places the sea glass, `src/lens.tua` holds the lens settings, `src/sunlight.tua` moves the sun,
 `src/lighting.tua` holds the lighting profiles, `src/hud.tua` draws the HUD,
 and `src/main.tua` handles input and the camera.
 

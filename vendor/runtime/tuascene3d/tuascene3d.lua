@@ -1252,10 +1252,54 @@ local function planeVolume(plane, feet, delta, radius, height)
   return t, normal, depth
 end
 
+-- World-space bounds of a solid, cached on its record. A moved primitive
+-- gets a new record, and a character clears its bounds when it moves.
+-- Terrain is filled downward, so its bounds have no floor.
+local function solidBounds(item)
+  local bounds = item.queryBounds
+  if bounds then
+    return bounds
+  end
+  local shape = item.shape
+  if shape then
+    local feet, r = shape.feet, shape.radius
+    bounds = {
+      feet.x - r,
+      feet.y,
+      feet.z - r,
+      feet.x + r,
+      feet.y + shape.height,
+      feet.z + r,
+    }
+  else
+    bounds = { math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge }
+    for _, p in ipairs(item.field and item.bounds or item.corners) do
+      bounds[1], bounds[4] = math.min(bounds[1], p.x), math.max(bounds[4], p.x)
+      bounds[2], bounds[5] = math.min(bounds[2], p.y), math.max(bounds[5], p.y)
+      bounds[3], bounds[6] = math.min(bounds[3], p.z), math.max(bounds[6], p.z)
+    end
+    if item.field then
+      bounds[2] = -math.huge
+    end
+  end
+  item.queryBounds = bounds
+  return bounds
+end
+
 local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts, preferFloor)
   assert(world.solids, "Scene3D world was released")
   checkPoint(delta)
   checkFilter(world, filter)
+  -- Skip solids outside the box around the whole swept volume. Only a
+  -- contact counts, so a solid that cannot touch the volume changes nothing.
+  local pad = 1e-4 * (1 + r)
+  local low = origin.y - (sphere and r or 0)
+  local minX = math.min(origin.x, origin.x + delta.x) - r - pad
+  local maxX = math.max(origin.x, origin.x + delta.x) + r + pad
+  local minY = math.min(low, low + delta.y) - pad
+  local maxY = math.max(low, low + delta.y) + h + pad
+  local minZ = math.min(origin.z, origin.z + delta.z) - r - pad
+  local maxZ = math.max(origin.z, origin.z + delta.z) + r + pad
   local best
   for _, box in ipairs(world.solids) do
     if accepts(filter, box) then
@@ -1264,48 +1308,58 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts,
         sphere or not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0),
         "capsule queries require upright boxes, upright ramps, horizontal planes or terrain"
       )
-      local o, d = origin, delta
-      if basis then
-        o = offset(box.center, unrotate(basis, offset(origin, box.center, -1)), 1)
-        d = unrotate(basis, delta)
-      end
-      if sphere then
-        o = point(o.x, o.y - r, o.z)
-      end
-      local sweep = box.shape and capsuleQueries.character
-        or box.field and terrain.sweep
-        or box.slopeNormal and sweepRamp
-        or box.plane and planeVolume
-        or sweepBox
-      local t, normal, penetration = sweep(box, o, d, r, h)
+      local b = solidBounds(box)
       if
-        t
-        and (
-          contacts
-          or not best
-          or t < best.fraction
-          or (t == best.fraction and penetration > best.penetration)
-          or (
-            preferFloor
-            and t == best.fraction
-            and penetration == best.penetration
-            and normal.y > best.normal.y
-          )
-        )
+        b[1] <= maxX
+        and b[4] >= minX
+        and b[2] <= maxY
+        and b[5] >= minY
+        and b[3] <= maxZ
+        and b[6] >= minZ
       then
-        local hit = {
-          instance = box.handle,
-          sensor = box.sensor == true,
-          owner = box.owner,
-          layer = box.layer,
-          fraction = t,
-          normal = basis and rotate(basis, normal) or normal,
-          penetration = penetration,
-        }
-        if contacts then
-          contacts[#contacts + 1] = hit
-        else
-          best = hit
+        local o, d = origin, delta
+        if basis then
+          o = offset(box.center, unrotate(basis, offset(origin, box.center, -1)), 1)
+          d = unrotate(basis, delta)
+        end
+        if sphere then
+          o = point(o.x, o.y - r, o.z)
+        end
+        local sweep = box.shape and capsuleQueries.character
+          or box.field and terrain.sweep
+          or box.slopeNormal and sweepRamp
+          or box.plane and planeVolume
+          or sweepBox
+        local t, normal, penetration = sweep(box, o, d, r, h)
+        if
+          t
+          and (
+            contacts
+            or not best
+            or t < best.fraction
+            or (t == best.fraction and penetration > best.penetration)
+            or (
+              preferFloor
+              and t == best.fraction
+              and penetration == best.penetration
+              and normal.y > best.normal.y
+            )
+          )
+        then
+          local hit = {
+            instance = box.handle,
+            sensor = box.sensor == true,
+            owner = box.owner,
+            layer = box.layer,
+            fraction = t,
+            normal = basis and rotate(basis, normal) or normal,
+            penetration = penetration,
+          }
+          if contacts then
+            contacts[#contacts + 1] = hit
+          else
+            best = hit
+          end
         end
       end
     end
@@ -1634,6 +1688,7 @@ local function updateCharacter(item, feet, radius, height)
   local hi = checkPoint(point(feet.x, feet.y + (height - radius), feet.z))
   item.shape = { feet = point(feet.x, feet.y, feet.z), radius = radius, height = height }
   item.lo, item.hi = lo, hi
+  item.queryBounds = nil
 end
 
 function World:addCharacter(spec)

@@ -1,0 +1,93 @@
+-- Pieces of sea glass hidden around the island. Each piece the hiker finds
+-- adds a pip of climbing stamina. The pieces spin and bob in place, cast no
+-- shadow so they never redraw the shadow map, and a sensor sphere at the
+-- hiker's chest collects them.
+export type Piece = {
+  model: SceneModelInstance,
+  sensor: SceneInstance,
+  spot: ScenePoint,
+}
+
+export type SeaGlass = {
+  world: SceneWorld,
+  pieces: { Piece },
+  total: number,
+  found: number,
+  reach: SceneSphereMonitor,
+  clock: number,
+}
+
+local function point(x: number, y: number, z: number): ScenePoint
+  return {
+    x = x,
+    y = y,
+    z = z,
+  }
+end
+
+local function create(world: SceneWorld, asset: SceneModelAsset, spots: { ScenePoint }): SeaGlass
+  local pieces: { Piece } = {}
+  for _, spot in ipairs(spots) do
+    table.insert(pieces, {
+      model = world:addModel(asset, { position = spot }),
+      sensor = world:addBox({
+        center = spot,
+        size = point(0.6, 0.8, 0.6),
+        visible = false,
+        sensor = true,
+        layer = "pickups",
+      }),
+      spot = spot,
+    })
+  end
+  return {
+    world = world,
+    pieces = pieces,
+    total = #spots,
+    found = 0,
+    reach = world:monitorSphere(0.7, {
+      sensors = "only",
+      mask = {
+        pickups = true,
+      },
+    }),
+    clock = 0,
+  }
+end
+
+-- Spin the pieces and collect any the hiker reaches. Returns how many pieces
+-- were found in this update.
+local function update(glass: SeaGlass, chest: ScenePoint, dt: number): number
+  glass.clock = glass.clock + dt
+  local entered = glass.reach:update(chest)
+  local found = 0
+  for index = #glass.pieces, 1, -1 do
+    local piece = glass.pieces[index]
+    local taken = false
+    for _, handle in ipairs(entered) do
+      if handle == piece.sensor then
+        taken = true
+      end
+    end
+    if taken then
+      glass.world:remove(piece.model)
+      glass.world:remove(piece.sensor)
+      table.remove(glass.pieces, index)
+      found = found + 1
+    else
+      local spot = piece.spot
+      local phase = glass.clock * 2 + index
+      piece.model:setTransform({
+        position = point(spot.x, spot.y + math.sin(phase) * 0.1, spot.z),
+        yaw = glass.clock * 1.6 + index,
+      })
+    end
+  end
+  glass.found = glass.found + found
+  return found
+end
+
+return {
+  create = create,
+  update = update,
+}

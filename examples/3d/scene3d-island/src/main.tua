@@ -1,6 +1,8 @@
 -- A hiker on a low-poly island, seen through a miniature lens. Walk with the
--- arrow keys or the D-pad, and turn the camera around the hiker with Q and E
--- or L2 and R2. Hold both and use the arrows or D-pad to tilt the camera.
+-- arrow keys or the D-pad, and jump with Space or the bottom face button; hold
+-- it while falling to glide. Push into a steep face to climb it, and walk into
+-- deep water to swim. Turn the camera around the hiker with Q and E or L2 and
+-- R2. Hold both and use the arrows or D-pad to tilt the camera.
 -- Change the lens with its keys, or hold L1 and press a face button; L1 and
 -- the D-pad zoom and set how much stays in focus. Change the lighting profile
 -- with L or Start, and its settings with 1 to 4 or R1 and a face button. Hold
@@ -9,6 +11,7 @@ local island = require("island").create()
 local lens = require("lens")
 local Hiker = require("hiker")
 local Hud = require("hud")
+local SeaGlass = require("seaglass")
 local Lighting = require("lighting")
 local Sunlight = require("sunlight")
 
@@ -26,8 +29,10 @@ local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(32) 
 local settings = lens.defaults()
 local sun = Sunlight.defaults()
 local light = Lighting.defaults(love.graphics.getHeight())
-local hiker =
-  Hiker.create(island.world, island.hikerAsset, island.blobAsset, island.start, island.startYaw)
+local hiker = Hiker.create(island.world, island.hikerAssets, island.start, island.startYaw)
+local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
+-- Seconds left to announce the last piece of sea glass found.
+local announce = 0
 -- Shadow passes per second, sampled twice a second for the HUD.
 local passes = {
   rate = 0,
@@ -57,6 +62,7 @@ local controls = input({
     right = { "key:right", "key:d", "button:dpright", "axis:leftx+" },
     forward = { "key:up", "key:w", "button:dpup", "axis:lefty-" },
     back = { "key:down", "key:s", "button:dpdown", "axis:lefty+" },
+    jump = { "key:space", "button:a" },
     turnLeft = { "key:q", "axis:triggerleft+" },
     turnRight = { "key:e", "axis:triggerright+" },
     lensModifier = { "button:leftshoulder" },
@@ -268,14 +274,28 @@ function love.update(dt: number)
     x, y = 0, 0
   end
   orbit.yaw = orbit.yaw + turning * TURN_SPEED * dt
-  -- Walk relative to the camera: up walks away from it.
+  -- Move relative to the camera: up walks away from it. The bottom face
+  -- button jumps unless L1 or R1 turns it into a settings chord.
   local c, s = math.cos(orbit.yaw), math.sin(orbit.yaw)
-  if Hiker.walk(hiker, c * x + s * y, s * x - c * y, dt) then
+  local chording = controls:down("lensModifier") or controls:down("lightModifier")
+  local intent: Hiker.Intent = {
+    x = c * x + s * y,
+    z = s * x - c * y,
+    jump = controls:pressed("jump") and not chording,
+    hold = controls:down("jump") and not chording,
+  }
+  if Hiker.update(hiker, intent, island.water:level(), dt) then
     focusPoint = nil
   end
 
-  local follow = 1 - math.exp(-6 * dt)
   local chest = Hiker.chest(hiker)
+  local found = SeaGlass.update(glass, chest, dt)
+  for _ = 1, found do
+    Hiker.addStamina(hiker)
+  end
+  announce = found > 0 and 3 or math.max(0, announce - dt)
+
+  local follow = 1 - math.exp(-6 * dt)
   target = {
     x = target.x + (chest.x - target.x) * follow,
     y = target.y + (chest.y - target.y) * follow,
@@ -317,6 +337,22 @@ function love.draw()
   if not showHud then
     return
   end
+  -- Stamina pips over the hiker's head while it is used or refilling.
+  if hiker.mode == "climb" or hiker.stamina < hiker.staminaMax or announce > 0 then
+    local head = camera:project({
+      x = hiker.feet.x,
+      y = hiker.feet.y + 2.3,
+      z = hiker.feet.z,
+    })
+    local x, y = head.x, head.y
+    if head.visible and x and y then
+      Hud.pips(x, y, hiker.stamina, hiker.staminaMax)
+    end
+  end
+  Hud.status(
+    announce > 0 and ("Sea glass found · %d stamina pips"):format(hiker.staminaMax)
+      or ("Sea glass %d/%d"):format(glass.found, glass.total)
+  )
   -- Gamepad buttons are named by position, since labels differ by brand.
   local gamepad = controls.config.joystick ~= nil and controls:getActiveDevice() ~= "kbm"
   local keys = gamepad
@@ -419,8 +455,8 @@ function love.draw()
     },
   }
   local hints = gamepad
-      and "D-pad walk · L2 R2 turn · L2+R2+D-pad tilt · L1+Up/Down zoom · L1+Bottom hide · Menu quit"
-    or "Arrows walk · Q E turn · Q+E+Arrows tilt · Drag orbit · Wheel zoom · Click focus · H hiker · Tab hide · Esc quit"
+      and "D-pad walk · Bottom jump/glide · L2 R2 turn · L2+R2+D-pad tilt · L1+Up/Down zoom · Menu quit"
+    or "Arrows walk · Space jump/glide · Q E turn · Q+E+Arrows tilt · Drag orbit · Wheel zoom · Click focus · H hiker · Tab hide · Esc quit"
   Hud.draw(lensPanel, lightPanel, hints)
 end
 

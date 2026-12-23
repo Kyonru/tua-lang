@@ -80,6 +80,47 @@ local function panel(font: Font, contents: Panel, alignRight: boolean)
   end
 end
 
+-- Stamina pips in a row centered on x, above y. A partly used pip fills
+-- as a pie.
+local function pips(x: number, y: number, stamina: number, total: number)
+  local font = fontFor(love.graphics.getHeight())
+  local radius = math.floor(font:getHeight() * 0.32)
+  local gap = radius * 3
+  local left = x - (total - 1) * gap / 2
+  for index = 1, total do
+    local cx = left + (index - 1) * gap
+    local fill = math.max(0, math.min(1, stamina - (index - 1)))
+    love.graphics.setColor(PANEL)
+    love.graphics.circle("fill", cx, y, radius + 2)
+    if fill >= 1 then
+      love.graphics.setColor(ACTIVE)
+      love.graphics.circle("fill", cx, y, radius)
+    elseif fill > 0 then
+      love.graphics.setColor(ACTIVE)
+      love.graphics.arc("fill", cx, y, radius, -math.pi / 2, -math.pi / 2 + fill * 2 * math.pi)
+    end
+  end
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- A short status line in a pill above the hint strip.
+local function status(text: string)
+  local screenWidth, screenHeight = love.graphics.getDimensions()
+  local font = fontFor(screenHeight)
+  local previous = love.graphics.getFont()
+  love.graphics.setFont(font)
+  local size = font:getHeight()
+  local pad = math.floor(size * 0.6)
+  local radius = math.floor(size * 0.4)
+  local width = font:getWidth(text) + pad * 2
+  local y = screenHeight - (pad + size + pad * 2) * 2
+  box((screenWidth - width) / 2, y, width, size + pad * 2, radius)
+  love.graphics.setColor(ACTIVE)
+  love.graphics.print(text, (screenWidth - width) / 2 + pad, y + pad)
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setFont(previous)
+end
+
 local function draw(lens: Panel, light: Panel, hints: string)
   local screenWidth, screenHeight = love.graphics.getDimensions()
   local font = fontFor(screenHeight)
@@ -103,4 +144,6 @@ end
 
 return {
   draw = draw,
+  pips = pips,
+  status = status,
 }

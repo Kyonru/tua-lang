@@ -1,8 +1,8 @@
--- Replay the island controls: walk, turn and tilt the camera, cycle the
--- pixel view, toggle tilt-shift and depth of field, change how much stays in
--- focus, refocus with a click, orbit with a drag, change the lighting, hide
--- the HUD and move the sun. verify() also
--- walks a hiker in a fresh island and counts shadow passes per profile.
+-- Replay the island controls: walk and jump, turn and tilt the camera,
+-- cycle the pixel view, toggle tilt-shift and depth of field, change how much
+-- stays in focus, refocus with a click, orbit with a drag, change the
+-- lighting, hide the HUD and move the sun. verify() also runs the hiker's
+-- moves in fresh islands and counts shadow passes per profile.
 local function verifyLens()
   local lens = require("lens")
   local settings = lens.defaults()
@@ -54,64 +54,189 @@ local function verifyLens()
   assert(camera.lensHeight == nil and camera.tiltShift == nil, "the full view has no tilt-shift")
 end
 
-local function walkFor(Hiker, hiker, dx, dz, seconds, check)
-  for _ = 1, math.floor(seconds * 60) do
-    Hiker.walk(hiker, dx, dz, 1 / 60)
+-- Run the hiker for some seconds. `intent` gives the input for each frame
+-- number, and `check` sees the hiker after each update.
+local function runFor(Hiker, hiker, sea, seconds, intent, check)
+  for frame = 1, math.floor(seconds * 60) do
+    Hiker.update(hiker, intent(frame, hiker), sea, 1 / 60)
     if check then
-      check(hiker.feet)
+      check(hiker)
     end
   end
 end
 
+local function heading(x, z, jumpFrame, holdFrom)
+  return function(frame)
+    return {
+      x = x,
+      z = z,
+      jump = frame == jumpFrame,
+      hold = holdFrom ~= nil and frame >= holdFrom,
+    }
+  end
+end
+
+-- Walk straight toward a point and stop on it.
+local function toward(x, z)
+  return function(_, hiker)
+    local dx, dz = x - hiker.feet.x, z - hiker.feet.z
+    local length = math.sqrt(dx * dx + dz * dz)
+    if length < 0.1 then
+      return { x = 0, z = 0, jump = false, hold = false }
+    end
+    return { x = dx / length, z = dz / length, jump = false, hold = false }
+  end
+end
+
 local function verifyHiker()
-  local island = require("island").create()
   local Hiker = require("hiker")
-  local function onLand(feet)
-    assert(feet.y >= Hiker.SHORE, ("the hiker stays out of the sea: %f"):format(feet.y))
+  local SeaGlass = require("seaglass")
+  local island, sea
+  local function fresh(feet, yaw)
+    if island then
+      island.water:release()
+      island.world:release()
+    end
+    island = require("island").create()
+    sea = island.water:level()
+    return Hiker.create(island.world, island.hikerAssets, feet or island.start, yaw or 0)
+  end
+  local height = require("island").height
+  local function ground(x, z, lift)
+    return { x = x, y = height(x, z) + (lift or 0.2), z = z }
   end
 
-  -- South from the start reaches the beach and stops at the water.
-  local hiker =
-    Hiker.create(island.world, island.hikerAsset, island.blobAsset, island.start, island.startYaw)
-  local start = hiker.feet
-  walkFor(Hiker, hiker, 0, 1, 8, onLand)
-  assert(hiker.feet.z > start.z + 2, "the hiker walks down to the beach")
-  local beach = hiker.feet
-  walkFor(Hiker, hiker, 0, 1, 1, onLand)
-  assert(math.abs(hiker.feet.z - beach.z) < 0.05, "the shoreline stops the hiker")
-  assert(math.abs(hiker.yaw) < 0.05, "the hiker turns to face the walk")
+  -- A jump rises about a unit and lands where it started. A press just
+  -- before landing jumps again.
+  local hiker = fresh()
+  local start, top = hiker.feet, hiker.feet.y
+  runFor(Hiker, hiker, sea, 1.5, heading(0, 0, 1), function(h)
+    top = math.max(top, h.feet.y)
+  end)
+  assert(top - start.y > 0.9 and top - start.y < 1.2, ("a jump rises %f"):format(top - start.y))
+  assert(hiker.mode == "ground" and math.abs(hiker.feet.y - start.y) < 0.02, "the hiker lands")
+  local pressed = false
+  runFor(Hiker, hiker, sea, 1.2, function(frame, h)
+    local early = not pressed and frame > 1 and h.velocity.y < 0 and h.feet.y < start.y + 0.25
+    pressed = pressed or early
+    return { x = 0, z = 0, jump = frame == 1 or early, hold = false }
+  end)
+  assert(pressed and hiker.mode == "air", "an early press jumps again on landing")
 
-  -- Toward the cabin, the hiker stops outside its walls.
-  island.world:remove(hiker.body)
-  island.world:remove(hiker.model)
-  hiker =
-    Hiker.create(island.world, island.hikerAsset, island.blobAsset, island.start, island.startYaw)
-  local cx, cz = island.cabin.x - hiker.feet.x, island.cabin.z - hiker.feet.z
-  local length = math.sqrt(cx * cx + cz * cz)
-  walkFor(Hiker, hiker, cx / length, cz / length, 6, onLand)
-  local left = math.sqrt((hiker.feet.x - island.cabin.x) ^ 2 + (hiker.feet.z - island.cabin.z) ^ 2)
-  assert(left > 1.3, ("the cabin blocks the hiker: %f"):format(left))
-  assert(left < length - 3, "the hiker walks toward the cabin")
+  -- Holding jump on the way down glides several times longer than a fall.
+  local times = {}
+  for _, hold in ipairs({ false, true }) do
+    hiker = fresh(ground(6, 2, 6))
+    local frames = 0
+    while hiker.mode ~= "ground" and frames < 900 do
+      Hiker.update(hiker, { x = 0, z = 0, jump = false, hold = hold }, sea, 1 / 60)
+      frames = frames + 1
+    end
+    times[#times + 1] = frames
+  end
+  assert(
+    times[2] > times[1] * 3,
+    ("gliding lasts %d frames, falling %d"):format(times[2], times[1])
+  )
 
-  -- From the end of the trail, the hiker steps onto the dock and stops at
-  -- its far end.
-  island.world:remove(hiker.body)
-  island.world:remove(hiker.model)
-  local trailEnd = { x = 9.3, y = island.height(9.3, 5.7) + 0.2, z = 5.7 }
-  hiker = Hiker.create(island.world, island.hikerAsset, island.blobAsset, trailEnd, 0)
+  -- South from the start, the hiker wades in and swims with the head above
+  -- the water, stops before the terrain ends, and walks out again.
+  hiker = fresh(ground(0.6, 7.3))
+  runFor(Hiker, hiker, sea, 9, heading(0, 1), function(h)
+    if h.mode == "swim" then
+      assert(h.feet.y > sea - Hiker.FLOAT - 0.2, ("the swimmer stays afloat: %f"):format(h.feet.y))
+    end
+  end)
+  assert(hiker.mode == "swim", "deep water starts a swim")
+  assert(math.abs(hiker.feet.y - (sea - Hiker.FLOAT)) < 0.05, "the swimmer floats at its depth")
+  assert(math.sqrt(hiker.feet.x ^ 2 + hiker.feet.z ^ 2) < 20.6, "the swimmer stops at the limit")
+  runFor(Hiker, hiker, sea, 9, toward(0.6, 7.3))
+  assert(hiker.mode == "ground" and hiker.feet.y > 0.5, "the hiker walks back out of the sea")
+
+  -- From the end of the trail onto the dock, then off its far end.
+  hiker = fresh(ground(9.3, 5.7))
   local ux, uz = math.cos(0.55), math.sin(0.55)
-  walkFor(Hiker, hiker, ux, uz, 1.5, onLand)
+  runFor(Hiker, hiker, sea, 1.5, heading(ux, uz))
   local along = hiker.feet.x * ux + hiker.feet.z * uz
+  assert(along > 11.5 and hiker.feet.y > 0.3, ("on the dock: %f %f"):format(along, hiker.feet.y))
+  runFor(Hiker, hiker, sea, 4, heading(ux, uz))
+  assert(hiker.mode == "swim", "walking off the dock ends in the sea")
+
+  -- Pushing into the cabin wall climbs it onto the roof.
+  local cabin = island.cabin
+  local floor = cabin.y - 1.2
+  hiker = fresh(ground(cabin.x + 0.6, cabin.z + 3))
+  local climbed = false
+  runFor(Hiker, hiker, sea, 5, toward(cabin.x, cabin.z), function(h)
+    climbed = climbed or h.mode == "climb"
+  end)
+  assert(climbed and hiker.mode == "ground", "the hiker climbs the cabin wall")
+  assert(hiker.feet.y > floor + 2.5, ("the hiker stands on the roof: %f"):format(hiker.feet.y))
+
+  -- A push at an angle into the west end wall, close to a corner, still
+  -- grabs it and climbs straight up onto the roof.
+  local c, s = math.cos(0.35), math.sin(0.35)
+  local function cabinGround(dx, dz)
+    return ground(cabin.x + dx * c - dz * s, cabin.z + dx * s + dz * c)
+  end
+  hiker = fresh(cabinGround(-2.6, 0.9))
+  local px, pz = math.cos(-0.6), math.sin(-0.6)
+  local roof = false
+  climbed = false
+  runFor(Hiker, hiker, sea, 3, heading(px * c - pz * s, px * s + pz * c), function(h)
+    climbed = climbed or h.mode == "climb"
+    roof = roof or climbed and h.mode == "ground" and h.feet.y > floor + 2.1
+  end)
+  assert(roof, "an angled push climbs the end wall onto the roof")
+
+  -- The summit crag needs one pip more than the hiker starts with. A tired
+  -- hiker waits for a full refill before grabbing again.
+  local summit = height(2.5, -4)
+  local highest, wasClimbing, wasTired, slipped = 0, false, false, false
+  hiker = fresh(ground(1.6, -0.6))
+  runFor(Hiker, hiker, sea, 8, toward(2.5, -4), function(h)
+    if h.mode == "climb" and not wasClimbing and wasTired then
+      assert(h.stamina >= h.staminaMax - 0.01, "a tired hiker rests before grabbing again")
+    end
+    slipped = slipped or h.tired
+    highest = math.max(highest, h.feet.y)
+    wasClimbing = h.mode == "climb"
+    wasTired = h.tired
+  end)
   assert(
-    along > 11.5 and hiker.feet.y > 0.3,
-    ("the hiker is on the dock: %f %f"):format(along, hiker.feet.y)
+    slipped and highest < summit - 0.5,
+    ("two pips stop short of the summit: %f"):format(highest)
   )
-  walkFor(Hiker, hiker, ux, uz, 3, onLand)
-  along = hiker.feet.x * ux + hiker.feet.z * uz
-  assert(
-    along > 15.5 and along < 16.2 and hiker.feet.y > 0.35,
-    ("the hiker stops at the end of the dock: %f"):format(along)
-  )
+  hiker = fresh(ground(1.6, -0.6))
+  Hiker.addStamina(hiker)
+  runFor(Hiker, hiker, sea, 8, toward(2.5, -4))
+  assert(hiker.feet.y > summit - 0.3, ("three pips reach the summit: %f"):format(hiker.feet.y))
+
+  -- Swim to the pillar out at sea and climb onto it.
+  hiker = fresh(ground(-14, 7))
+  runFor(Hiker, hiker, sea, 10, toward(-17, 7))
+  assert(hiker.mode == "ground" and hiker.feet.y > 1.4, "the hiker climbs out onto the pillar")
+
+  -- Walking onto sea glass collects it and adds a pip.
+  hiker = fresh(ground(4, 10.5))
+  local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
+  local function collect(seconds, spot)
+    runFor(Hiker, hiker, sea, seconds, toward(spot.x, spot.z), function(h)
+      for _ = 1, SeaGlass.update(glass, Hiker.chest(h), 1 / 60) do
+        Hiker.addStamina(h)
+      end
+    end)
+  end
+  collect(2, island.glassSpots[1])
+  assert(glass.found == 1 and hiker.staminaMax == Hiker.START_STAMINA + 1, "the beach glass")
+  Hiker.update(hiker, { x = 0, z = 0, jump = false, hold = false }, sea, 1 / 60)
+  island.world:remove(hiker.body)
+  island.world:remove(hiker.model)
+  local staminaMax = hiker.staminaMax
+  hiker = Hiker.create(island.world, island.hikerAssets, ground(cabin.x + 0.6, cabin.z + 3), 0)
+  hiker.staminaMax, hiker.stamina = staminaMax, staminaMax
+  collect(6, island.glassSpots[3])
+  assert(glass.found == 2 and #glass.pieces == 3, "the glass on the cabin roof")
 
   island.water:release()
   island.world:release()
@@ -124,8 +249,8 @@ local function verifyProfiles()
   local Hiker = require("hiker")
   local Lighting = require("lighting")
   local Scene3D = require("tuascene3d")
-  local hiker =
-    Hiker.create(island.world, island.hikerAsset, island.blobAsset, island.start, island.startYaw)
+  local hiker = Hiker.create(island.world, island.hikerAssets, island.start, island.startYaw)
+  local sea = island.water:level()
   local camera = Scene3D.camera({ projection = "perspective", fovY = 0.6 })
   camera:setViewport(0, 0, 320, 180)
   camera:lookAt({ x = 0, y = 20, z = 25 }, { x = 0, y = 0, z = 0 })
@@ -135,7 +260,7 @@ local function verifyProfiles()
     island.world:draw(camera, "solid", nil, canvas)
     local before = sun.shadowUpdates
     for _ = 1, 30 do
-      Hiker.walk(hiker, direction, 0, 1 / 60)
+      Hiker.update(hiker, { x = direction, z = 0, jump = false, hold = false }, sea, 1 / 60)
       island.world:draw(camera, "solid", nil, canvas)
     end
     return sun.shadowUpdates - before
@@ -216,6 +341,7 @@ end
 local TAPS = {
   -- Static profile while walking, then each lighting setting in turn.
   [40] = "l",
+  [55] = "space",
   [80] = "2",
   [95] = "3",
   [110] = "4",

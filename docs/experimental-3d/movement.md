@@ -81,6 +81,20 @@ end
 
 Raycasts and volume queries against a character use the cylindrical middle and both spherical ends. Set `sensor = true` for a character that should appear only in queries that include sensors. A moving solid character sees other solids at their current poses. Movement order belongs to the game. Remove the character at despawn with `world:remove(body)`. Removing it or releasing the world invalidates the handle.
 
+### Jump, glide, climb and swim
+
+The island example's `src/hiker.tua` builds an adventure controller on one character collider. In most updates it calls `body:move` once and reads the result:
+
+| Move | What the controller reads |
+| --- | --- |
+| Walk | A grounded move. `motion.support` keeps the hiker on the ground. Without support the hiker falls, with a short grace period for a late jump. |
+| Jump and fall | Ungrounded moves under gravity. A contact facing up lands the hiker, and a contact facing down stops the rise. |
+| Glide | The same air move, with the fall speed capped while jump is held. |
+| Climb | A contact steeper than the walkable slope, pushed into for a moment. The hiker moves along the face toward its top while pressing into it and spends stamina. A floor contact, or no contact past the top edge, ends the climb. |
+| Swim | The water's current `pond:level()`. Deep water holds the feet at a fixed depth below it, and a floor contact in the shallows walks the hiker out. |
+
+A grounded move that rises without finding support has slid up a face too steep to stand on. The controller undoes it, as it does a move wedged into a corner, so pushing into a cliff never walks up it. Capsule and sphere queries skip solids whose bounds lie outside the swept volume, so props elsewhere in the world add little to each query.
+
 ## Sweeping player cover
 
 Use sampled terrain, upright boxes and closed upright ramps for `world:sweepCapsule(shape, delta)`. The feet anchor, total height and radius describe an upright capsule. The height must be at least twice the positive radius. Delta is a displacement in world units. Boxes and ramps support yaw and positive nonuniform scale. A closed ramp has a walkable slope, a solid underside and finite side faces. Contacts on its edges and corners use the rounded query volume’s separation normal.
