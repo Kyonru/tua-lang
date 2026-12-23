@@ -4,7 +4,7 @@ icon: lucide/flag
 
 # Tua 1.0.0 framework roadmap
 
-**Status — integration and release qualification.** Tua already has typed
+**Status — [1.0.0 released](https://github.com/Kyonru/tua-lang/releases/tag/v1.0.0).** Tua has typed
 helpers for input, animation, audio, saves, dialogue, shaders and more. The 1.0
 helpers connect them over the life of a game, from entering a screen and loading
 assets to running the simulation and cleaning up when the player leaves.
@@ -592,10 +592,11 @@ clock bookkeeping; these microbenchmarks do not measure rendered game FPS.
   features stay experimental, and keep the upgrade instructions.
 - [x] Check the compiler, formatter, language server, source maps, logs, profiler,
   tests, hot reload and the installed VS Code and VSCodium extensions.
-- [ ] Build release packages for Windows, macOS and Linux. Install each on a clean
-  system and start the game from the package. List the supported systems and any
-  limits that remain.
-- [ ] Publish guides, examples, measurements and editor screenshots. Check their
+- [x] Build and smoke-test release packages for Windows x64, macOS Intel and
+  Apple silicon, and Linux x64. Publish the checksummed and attested packages.
+- [ ] Complete native graphical installation and game launch checks on Windows
+  and the full installed editor suite on Intel macOS.
+- [x] Publish guides, examples, measurements and editor screenshots. Check their
   links and navigation, and that search finds them.
 
 Follow the [release process](../releases.md) and the
@@ -645,9 +646,20 @@ crate and the yanked `serde`, `serde_core` and `serde_derive` versions.
 | Linux x64 | Pending native package build and installation. The local Docker daemon was unavailable. |
 | Windows x64 | Beacon Run's fused `.exe` built from the official LÖVE 11.5 runtime and verified against the portable archive. The Tua CLI/VSIX build, clean installation and native game launch require a Windows host. |
 
-These checks qualify a local working candidate. Clean-host installation and
-publication remain part of stable-release qualification on the final release
-commit. The guides, measurements and screenshots are ready for publication.
+### Published release qualification
+
+The [1.0.0 release workflow](https://github.com/Kyonru/tua-lang/actions/runs/51203175734)
+passed on the final release commit, including native package smoke tests for
+all four targets. The Linux installed VSIX also passed the adopted-project
+LÖVE Run, Restart, Stop and mapped Game Console checks. The published Apple
+silicon CLI archive and VSIX passed independent checksum, attestation and
+extracted-binary smoke checks.
+
+The [registry publishing workflow](https://github.com/Kyonru/tua-lang/actions/runs/51211725317)
+published all four VSIX targets to both Visual Studio Marketplace and Open VSX.
+The [documentation site](https://kyonru.github.io/tua-lang/) includes the guides,
+examples, measurements and screenshots. Native graphical qualification on
+Windows and full native Intel macOS editor coverage remain open follow-up work.
 
 ## After 1.0
 
