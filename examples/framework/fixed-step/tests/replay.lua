@@ -46,7 +46,12 @@ local function beforeFrame(context)
   frame = context.frame
   lane = 0
   context.key("d", true)
-  context.key("space", frame == 1 or frame == 74)
+  -- Both events precede the first poll, and frame 1 has no physics tick.
+  if frame == 1 then
+    context.key("space", true)
+    context.key("space", false)
+  end
+  context.key("space", frame == 74)
   context.key("p", frame == 73 or frame == 90)
   context.key("r", frame == 110)
   if frame == 48 then

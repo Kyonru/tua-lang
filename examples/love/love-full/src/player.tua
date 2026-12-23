@@ -1,3 +1,12 @@
+local controls = input({
+  controls = {
+    left = { "key:left" },
+    right = { "key:right" },
+    up = { "key:up" },
+    down = { "key:down" },
+    stop = { "key:space" },
+  },
+})
 local Screen = require("screen")
 
 local utils = require("utils")
@@ -70,11 +79,12 @@ function player.load()
 end
 
 function player.update(dt: number)
-  local left: boolean = love.keyboard.isDown("left")
-  local right: boolean = love.keyboard.isDown("right")
-  local up: boolean = love.keyboard.isDown("up")
-  local down: boolean = love.keyboard.isDown("down")
-  local stop: boolean = love.keyboard.isDown("space")
+  controls:update()
+  local left: boolean = controls:down("left")
+  local right: boolean = controls:down("right")
+  local up: boolean = controls:down("up")
+  local down: boolean = controls:down("down")
+  local stop: boolean = controls:down("stop")
 
   local no_input: boolean = true
 

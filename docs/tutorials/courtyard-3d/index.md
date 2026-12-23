@@ -41,6 +41,7 @@ this feature. Use `tua --version --json` to check the build revision. In a separ
 empty project directory, run `mkdir src` and create this file beside it.
 
 ```toml title="tua.toml"
+language = "luau"
 source = "src"
 out = "build"
 target = "love11-luajit"

@@ -1,8 +1,8 @@
 # Game starter
 
 Copy this directory to a new location and open it as a Tua project.
-The only optional game helper used is `FixedStep`. Ordinary LÖVE callbacks
-and native drawing handle the rest.
+The game polls named `input()` controls once per frame and passes the
+direction to a 120 Hz `FixedStep` simulation. LÖVE handles drawing.
 
 ```sh
 tua check

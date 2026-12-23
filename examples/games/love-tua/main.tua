@@ -17,6 +17,7 @@ local controller = input({
     pause = { "key:escape", "key:p" },
     shoot = {
       "key:space",
+      "key:z",
       "button:b",
     },
   },
@@ -53,6 +54,14 @@ function love.load(arg, unfilteredArg)
 
     love.event.quit(0)
   end
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controller:keypressed(key, scancode, repeated)
+end
+
+function love.keyreleased(key: string, scancode: string)
+  controller:keyreleased(key, scancode)
 end
 
 function love.update(dt)

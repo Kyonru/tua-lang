@@ -41,7 +41,7 @@ local function create()
     view.thirdPerson = not view.thirdPerson
   end
 
-  local function aim(world, body): boolean
+  local function aim(world: SceneWorld, body: SceneCharacter): boolean
     local feet = body:shape().feet
     local x, z = direction(1, 0)
     if view.thirdPerson then
@@ -98,17 +98,28 @@ toggle into the existing controller.
 local yard = require("yard").create()
 local actor = require("player").create(yard.world)
 local camera = require("view").create()
-local jump = false
+local controls = input({
+  controls = {
+    left = { "key:a" },
+    right = { "key:d" },
+    forward = { "key:w" },
+    back = { "key:s" },
+    jump = { "key:space" },
+  },
+})
 
 function love.load()
   love.window.setTitle("Scene3D Courtyard")
   love.mouse.setRelativeMode(true)
 end
 
-function love.keypressed(key: string)
-  if key == "space" then
-    jump = true
-  elseif key == "tab" then
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
+  if key == "tab" then
     camera.toggle()
   elseif key == "g" then
     yard.toggleGate()
@@ -126,11 +137,11 @@ function love.update(dt: number)
   if step <= 0 then
     return
   end
-  local forward = (love.keyboard.isDown("w") and 1 or 0) - (love.keyboard.isDown("s") and 1 or 0)
-  local right = (love.keyboard.isDown("d") and 1 or 0) - (love.keyboard.isDown("a") and 1 or 0)
+  controls:update()
+  local forward = controls:get("forward") - controls:get("back")
+  local right = controls:get("right") - controls:get("left")
   local x, z = camera.direction(forward, right)
-  actor.move(x, z, jump, step)
-  jump = false
+  actor.move(x, z, controls:pressed("jump"), step)
 end
 
 function love.draw()

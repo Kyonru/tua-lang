@@ -177,7 +177,10 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
 - `stateMachine({...})` derives state/event names, event methods, transition
   checks, and lifecycle callbacks.
 - `input({...})` provides Baton-backed controls/pairs, LOVE key/gamepad source
-  completion, polling, deadzones, and joystick support.
+  completion, polling, deadzones, and joystick support. Call `controls:update()`
+  once per frame. To catch short keyboard taps, also forward LÖVE events to
+  `controls:keypressed(key, scancode, repeated)` and `controls:keyreleased(key, scancode)`.
+  A tap between updates can set both `pressed` and `released` for one frame.
 - `objectPool({...})` types factory results and supports `acquire`, `release`,
   `prewarm`, ownership/count inspection, cleanup, and `clear`.
 - Built-in `ECS` supplies typed components, worlds, systems, and queries

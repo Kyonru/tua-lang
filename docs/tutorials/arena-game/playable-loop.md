@@ -111,8 +111,20 @@ local controls = input({
 })
 ```
 
-Pair entries are ordered left, right, up, down. Poll the input on **every update**, even
-when the session is paused or unfocused, so press edges stay current.
+Pair entries are ordered left, right, up, down. Forward both keyboard
+callbacks to [catch short taps](../../input.md#catch-short-keyboard-taps).
+Call `controls:update()` on **every update**, even when the session is paused
+or unfocused, so a menu press cannot carry over into gameplay.
+
+```tua
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
+end
+
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+```
 
 The host picks at most one command, with priority leave → restart → pause → confirm.
 It reads movement and calls the session. This is the crucial composition boundary:

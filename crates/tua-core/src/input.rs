@@ -105,6 +105,8 @@ fn input_type(spec: &InputSpec) -> Type {
     Type::table([
         ("config", TableField::required(config)),
         ("update", method_field([("self", Type::Any)], [Type::nil()])),
+        ("keypressed", key_event_method(true)),
+        ("keyreleased", key_event_method(false)),
         (
             "get",
             method_field(
@@ -168,6 +170,26 @@ fn named_config_table(names: &[String], value_type: Type) -> Type {
             .iter()
             .map(|name| (name.clone(), TableField::required(value_type.clone()))),
     )
+}
+
+fn key_event_method(press: bool) -> TableField {
+    let mut parameters = vec![
+        FunctionParameter::named("self", Type::Any),
+        FunctionParameter::named("key", Type::string()),
+        FunctionParameter::named("scancode", Type::union([Type::string(), Type::nil()])),
+    ];
+    if press {
+        parameters.push(FunctionParameter::named(
+            "repeated",
+            Type::union([Type::boolean(), Type::nil()]),
+        ));
+    }
+    TableField::required(Type::Function(FunctionType::new_signature(
+        parameters,
+        2,
+        None,
+        [Type::nil()],
+    )))
 }
 
 fn method_field(

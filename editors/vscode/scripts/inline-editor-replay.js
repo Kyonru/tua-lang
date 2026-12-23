@@ -36,10 +36,10 @@ const SCENARIOS = Object.freeze([
     id: "tua-identifier-menu-open",
     datasetPath: "examples/love/love-full/src/player.tua",
     copyRoot: "examples/love/love-full",
-    sourceSha256: "ebac4655b1059229846a306106d4d89fff1c39dd4f1d4755300b3f9ffb351654",
-    editedSha256: "ef97986c530cb46eddc9796d8fd14f431d82ee26e0edcb6ec4a4310a96b7377d",
+    sourceSha256: "55ecdc713144fafec0735833d234373595463476295c684a70600f0e5b9c9aba",
+    editedSha256: "c40367b2bd0d83a88059a8dbf6eb0f8484f7d2ba86d2e5915bb036d6c20824b3",
     // Down-movement branch, after selecting PLAYER_SPRITES.DOWN.
-    line: 116,
+    line: 126,
     originalLine: "    sound.play_move()",
     finalPrefix: "    sound.play_mov",
     typedText: "mov",

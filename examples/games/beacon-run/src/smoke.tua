@@ -8,6 +8,7 @@ local stack = flow.stack
 
 local function press(key: string)
   stack:keypressed(key, key, false)
+  stack:keyreleased(key, key)
 end
 
 local function run()

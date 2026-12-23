@@ -61,6 +61,8 @@ In Challenge, the course owns up to ten reusable collision boxes. It moves the o
 
 [`main.tua`](src/main.tua) reads controls, runs the course at 120 simulation steps per second, and follows the resolved feet with a perspective camera. [`art.tua`](src/art.tua) fits the imported meshes to the island collision boxes, then selects Oopi's idle, sprint, jump or fall animation from the resolved movement. The capsule in the course is the player's collision shape.
 
+The first frame uses `camera:screenRay` to set the sun's direction in the world. Each frame projects that direction from the current camera position. Turning with Q/E or auto-aim moves the sun across the sky. Walking and jumping alone leave it in place. The [sky shader](src/shaders/sky.glsl) hides the disc and glow when the sun is behind the camera.
+
 The shared [type declarations](src/types.d.luau) describe flight stats, upgrade cards, layout and run state. These standard Luau type-only imports are erased; the game does not load a declaration module at runtime.
 
 The course adds thrust before moving the capsule and recharges fuel after checking ground support. [`jetpack.tua`](src/jetpack.tua) uses the resolved pose to place the twin nozzles and emit downward smoke that drifts and fades in world space.
@@ -84,4 +86,13 @@ TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py \
   --project examples/3d/scene3d-windward-run --tua target/debug/tua --love love \
   --scenario examples/3d/scene3d-windward-run/tests/replay.lua \
   --frames 5700 --fps 60 --output /tmp/tua-windward-replay
+```
+
+To check the rendered sun at the opening angle, after one turn, facing away and back again, run the shorter camera replay.
+
+```sh
+TUA_WINDWARD_SEED=71 python3 scripts/love_replay.py \
+  --project examples/3d/scene3d-windward-run --tua target/debug/tua --love love \
+  --scenario examples/3d/scene3d-windward-run/tests/sky.lua \
+  --frames 200 --fps 60 --output /tmp/tua-windward-sky
 ```

@@ -25,6 +25,11 @@ the smallest set that improves the game's code and editing experience.
 
 ## Compose Features Deliberately
 
+- In gameplay examples, bind named actions with `input({...})` once. Forward
+  `keypressed` and `keyreleased` to capture taps between polls. Update controls
+  once per frame and queue one-shot actions before `FixedStep:update`. Use
+  directional pairs for normalized movement and separate controls for
+  independent axes. Keep event-time shortcuts in LÖVE callbacks as needed.
 - Establish ownership before connecting features. A pool acquisition needs a
   release path; an ECS component that stores it needs an explicit cleanup
   owner. A behavior tree can be shared while each actor keeps its own runner

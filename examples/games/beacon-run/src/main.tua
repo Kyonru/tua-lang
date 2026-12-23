@@ -33,6 +33,10 @@ function love.keypressed(key: string, scancode: string, repeated: boolean)
   stack:keypressed(key, scancode, repeated)
 end
 
+function love.keyreleased(key: string, scancode: string)
+  stack:keyreleased(key, scancode)
+end
+
 function love.quit()
   flow.close()
 end

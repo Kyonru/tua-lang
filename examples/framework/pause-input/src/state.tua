@@ -144,5 +144,17 @@ return {
   pause = pause,
   focus = focus,
   leave = leave,
+  keypressed = function(key: string, scancode: string, repeated: boolean)
+    globalInput:keypressed(key, scancode, repeated)
+    playInput:keypressed(key, scancode, repeated)
+    menuInput:keypressed(key, scancode, repeated)
+    debugInput:keypressed(key, scancode, repeated)
+  end,
+  keyreleased = function(key: string, scancode: string)
+    globalInput:keyreleased(key, scancode)
+    playInput:keyreleased(key, scancode)
+    menuInput:keyreleased(key, scancode)
+    debugInput:keyreleased(key, scancode)
+  end,
   update = update,
 }

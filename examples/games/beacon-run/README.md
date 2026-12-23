@@ -24,7 +24,8 @@ love build
 
 - `flow.tua` coordinates the title, briefing, loading, gameplay, pause and
   result screens. Each level visit owns its asset view and cleanup callbacks.
-- `level.tua` uses a fixed 120 Hz simulation, an independent timer group, audio
+- `level.tua` binds movement and pulse with `input()`. It uses a fixed
+  120 Hz simulation, an independent timer group, audio
   cues and simple circle collision. Gameplay pauses independently of the UI.
 - `deck.tua` draws the station, cell canisters, courier, drones, gate and HUD
   using LÖVE graphics primitives. `style.tua` shares the palette with the

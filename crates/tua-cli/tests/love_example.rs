@@ -353,7 +353,8 @@ fn love_full_example_builds_and_optionally_runs_with_love() {
 
     let stdout = String::from_utf8(build_output.stdout).expect("stdout should be valid UTF-8");
 
-    assert!(stdout.contains("built 6 file(s)"));
+    assert!(stdout.contains("built 7 file(s)"), "{stdout}");
+    assert!(temp.path().join("game/baton.lua").is_file());
     assert!(temp.path().join("game/main.lua").is_file());
     assert!(temp.path().join("game/player.lua").is_file());
     assert!(temp.path().join("game/obstacles.lua").is_file());
@@ -374,6 +375,7 @@ fn love_full_example_builds_and_optionally_runs_with_love() {
     // Signature metadata remains LuaCATS where representable; the
     // compound member expression is erased for stock Lua.
     assert!(player_output.contains("---@param amount number"));
+    assert!(player_output.contains(r#"require("baton").new"#));
     assert!(player_output.contains("if player.lives <= 0 then"));
     assert!(!player_output.contains("player.lives -="));
     assert!(!player_output.contains("function player.damage(amount: number"));

@@ -6,6 +6,17 @@ type BallPose = view.BallPose
 
 type Phase = "ready" | "running" | "won" | "lost"
 
+local controls = input({
+  controls = {
+    left = { "key:a", "key:left" },
+    right = { "key:d", "key:right" },
+    forward = { "key:w", "key:up" },
+    back = { "key:s", "key:down" },
+    turnLeft = { "key:q" },
+    turnRight = { "key:e" },
+    boost = { "key:space" },
+  },
+})
 local simulation = FixedStep.new(120, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
 local yard = yardRules.create()
 local ball = yardRules.createBall(point(0, yardRules.startRadius + 0.002, -6.7))
@@ -51,21 +62,17 @@ function love.keypressed(key: string)
   end
 end
 
-local function pressed(first: KeyConstant, second: KeyConstant): number
-  return love.keyboard.isDown(first, second) and 1 or 0
-end
-
 local function step(dt: number)
   savePose()
   previousYaw = yaw
   local bounces = ball.bounces
-  local turn = (love.keyboard.isDown("e") and 1 or 0) - (love.keyboard.isDown("q") and 1 or 0)
+  local turn = controls:get("turnRight") - controls:get("turnLeft")
   yaw = yaw + turn * 1.6 * dt
-  local forward = pressed("w", "up") - pressed("s", "down")
-  local right = pressed("d", "right") - pressed("a", "left")
+  local forward = controls:get("forward") - controls:get("back")
+  local right = controls:get("right") - controls:get("left")
   local x = math.cos(yaw) * right + math.sin(yaw) * forward
   local z = math.cos(yaw) * forward - math.sin(yaw) * right
-  yard.step(ball, point(x, 0, z), love.keyboard.isDown("space"), dt)
+  yard.step(ball, point(x, 0, z), controls:down("boost"), dt)
   if ball.radius ~= previous.radius or ball.bounces ~= bounces then
     -- Collider changes and rebounds are discontinuous. Draw the resolved position.
     savePose()
@@ -76,6 +83,7 @@ function love.update(dt: number)
   if phase ~= "running" then
     return
   end
+  controls:update()
   -- The countdown is real time. Simulation caps catch-up work after a stall.
   remaining = math.max(0, remaining - dt)
   simulation:update(dt, step)

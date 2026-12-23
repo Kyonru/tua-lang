@@ -317,7 +317,7 @@ game = {
       run.resume()
     end
   end,
-  keypressed = function(key, _scancode, repeated)
+  keypressed = function(key, scancode, repeated)
     local active = run
     if repeated or not active then
       return
@@ -326,8 +326,13 @@ game = {
       stack:push(pause)
     elseif key == "r" then
       stack:reset(loading, active.state.level)
-    elseif key == "space" then
-      active.pulse()
+    else
+      active.keypressed(key, scancode, repeated)
+    end
+  end,
+  keyreleased = function(key, scancode)
+    if run then
+      run.keyreleased(key, scancode)
     end
   end,
 }

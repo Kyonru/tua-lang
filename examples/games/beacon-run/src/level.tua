@@ -10,7 +10,8 @@ export type Run = {
   state: State,
   update: (number) -> (),
   draw: () -> (),
-  pulse: () -> (),
+  keypressed: (string, string, boolean) -> (),
+  keyreleased: (string, string) -> (),
   pause: () -> (),
   resume: () -> (),
   close: () -> (),
@@ -23,6 +24,17 @@ local function near(a: Point, b: Point, radius: number): boolean
 end
 
 local function new(number: number, view: library.View): Run
+  local controls = input({
+    controls = {
+      left = { "key:a", "key:left" },
+      right = { "key:d", "key:right" },
+      up = { "key:w", "key:up" },
+      down = { "key:s", "key:down" },
+      pulse = { "key:space" },
+    },
+    pairs = { move = { "left", "right", "up", "down" } },
+  })
+  controls:update() -- Ignore keys already held when entering the level.
   local clock = FixedStep.new(120, { maxFrameDt = 0.1, maxTicksPerUpdate = 12 })
   local timers = Timer.new()
   local audio = audioSystem({
@@ -71,11 +83,10 @@ local function new(number: number, view: library.View): Run
   local function step(dt: number, _tick: number, dx: number, dy: number)
     timers:update(dt)
     local player = state.player
-    local length = math.sqrt(dx * dx + dy * dy)
-    if length > 0 then
+    if dx ~= 0 or dy ~= 0 then
       heading = math.atan2(dy, dx)
-      player.x = math.max(30, math.min(WIDTH - 30, player.x + dx / length * SPEED * dt))
-      player.y = math.max(92, math.min(HEIGHT - 45, player.y + dy / length * SPEED * dt))
+      player.x = math.max(30, math.min(WIDTH - 30, player.x + dx * SPEED * dt))
+      player.y = math.max(92, math.min(HEIGHT - 45, player.y + dy * SPEED * dt))
     end
     state.pulseAge = math.max(0, state.pulseAge - dt)
     charge = if state.pulseReady then 1 else math.min(1, charge + dt)
@@ -140,22 +151,26 @@ local function new(number: number, view: library.View): Run
   return {
     state = state,
     update = function(dt: number)
-      local right = love.keyboard.isDown("d", "right") and 1 or 0
-      local left = love.keyboard.isDown("a", "left") and 1 or 0
-      local down = love.keyboard.isDown("s", "down") and 1 or 0
-      local up = love.keyboard.isDown("w", "up") and 1 or 0
-      clock:update(dt, step, right - left, down - up)
+      controls:update()
+      if controls:pressed("pulse") then
+        clock:queuePress("pulse")
+      end
+      clock:update(dt, step, controls:get("move"))
       audio:update(dt)
     end,
     draw = draw,
-    pulse = function()
-      clock:queuePress("pulse")
+    keypressed = function(key, scancode, repeated)
+      controls:keypressed(key, scancode, repeated)
+    end,
+    keyreleased = function(key, scancode)
+      controls:keyreleased(key, scancode)
     end,
     pause = function()
       clock:pause()
       audio:pauseBus("master")
     end,
     resume = function()
+      controls:update() -- Consume menu input before gameplay resumes.
       clock:resume()
       audio:resumeBus("master")
     end,

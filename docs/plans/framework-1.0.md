@@ -606,7 +606,7 @@ Follow the [release process](../releases.md) and the
 
 [Beacon Run](../examples.md#beacon-run) combines the five new helpers with
 audio, branching dialogue and versioned saves. `examples/framework/starter` demonstrates
-one optional helper, and `examples/framework/framework-lua` imports the helpers from
+named input and fixed-step movement, and `examples/framework/framework-lua` imports the helpers from
 ordinary Lua. `make framework-check` builds all three from fresh source copies.
 
 The clean-copy qualifier ran on macOS Apple silicon with LÖVE 11.5 and the

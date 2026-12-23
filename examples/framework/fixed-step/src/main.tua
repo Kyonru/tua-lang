@@ -98,7 +98,12 @@ function love.update(dt: number)
   simulation:update(dt, tick, controls:get("right") - controls:get("left"))
 end
 
-function love.keypressed(key: string)
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
   if key == "p" then
     if simulation:isPaused() then
       simulation:resume()

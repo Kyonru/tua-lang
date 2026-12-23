@@ -15,10 +15,10 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = {
-    "starter": ({"tuafixedstep.lua"}, "TUA_STARTER_SMOKE", "STARTER_NATIVE_OK"),
+    "starter": ({"baton.lua", "tuafixedstep.lua"}, "TUA_STARTER_SMOKE", "STARTER_NATIVE_OK"),
     "framework-lua": ({"tuaassets.lua", "tuafixedstep.lua", "tuascope.lua", "tuascreens.lua", "tuatimer.lua"},
                       "TUA_FRAMEWORK_LUA_SMOKE", "FRAMEWORK_LUA_NATIVE_OK"),
-    "beacon-run": ({"tuaassets.lua", "tuafixedstep.lua", "tuascope.lua", "tuascreens.lua", "tuatimer.lua",
+    "beacon-run": ({"baton.lua", "tuaassets.lua", "tuafixedstep.lua", "tuascope.lua", "tuascreens.lua", "tuatimer.lua",
                     "tuadialogue.lua", "tuaaudio.lua", "tuasave.lua", "tualog.lua"},
                    "TUA_BEACON_SMOKE", "BEACON_NATIVE_OK"),
 }
@@ -88,7 +88,8 @@ def qualify(tua, love, output):
                 assert helpers <= names, f"Missing runtime files: {helpers - names}"
                 assert not any(item.endswith((".tua", ".luau", ".map", ".map.json")) for item in names)
                 if name != "beacon-run":
-                    assert {item for item in names if item.startswith("tua") and item.endswith(".lua")} == helpers
+                    bundled = {item for item in names if item.startswith("tua") and item.endswith(".lua")}
+                    assert bundled | (names & {"baton.lua"}) == helpers
             shutil.copyfile(archive, output / archive.name)
             if love:
                 smoke(love, archive, flag, marker, log)

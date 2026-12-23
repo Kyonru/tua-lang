@@ -24,6 +24,8 @@ export type InputDevice = "kbm" | "joy" | "none"
 export type Input = {
   config: InputRuntimeConfig,
   update: (self: Input) -> (),
+  keypressed: (self: Input, key: string, scancode: string?, repeated: boolean?) -> (),
+  keyreleased: (self: Input, key: string, scancode: string?) -> (),
   get: (self: Input, name: string) -> (number, number?),
   getRaw: (self: Input, name: string) -> (number, number?),
   down: (self: Input, name: string) -> boolean,

@@ -29,6 +29,11 @@ LÖVE workflows available; do not treat a Tua helper as a required framework.
 
 ## Game features and emitted code
 
+- Prefer named `input({...})` actions for gameplay in examples, starter projects
+  and tutorials. Create bindings once, update once per frame and forward
+  keyboard press and release callbacks when short taps matter. Buffer edges
+  with `FixedStep` for simulations. Native callbacks are appropriate for debug
+  shortcuts, event-time data and focused examples of another feature.
 - In `.tua`, built-in module values such as `ECS`, `Tween`, `Camera`, `Rot`,
   `BehaviorTree`, and `AudioDesign` need no user-written `require`. Tua includes
   their Lua runtimes only when referenced. Plain `.lua` files use explicit

@@ -11,6 +11,16 @@ local settings: CollisionOptions<Layer, Owner> = {
 }
 local world = Collision.new(settings)
 local entities = ECS.world()
+local controls = input({
+  controls = {
+    left = { "key:a", "key:left" },
+    right = { "key:d", "key:right" },
+    up = { "key:w", "key:up" },
+    down = { "key:s", "key:down" },
+    primary = { "key:space" },
+    fire = { "key:f" },
+  },
+})
 local clock = FixedStep.new(120)
 local player: Collider? = nil
 local geometry: { Collider } = {}
@@ -58,6 +68,7 @@ local function reset(nextMode: Mode)
   world:clear()
   entities:clear()
   clock:reset()
+  controls:update() -- Discard presses from the previous room.
   mode = nextMode
   geometry = {}
   shots = {}
@@ -191,14 +202,28 @@ function love.load()
 end
 
 function love.update(dt: number)
-  local dx = (love.keyboard.isDown("d", "right") and 1 or 0)
-    - (love.keyboard.isDown("a", "left") and 1 or 0)
-  local dy = (love.keyboard.isDown("s", "down") and 1 or 0)
-    - (love.keyboard.isDown("w", "up") and 1 or 0)
+  controls:update()
+  if controls:pressed("primary") then
+    clock:queuePress(mode == "topdown" and "fire" or "jump")
+  end
+  if mode ~= "topdown" and controls:pressed("down") then
+    clock:queuePress("drop")
+  end
+  if controls:pressed("fire") then
+    clock:queuePress("fire")
+  end
+  -- Keep horizontal speed independent of Down in the platform rooms.
+  local dx = controls:get("right") - controls:get("left")
+  local dy = controls:get("down") - controls:get("up")
   clock:update(dt, tick, dx, dy)
 end
 
-function love.keypressed(key: string, _scancode: string, repeated: boolean)
+function love.keyreleased(key: string, scancode: string)
+  controls:keyreleased(key, scancode)
+end
+
+function love.keypressed(key: string, scancode: string, repeated: boolean)
+  controls:keypressed(key, scancode, repeated)
   if repeated then
     return
   end
@@ -212,12 +237,6 @@ function love.keypressed(key: string, _scancode: string, repeated: boolean)
     reset(mode)
   elseif key == "f1" then
     debugBounds = not debugBounds
-  elseif key == "space" then
-    clock:queuePress(mode == "topdown" and "fire" or "jump")
-  elseif mode ~= "topdown" and (key == "s" or key == "down") then
-    clock:queuePress("drop")
-  elseif key == "f" then
-    clock:queuePress("fire")
   elseif key == "escape" then
     love.event.quit()
   end
@@ -301,10 +320,10 @@ function love.draw()
   love.graphics.print(sensorActive and "SENSOR ON" or "SENSOR OFF", 250, 27)
   love.graphics.print(`HITS {targetsHit}`, 460, 27)
   love.graphics.print(`BOUNDS {world:inspect().colliders}`, 650, 27)
-  local controls = if mode ~= "topdown"
+  local hints = if mode ~= "topdown"
     then "1/2/3  Mode    A/D  Move    Space  Jump    S  Drop    F  Fire    R  Reset    F1  Bounds"
     else "1/2/3  Mode    WASD / arrows  Move    Space / F  Fire    R  Reset    F1  Bounds"
-  love.graphics.print(controls, 22, 454)
+  love.graphics.print(hints, 22, 454)
 end
 
 function love.quit()
