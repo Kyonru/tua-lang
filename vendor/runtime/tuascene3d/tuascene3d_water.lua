@@ -376,7 +376,8 @@ local function create(spec, indexedMesh)
     return { move = move }
   end
   local dirty = true
-  local washTime, shoreClock, waveScroll = 0, 0, 0
+  -- Each drift wraps at one texture tile, so it never jumps on screen.
+  local washTime, waveScroll, pullX, pullZ, patchX, patchZ = 0, 0, 0, 0, 0, 0
   local function update(_, dt, wind)
     assert(live and finite(dt) and dt >= 0, "expected a live surface and nonnegative dt")
     local wx, wz = 0, 0
@@ -392,11 +393,15 @@ local function create(spec, indexedMesh)
     phase = (phase + speed * dt) % (20 * math.pi)
     if shore then
       washTime = (washTime + dt) % shore.period
-      shoreClock = (shoreClock + dt) % (40 * math.pi)
       rise = shore.rise * washLevel(washTime / shore.period)
       center.y = level + rise
       -- Waves drift downwind, faster in a stronger wind.
       waveScroll = (waveScroll + dt * (0.04 + 0.1 * windStrength)) % 1
+      pullX, pullZ = (pullX + dt * 0.013) % 1, (pullZ + dt * 0.007) % 1
+      -- Calm and choppy patches move downwind, slower than the crests.
+      local patchSpeed = dt * (0.002 + 0.004 * windStrength)
+      patchX = (patchX - directionX * patchSpeed) % 1
+      patchZ = (patchZ - directionZ * patchSpeed) % 1
     end
     if waves then
       -- Swells travel downwind. A shorter swell takes less time per wave, as
@@ -475,7 +480,7 @@ local function create(spec, indexedMesh)
       frame:_shore(self)
     end
   end
-  local foamSettings, flow = { 0, 0, 0, 0 }, { 1, 0, 0, 0 }
+  local foamSettings, flow, drift = { 0, 0, 0 }, { 1, 0, 0, 0 }, { 0, 0, 0, 0 }
   local swellA, swellB, swellAmp = { 1, 0, 1, 0 }, { 1, 0, cx, cz }, { 0, 0, 0, 0 }
   local swellNumbers, swellPhases = { 0, 0, 0 }, { 0, 0, 0 }
   local pattern, pull
@@ -485,10 +490,12 @@ local function create(spec, indexedMesh)
   -- Settings for the scene's depth-reading water pass.
   local function bindShore(_, target)
     foamSettings[1], foamSettings[2] = shore.foam, shore.clarity
-    foamSettings[3], foamSettings[4] = shoreClock, light
+    foamSettings[3] = light
     flow[1], flow[2], flow[3], flow[4] = directionX, directionZ, waveScroll, windStrength
+    drift[1], drift[2], drift[3], drift[4] = pullX, pullZ, patchX, patchZ
     target:send("shoreFoam", foamSettings)
     target:send("waveFlow", flow)
+    target:send("waveDrift", drift)
     target:send("waveNoise", pattern)
     target:send("wavePull", pull)
     swellA[1], swellA[2], swellA[3], swellA[4] = swellX[1], swellZ[1], swellX[2], swellZ[2]

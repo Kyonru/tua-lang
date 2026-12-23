@@ -2342,8 +2342,9 @@ extern highp vec3 eye;
 extern highp vec3 forwardAxis;
 extern LOVE_HIGHP_OR_MEDIUMP Image sceneDepth;
 extern LOVE_HIGHP_OR_MEDIUMP vec2 depthScale, sceneSize;
-extern vec4 shoreFoam; // foam depth on flat ground, clear depth, clock, daylight
+extern vec3 shoreFoam; // foam depth on flat ground, clear depth, daylight
 extern vec4 waveFlow; // wind direction on X/Z, wave scroll, wind strength
+extern vec4 waveDrift; // drift of the bending pull, then of the calm and choppy patches
 extern Image waveNoise, wavePull;
 // Height of the swell at this point, from -1 in a trough to 1 on a crest.
 varying float waveLift;
@@ -2392,21 +2393,30 @@ vec4 shadeWater(vec4 water, vec2 screen) {
   // Swell crests catch more light and troughs fall darker, in flat steps.
   rgb *= 1.0 + 0.1 * step(0.4, waveLift) - 0.07 * step(waveLift, -0.5);
   // Waves: a noise pattern stretched across the wind, drifting downwind and
-  // bent by a slower pull. Coordinates wrap before sampling so that
+  // bent by a slower pull. A second, finer copy runs at an angle to the
+  // wind and is bent the other way, so the two never line up into a
+  // repeating tile. Coordinates wrap before sampling so that
   // medium-precision texture lookups stay exact far from the origin.
   highp vec2 p = eye.xz + waterOffset.xz;
   vec2 wind = waveFlow.xy;
+  vec2 slant = vec2(wind.x * 0.93 - wind.y * 0.37, wind.x * 0.37 + wind.y * 0.93);
   highp vec2 lane = vec2(dot(p, vec2(-wind.y, wind.x)), dot(p, wind));
-  highp vec2 pullAt = fract(p * 0.1 + vec2(shoreFoam.z * 0.013, shoreFoam.z * 0.007));
-  vec2 bend = (Texel(wavePull, pullAt).xy * 2.0 - 1.0) * 0.2;
+  highp vec2 slantLane = vec2(dot(p, vec2(-slant.y, slant.x)), dot(p, slant));
+  vec2 bend = (Texel(wavePull, fract(p * 0.1 + waveDrift.xy)).xy * 2.0 - 1.0) * 0.2;
   highp vec2 waveAt = fract(vec2(lane.x * 0.15, lane.y * 0.45 - waveFlow.z) + bend);
-  float wave = Texel(waveNoise, waveAt).r;
+  highp vec2 crossAt = fract(vec2(slantLane.x * 0.21, slantLane.y * 0.61 - waveFlow.z) - bend * 1.25);
+  // The pattern averages 0.513 with a spread of 0.076. The blend keeps both,
+  // so the crest thresholds below pick out as much foam as one copy did.
+  float wave = 0.513 + (Texel(waveNoise, waveAt).r - 0.513
+    + 0.6 * (Texel(waveNoise, crossAt).r - 0.513)) * 0.857;
+  // Broad patches of calmer and choppier water drift with the wind.
+  float chop = Texel(wavePull, fract(p * 0.021 + waveDrift.zw)).x - 0.5;
   // Open water shows only the highest crests. As the water thins toward the
   // ground the threshold falls, so the crests merge into solid foam.
-  float crest = (mix(0.7, 0.66, waveFlow.w) - 0.05 * max(waveLift - 0.5, 0.0))
+  float crest = (mix(0.7, 0.66, waveFlow.w) + 0.14 * chop - 0.05 * max(waveLift - 0.5, 0.0))
     * clamp(thickness / foamDepth, 0.0, 1.0);
   float foam = smoothstep(crest - 0.015, crest + 0.015, wave);
-  vec3 froth = vec3(0.97, 0.97, 0.9) * (0.6 + 0.4 * clamp(shoreFoam.w, 0.0, 1.0));
+  vec3 froth = vec3(0.97, 0.97, 0.9) * (0.6 + 0.4 * clamp(shoreFoam.z, 0.0, 1.0));
   rgb = mix(rgb, froth, foam);
   float alpha = mix(0.45, 1.0, shade);
   return vec4(shadeFog(rgb, screen), max(alpha, foam));

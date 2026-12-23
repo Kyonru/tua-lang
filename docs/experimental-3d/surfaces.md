@@ -265,7 +265,10 @@ pixel it measures the water between the surface and whatever lies under it along
   the `clarity` thickness.
 - Wave crests come from a noise pattern with a threshold. Only the highest crests show on
   open water. They are stretched across the wind passed to `update`, drift downwind and
-  are bent by a slower pattern. A stronger wind moves them faster and raises more of them.
+  are bent by a slower pattern. A finer copy of the pattern crosses the wind at an angle,
+  so the crests do not line up into a repeating tile, and broad calmer and choppier
+  stretches drift with the wind. A stronger wind moves the crests faster and raises more
+  of them.
 - Within the `foam` thickness the threshold falls, so the crests merge into solid foam
   at the ground. The foam follows the waterline up the beach and also rings dock posts,
   rocks and wading characters. The pass rebuilds the ground under the water from the depth.
