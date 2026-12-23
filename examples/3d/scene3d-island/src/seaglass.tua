@@ -4,8 +4,10 @@
 -- hiker's chest collects them.
 export type Piece = {
   model: SceneModelInstance,
-  sensor: SceneInstance,
+  sensor: ScenePrimitiveInstance,
   spot: ScenePoint,
+  -- The piece's place in the list of spots it was created from.
+  order: number,
 }
 
 export type SeaGlass = {
@@ -27,7 +29,7 @@ end
 
 local function create(world: SceneWorld, asset: SceneModelAsset, spots: { ScenePoint }): SeaGlass
   local pieces: { Piece } = {}
-  for _, spot in ipairs(spots) do
+  for order, spot in ipairs(spots) do
     table.insert(pieces, {
       model = world:addModel(asset, { position = spot }),
       sensor = world:addBox({
@@ -38,6 +40,7 @@ local function create(world: SceneWorld, asset: SceneModelAsset, spots: { SceneP
         layer = "pickups",
       }),
       spot = spot,
+      order = order,
     })
   end
   return {
@@ -87,7 +90,18 @@ local function update(glass: SeaGlass, chest: ScenePoint, dt: number): number
   return found
 end
 
+-- Move the pieces still waiting to new spots, given in the order the pieces
+-- were created, for example after the ground changes shape.
+local function settle(glass: SeaGlass, spots: { ScenePoint })
+  for _, piece in ipairs(glass.pieces) do
+    local spot = spots[piece.order]
+    piece.spot = spot
+    piece.sensor:setTransform({ center = spot })
+  end
+end
+
 return {
   create = create,
   update = update,
+  settle = settle,
 }

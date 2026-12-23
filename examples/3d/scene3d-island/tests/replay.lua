@@ -668,6 +668,182 @@ local function standOnDock(along)
   running.hiker.feet = running.hiker.body:shape().feet
 end
 
+-- The terrain page reshapes the running island. The drawn ground, its
+-- collider, the water's depths and the sea glass follow the terraces, the
+-- hiker stands on the new ground, and turning terraces off restores the
+-- painted slopes exactly.
+local function verifyReshape()
+  local Menu = require("menu")
+  local Hiker = require("hiker")
+  local Island = require("island")
+  local running = game()
+  local island, hiker, menu, glass = running.island, running.hiker, running.menu, running.glass
+  local world, water = island.world, island.water
+  local ONLY_GROUND = {
+    mask = {
+      ground = true,
+    },
+  }
+  local function collider(x, z)
+    local hit = world:raycast({
+      origin = { x = x, y = 30, z = z },
+      direction = { x = 0, y = -1, z = 0 },
+    }, 60, ONLY_GROUND)
+    return hit and hit.point.y
+  end
+  local samples = {}
+  for x = -16, 16, 2 do
+    for z = -16, 16, 2 do
+      samples[#samples + 1] = {
+        x = x + 0.3,
+        z = z + 0.7,
+        y = Island.height(x + 0.3, z + 0.7),
+      }
+    end
+  end
+  local function follows(label)
+    for _, p in ipairs(samples) do
+      local y = Island.height(p.x, p.z)
+      assert(
+        math.abs(collider(p.x, p.z) - y) < 1e-6,
+        label .. ": the collider follows the ground at " .. p.x .. ", " .. p.z
+      )
+      local depth = math.max(0, water:level(p.x, p.z) - y)
+      assert(
+        math.abs(water:depthAt(p.x, p.z) - depth) < 1e-9,
+        label .. ": the water measures the new ground at " .. p.x .. ", " .. p.z
+      )
+    end
+    for _, piece in ipairs(glass.pieces) do
+      local spot = island.glassSpots[piece.order]
+      assert(piece.spot == spot, label .. ": the sea glass moves to its new spot")
+    end
+    local beach = island.glassSpots[1]
+    assert(
+      math.abs(beach.y - Island.height(beach.x, beach.z) - 0.6) < 1e-9,
+      label .. ": the beach glass"
+    )
+  end
+  -- The hiker's capsule rests on the ground: a probe from half a unit up
+  -- drops back to their feet.
+  local function standing(label)
+    local feet = hiker.feet
+    local support = world:supportCapsule({
+      feet = {
+        x = feet.x,
+        y = feet.y + 0.5,
+        z = feet.z,
+      },
+      radius = Hiker.RADIUS,
+      height = 1.75,
+    }, 2, math.pi / 2, Hiker.FILTER)
+    assert(hiker.mode == "ground", label .. ": the hiker stands")
+    assert(
+      support and math.abs(support.gap - 0.5) < 0.02,
+      label .. ": the hiker stands on the new ground"
+    )
+  end
+  local function changed()
+    local count = 0
+    for _, p in ipairs(samples) do
+      if math.abs(Island.height(p.x, p.z) - p.y) > 0.05 then
+        count = count + 1
+      end
+    end
+    return count
+  end
+
+  assert(not Island.refresh(island), "without tua dev the images never change")
+  local start = island.start
+  assert(
+    Hiker.leave(hiker, {
+      x = start.x,
+      y = Island.height(start.x, start.z) + 0.05,
+      z = start.z,
+    }, false),
+    "the hiker walks back to the start"
+  )
+  local slopes = island.layer
+  local page
+  for index, candidate in ipairs(menu.pages) do
+    if candidate.title == "Terrain" then
+      page = index
+    end
+  end
+  assert(page, "the menu has a terrain page")
+  menu.page = page
+  assert(Menu.current(menu).label == "Terraces")
+  Menu.accept(menu)
+  assert(Menu.current(menu).value():find("^On"), "terraces turned on")
+  assert(changed() > 20, "terraces reshape the hillsides")
+  assert(island.layer ~= slopes, "the ground was placed again")
+  assert(not pcall(world.remove, world, slopes.placed[1]), "the old ground model is gone")
+  assert(not pcall(world.remove, world, slopes.placed[2]), "the old collider is gone")
+  follows("terraces")
+  standing("terraces")
+
+  -- Hardness 1 sets every corner above the beach on a shelf. The 45 by 45
+  -- map puts its corners on whole units.
+  local shelves = island.layer
+  Menu.move(menu, 1)
+  Menu.move(menu, 1)
+  assert(Menu.current(menu).label == "Hardness")
+  for _ = 1, 4 do
+    Menu.change(menu, 1)
+  end
+  assert(Menu.current(menu).value() == "1.0")
+  assert(island.layer ~= shelves)
+  follows("hard shelves")
+  standing("hard shelves")
+  for x = -12, 12 do
+    for z = -12, 12 do
+      local level = (Island.height(x, z) - 0.3) / 1.2
+      assert(
+        level < 0 or math.abs(level - math.floor(level + 0.5)) < 1e-6,
+        "a corner lies on a shelf at " .. x .. ", " .. z
+      )
+    end
+  end
+
+  -- Settings the heightmap rejects leave the island as it was.
+  local kept = island.layer
+  local ok = pcall(Island.setTerrace, island, {
+    step = -1,
+    hardness = 0.5,
+  })
+  assert(not ok and island.layer == kept, "a rejected terrace keeps the ground")
+  local mismatch = collider(start.x, start.z) - Island.height(start.x, start.z)
+  assert(math.abs(mismatch) < 1e-6, "a rejected terrace keeps the collider")
+
+  -- A swimmer in deep water stays where they are.
+  local deep
+  for _, p in ipairs(samples) do
+    if not deep and p.y < water:level() - 2 then
+      deep = p
+    end
+  end
+  assert(deep, "the samples reach deep water")
+  assert(
+    Hiker.leave(hiker, {
+      x = deep.x,
+      y = water:level() - 0.6,
+      z = deep.z,
+    }, true),
+    "the hiker swims out"
+  )
+  local swimmer = hiker.feet
+  Menu.move(menu, 1)
+  assert(Menu.current(menu).label == "Terraces")
+  Menu.accept(menu)
+  assert(Menu.current(menu).value():find("^Off"), "terraces turned off")
+  assert(hiker.mode == "swim" and hiker.feet == swimmer, "the swimmer stays in place")
+  assert(changed() == 0, "the painted slopes come back")
+  for _, p in ipairs(samples) do
+    assert(Island.height(p.x, p.z) == p.y, "the slopes match exactly")
+  end
+  follows("slopes")
+end
+
 local function verify()
   local island = require("island")
   assert(island.height(0, 0) > 2, "the hill rises in the middle")
@@ -689,6 +865,8 @@ local function verify()
   verifySun()
   verifyHiker()
   verifyProfiles()
+  -- Last, because it moves the running game's hiker.
+  verifyReshape()
 end
 
 -- Input polls once per update, so each tap holds its key for one frame,

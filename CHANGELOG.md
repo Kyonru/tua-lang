@@ -116,6 +116,10 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   `cliffAngle`, a painted PNG stretched over the map, or a speckle that picks
   the same facets on every platform. The island example's ground colors and
   trail now come from these settings and a painted PNG.
+- Add `pond:setTerrain(field)`, which has a water surface measure its depths,
+  foam and ripples over another heightfield. Under `tua dev`, saving the
+  island example's height or paint image now reshapes the running island in
+  under a second, and its Terrain page changes the terraces while you play.
 - Give a screen its own `controls` player or list of players. `Screens` handles
   event forwarding, polling, overlay input and cleanup on scene changes.
 - Capture quick keyboard, mouse, gamepad and joystick button taps with

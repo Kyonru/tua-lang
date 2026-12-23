@@ -71,6 +71,9 @@ keyboard, the lens, light and view settings also have their own keys:
 | Sea | Shore wash | — | How far the whole sea washes up and down the beach |
 | Sea | Foam band | — | How deep the foam along the shore reaches |
 | Sea | Clear depth | — | How deep the water gets before it shows its full color |
+| Terrain | Terraces | — | Off for the painted slopes, or on to cut the ground into shelves |
+| Terrain | Step | — | Height between shelves, from 0.4 to 3 units |
+| Terrain | Hardness | — | From 0, the painted slope, to 1, flat shelves joined by cliffs |
 | View | Distance | Mouse wheel | Hold to zoom |
 | View | Camera height | Q + E + arrows | Hold to tilt the camera |
 | View | HUD in play | Tab | Shown or hidden. Settings pages always show |
@@ -132,7 +135,7 @@ for what each setting costs.
 | File | Contents |
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
-| `src/island.tua` | Reads the island's height map, sets the ground colors, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
+| `src/island.tua` | Reads the island's height map, sets the ground colors, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass. Reshapes the island when its images are saved or the terraces change |
 | `src/assets/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
 | `src/assets/island-ground.png` | The trail, painted in its own color on a transparent 176 × 176 image, four pixels to a world unit |
 | `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
@@ -150,13 +153,19 @@ for what each setting costs.
 | `src/main.tua` | Input, the settings pages, talking, boarding and driving, the camera that follows the hiker, and focus easing |
 
 `Scene3D.heightmap` reads the island's shape from
-`src/assets/island-height.png`. Paint over it in an image editor, keep it
-16-bit grayscale, and run the game again to walk on the new ground.
+`src/assets/island-height.png`. Paint over it in an image editor and keep it
+16-bit grayscale. Under `tua dev`, saving it reshapes the running island in
+under a second, and the console prints `island: reshaped`. Otherwise, start
+the game again.
 `Scene3D.groundMesh` colors it: wet sand, sand, grass speckled with meadow,
 and snow by height, rock and cliff colors on facets steeper than 52°, and
 the trail from `src/assets/island-ground.png`. Paint over the trail image to
 move the trail, and move `TRAIL_POINTS` in `src/island.tua` with it, since
-the trees keep clear of those points. The drawn facets come from the same
+the trees keep clear of those points. A reshape places the ground, its
+collider, the trees, rocks, cabin, dock and their colliders again, has the
+water measure its depths over the new ground, moves the sea glass, and
+stands the hiker on the new ground unless they are aboard the boat or in
+deep water. The Terrain page reshapes the same way. The drawn facets come from the same
 heights and split each cell the same way, so the hidden heightfield that
 carries the hiker and answers clicks matches them exactly. A click focuses on the facet under the pointer. Hidden boxes block
 the cabin walls, the chimney, the trees, the rocks and the pillar, and two
@@ -177,7 +186,11 @@ coasting, steering, stops at the beach and the pillar, floating and wake;
 and the hiker's moves: the height of a jump, a glide lasting longer
 than a fall, a swim out to sea and back, walking off the dock, climbing onto
 the cabin roof and up the pillar, the crag needing one pip more than the
-hiker starts with, and finding sea glass. It walks the hiker under each
+hiker starts with, and finding sea glass. Through the Terrain page, it
+checks that terraces reshape the ground, its collider, the water depths and
+the sea glass, that the hiker stands on the new ground and a swimmer stays
+put, that rejected settings keep the old ground, and that turning terraces
+off restores the painted slopes exactly. It walks the hiker under each
 lighting profile and counts the shadow passes: one per frame for Dynamic,
 none for the others. `python3 scripts/render-island-figures.py` renders the
 figures in the lens guide from `tests/figures.lua`, the shore figure in the

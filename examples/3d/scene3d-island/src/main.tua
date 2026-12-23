@@ -7,11 +7,12 @@
 -- the boat, the same button boards it and steps off again. Aboard, up and
 -- down open and close the throttle, left and right steer, and X or the
 -- left face button turns the engine off and on.
--- On a gamepad, L1 and R1 turn between play and pages of lens, light, sea
--- and view settings, where the D-pad picks and changes a setting. The
+-- On a gamepad, L1 and R1 turn between play and pages of lens, light, sea,
+-- terrain and view settings, where the D-pad picks and changes a setting. The
 -- keyboard changes the lens and light settings with their own keys, and Page
 -- Up and Page Down open the same pages.
-local island = require("island").create()
+local Island = require("island")
+local island = Island.create()
 local lens = require("lens")
 local Hiker = require("hiker")
 local Hud = require("hud")
@@ -44,6 +45,13 @@ local hiker = Hiker.create(island.world, island.hikerAssets, island.start, islan
 local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
 local boat = Boat.create(island.world, island.boatAsset, island.mooring, island.mooringYaw)
 local talk = Talk.create()
+-- The terrain page's terraces: off for the painted slopes, or shelves every
+-- `step` units above the beach with the chosen hardness.
+local terrain = {
+  terraced = false,
+  step = 1.2,
+  hardness = 0.6,
+}
 -- Seconds left to announce the last piece of sea glass found.
 local announce = 0
 -- Shadow passes per second, sampled twice a second for the HUD.
@@ -221,6 +229,73 @@ end
 
 local function units(value: number): string
   return ("%.2f"):format(value)
+end
+
+-- After the ground changes shape, put the sea glass on it and stand the
+-- hiker where they were, on the first surface under them, however steep.
+-- A hiker in the air or the sea moves only if the ground rose past their
+-- feet, and water too deep to stand in or the boat leaves them as they are.
+-- A tree or rock now in the way lifts them until they fit, to fall from
+-- there.
+local function settle()
+  SeaGlass.settle(glass, island.glassSpots)
+  if hiker.mode == "ride" then
+    return
+  end
+  local feet = hiker.feet
+  local above = math.max(feet.y, island.height(feet.x, feet.z)) + 1.2
+  local support = island.world:supportCapsule({
+    feet = {
+      x = feet.x,
+      y = above,
+      z = feet.z,
+    },
+    radius = Hiker.RADIUS,
+    height = 1.75,
+  }, above - feet.y + 3, math.pi / 2, Hiker.FILTER)
+  if not support then
+    return
+  end
+  local standing = above - support.gap
+  local onFoot = hiker.mode == "ground" or hiker.mode == "climb"
+  if not (onFoot or standing > feet.y) or standing <= island.water:level() - 0.8 then
+    return
+  end
+  for lift = 0, 4 do
+    local placed = Hiker.leave(hiker, {
+      x = feet.x,
+      y = standing + lift * 0.5,
+      z = feet.z,
+    }, false)
+    if placed then
+      return
+    end
+  end
+end
+
+local function terraced(): boolean
+  return terrain.terraced
+end
+
+-- Hand the island the terrain page's terraces and settle on the result.
+local function reterrace()
+  Island.setTerrace(
+    island,
+    if terrain.terraced
+      then {
+        step = terrain.step,
+        hardness = terrain.hardness,
+        base = 0.3,
+      }
+      else nil
+  )
+  settle()
+end
+
+-- Step a terrain setting, kept to one decimal so repeated steps land on
+-- round values.
+local function nudge(value: number, step: number, low: number, high: number): number
+  return math.max(low, math.min(high, math.floor((value + step) * 10 + 0.5) / 10))
 end
 
 -- A row that steps one sea dial through its choices and hands the water the
@@ -472,6 +547,51 @@ local menu = Menu.create({
     },
   },
   {
+    title = "Terrain",
+    items = {
+      {
+        label = "Terraces",
+        key = "",
+        value = function()
+          return terrain.terraced and "On" or "Off, painted slopes"
+        end,
+        active = terraced,
+        change = function()
+          terrain.terraced = not terrain.terraced
+          reterrace()
+        end,
+      },
+      {
+        label = "Step",
+        key = "",
+        value = function()
+          return units(terrain.step)
+        end,
+        active = terraced,
+        change = function(step: number)
+          terrain.step = nudge(terrain.step, step * 0.2, 0.4, 3)
+          if terrain.terraced then
+            reterrace()
+          end
+        end,
+      },
+      {
+        label = "Hardness",
+        key = "",
+        value = function()
+          return ("%.1f"):format(terrain.hardness)
+        end,
+        active = terraced,
+        change = function(step: number)
+          terrain.hardness = nudge(terrain.hardness, step * 0.1, 0, 1)
+          if terrain.terraced then
+            reterrace()
+          end
+        end,
+      },
+    },
+  },
+  {
     title = "View",
     items = {
       {
@@ -635,6 +755,10 @@ end
 
 function love.update(dt: number)
   controls:update()
+  -- Under `tua dev`, a saved height or paint image reshapes the island.
+  if Island.refresh(island) then
+    settle()
+  end
   if controls:pressed("quit") or quitChord() then
     love.event.quit()
     return
@@ -978,4 +1102,6 @@ return {
   hiker = hiker,
   boat = boat,
   talk = talk,
+  menu = menu,
+  glass = glass,
 }

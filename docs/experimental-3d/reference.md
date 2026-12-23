@@ -212,6 +212,7 @@ Cell indices start at zero; each cell spans four grid corners. Water disturbance
 | `setReflection(panorama: Image?\|Canvas)` | — | Borrow a panorama; omit to clear. |
 | `setShore(settings: SceneWaterShore)` | — | Replace the shore settings of water created with them. Omit `waves` for a flat surface. |
 | `getShore()` | `SceneWaterShore?` | A copy of the shore settings with defaults filled in; nil without a shore. |
+| `setTerrain(field: SceneHeightfield?)` | — | Measure depths over another heightfield, for example after [reshaping the ground](surfaces.md#reshape-the-ground-while-the-game-runs); omit for flat ground one unit down. |
 | `release()` | — | Dispose of surface resources. |
 
 ### SceneWakeEmitter

@@ -38,6 +38,7 @@ game ends `tua dev`.
 | A shader loaded by a module | Compiles it first, then reloads its loading modules even when their Lua is unchanged. |
 | A source that builds to `main.lua` or `conf.lua` | Restarts, since its top-level code sets the game up. |
 | A file with errors | Keeps running the last good build; `tua dev` prints the diagnostics. |
+| An image or other file loaded through an [`Assets` manager](resources.md#reload-and-inspect) | The manager loads it again and counts a revision for the game to act on, as in [reshaping terrain](experimental-3d/surfaces.md#reshape-the-ground-while-the-game-runs). |
 
 Modules first required in `love.load` or during gameplay are tracked when the
 Lua file is loaded, so their first edit can reload immediately.

@@ -326,6 +326,7 @@
 ---@field setReflection fun(self: SceneWaterSurface, panorama?: Image|Canvas)
 ---@field setShore fun(self: SceneWaterSurface, settings: SceneWaterShore) Change the shore settings of water created with them; leave out `waves` to return to a flat surface.
 ---@field getShore fun(self: SceneWaterSurface): SceneWaterShore? A copy of the shore settings with their defaults filled in, or nil for water without a shore.
+---@field setTerrain fun(self: SceneWaterSurface, field?: SceneHeightfield) Measure depths over another heightfield, or over flat ground one unit below the water without one.
 ---@field release fun(self: SceneWaterSurface)
 
 ---@class SceneFrame

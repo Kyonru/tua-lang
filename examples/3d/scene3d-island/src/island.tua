@@ -61,20 +61,52 @@ local PILLAR_SIZE = 1.6
 
 -- The island's shape is a 16-bit grayscale PNG. Each pixel is a grid corner
 -- one unit from the next, and the map is centered on the origin. Black is
--- the seabed and white is the top of the crag.
-local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
-  low = -2.4,
-  high = 10.8,
-})
+-- the seabed and white is the top of the crag. The images load through an
+-- asset manager, so under `tua dev` saving one reshapes the running island.
+local assets = Assets.new("assets")
+
+local function decode(path: string): ImageData
+  return love.image.newImageData(path)
+end
+
+-- Terraces chosen on the terrain page, or nil for the painted slopes.
+local terrace: SceneTerrace? = nil
+
+local function shape(): SceneHeightfield
+  return Scene3D.heightmap(assets:load("island-height.png", decode), {
+    low = -2.4,
+    high = 10.8,
+    terrace = terrace,
+  })
+end
+
+local ground = shape()
 
 local function height(x: number, z: number): number
   local y = ground:surface(x, z)
   return y
 end
 
--- The trail is painted in its own color on a transparent PNG stretched over
--- the map, four pixels to a world unit.
-local groundPaint = imageData "assets/island-ground.png"
+-- A point on the cabin, measured from its floor and turned with it.
+-- Scene3D turns placements the opposite way from lowpoly.box, so the
+-- colliders negate the drawn yaw.
+local function cabinPoint(dx: number, dy: number, dz: number): ScenePoint
+  local floor = height(CABIN.x, CABIN.z)
+  local c, s = math.cos(0.35), math.sin(0.35)
+  return point(CABIN.x + dx * c - dz * s, floor + dy, CABIN.z + dx * s + dz * c)
+end
+
+-- Where the sea glass waits, from easy to hard: the beach, the ridge among
+-- the trees, the cabin roof, the pillar out at sea and the top of the crag.
+local function glassSpots(): { ScenePoint }
+  return {
+    point(5, height(5, 10.5) + 0.6, 10.5),
+    point(-7.5, height(-7.5, -7.5) + 0.6, -7.5),
+    cabinPoint(0, 3.45, 0),
+    point(PILLAR.x, PILLAR.y + 0.6, PILLAR.z),
+    point(2.5, height(2.5, -4) + 0.6, -4),
+  }
+end
 
 -- The ground's colors by height, lowest first. Facets steeper than 52
 -- degrees show their band's cliff color, and painted pixels color the gentle
@@ -112,7 +144,9 @@ local GROUND: SceneGroundStyle = {
     },
   },
   cliffAngle = math.rad(52),
-  paint = groundPaint,
+  -- The trail, painted in its own color on a transparent PNG stretched over
+  -- the map, four pixels to a world unit.
+  paint = assets:load("island-ground.png", decode),
 }
 
 -- The trail's center line, from the dock to the cabin and up the hill. Trees
@@ -445,9 +479,20 @@ local function scatter(mesh: lowpoly.Builder): { Obstacle }
   return obstacles
 end
 
+-- Everything that stands on the ground and moves with it: the ground's model
+-- and collider, the trees, rocks, cabin, dock and pillar, and their hidden
+-- colliders. Reshaping removes these and places them again.
+export type GroundLayer = {
+  placed: { SceneInstance | SceneModelInstance },
+  meshes: { SceneMeshAsset },
+}
+
 export type Island = {
   world: SceneWorld,
   water: SceneWaterSurface,
+  layer: GroundLayer,
+  colors: lowpoly.Palette,
+  material: SceneDaylightMaterial,
   -- The hiker's models, and its feet and heading at the start.
   hikerAssets: {
     hiker: SceneModelAsset,
@@ -471,16 +516,114 @@ export type Island = {
   helm: ScenePoint,
 }
 
-local function create(): Island
-  local world = Scene3D.world({ lighting = "daylight", shadowResolution = 2048 })
-  world.sun:setDirection({ x = 0.6, y = -0.65, z = 0.35 })
-  world.sun:setColor({ 1, 0.95, 0.86 }, 1.05)
-  local colors = lowpoly.palette(COLORS)
+-- Remove a layer's placements and release its meshes.
+local function clear(world: SceneWorld, layer: GroundLayer)
+  for _, instance in ipairs(layer.placed) do
+    world:remove(instance)
+  end
+  for _, mesh in ipairs(layer.meshes) do
+    mesh:release()
+  end
+end
+
+-- Place the ground's model and collider, the props standing on it and their
+-- hidden colliders, all from the current ground. Each placement and mesh is
+-- recorded in the layer as soon as it exists, so a failure partway can be
+-- cleared.
+local function placeGround(
+  world: SceneWorld,
+  colors: lowpoly.Palette,
+  material: SceneDaylightMaterial,
+  layer: GroundLayer
+)
+  local function add(instance: SceneInstance | SceneModelInstance)
+    table.insert(layer.placed, instance)
+  end
   local mesh = lowpoly.builder(colors)
   local obstacles = scatter(mesh)
   cabin(mesh)
   dock(mesh)
   pillar(mesh)
+  local groundMesh = Scene3D.groundMesh(ground, GROUND)
+  table.insert(layer.meshes, groundMesh)
+  local propsMesh = lowpoly.build(mesh)
+  table.insert(layer.meshes, propsMesh)
+  local asset: SceneModelAsset = {
+    parts = {
+      {
+        mesh = groundMesh,
+        material = material,
+      },
+      {
+        mesh = propsMesh,
+        material = material,
+      },
+    },
+  }
+  add(world:addModel(asset, { position = point(0, 0, 0) }))
+  add(world:addTerrain(ground, nil, {
+    visible = false,
+    layer = "ground",
+  }))
+  -- The walls rise to where the drawn roof crosses them, and two ramps meet
+  -- at the ridge, so a climber can step from the wall onto the roof.
+  local eave = 1.8 + 1.2 * (1 - 1.1 / 1.4)
+  add(world:addBox({
+    center = cabinPoint(0, eave / 2, 0),
+    size = point(2.8, eave, 2.2),
+    yaw = -0.35,
+    visible = false,
+    layer = "props",
+  }))
+  for _, side in ipairs({ -1, 1 }) do
+    add(world:addRamp({
+      center = cabinPoint(0, eave + (3 - eave) / 2, side * 0.55),
+      size = point(1.1, 3 - eave, 2.8),
+      yaw = -0.35 + side * math.pi / 2,
+      visible = false,
+      layer = "props",
+    }))
+  end
+  add(world:addBox({
+    center = cabinPoint(0.9, 2.55, 0.5),
+    size = point(0.4, 1.1, 0.4),
+    yaw = -0.35,
+    visible = false,
+    layer = "props",
+  }))
+  add(world:addBox({
+    center = point(PILLAR.x, (PILLAR.y - 2.4) / 2, PILLAR.z),
+    size = point(PILLAR_SIZE, PILLAR.y + 2.4, PILLAR_SIZE),
+    visible = false,
+    layer = "props",
+  }))
+  -- The deck. Its edges are open, so the hiker can jump or walk into the sea.
+  local function dockBox(along: number, across: number, y: number, size: ScenePoint)
+    local c, s = math.cos(0.55), math.sin(0.55)
+    add(world:addBox({
+      center = point(along * c - across * s, y, along * s + across * c),
+      size = size,
+      yaw = -0.55,
+      visible = false,
+      layer = "props",
+    }))
+  end
+  dockBox(13.65, 0, 0.32, point(5.5, 0.12, 1.6))
+  for _, obstacle in ipairs(obstacles) do
+    add(world:addBox({
+      center = obstacle.center,
+      size = obstacle.size,
+      visible = false,
+      layer = obstacle.layer,
+    }))
+  end
+end
+
+local function create(): Island
+  local world = Scene3D.world({ lighting = "daylight", shadowResolution = 2048 })
+  world.sun:setDirection({ x = 0.6, y = -0.65, z = 0.35 })
+  world.sun:setColor({ 1, 0.95, 0.86 }, 1.05)
+  local colors = lowpoly.palette(COLORS)
   local person = lowpoly.builder(colors)
   figure(person, {
     coat = JACKET,
@@ -513,19 +656,6 @@ local function create(): Island
   local material: SceneDaylightMaterial = {
     ramp = ramp,
   }
-  local asset: SceneModelAsset = {
-    parts = {
-      {
-        mesh = Scene3D.groundMesh(ground, GROUND),
-        material = material,
-      },
-      {
-        mesh = lowpoly.build(mesh),
-        material = material,
-      },
-    },
-  }
-  world:addModel(asset, { position = point(0, 0, 0) })
   local hikerAsset: SceneModelAsset = {
     parts = {
       {
@@ -564,58 +694,11 @@ local function create(): Island
       },
     },
   }
-  world:addTerrain(ground, { color = { 0.5, 0.7, 0.4 } }, { visible = false, layer = "ground" })
-  -- Scene3D turns placements the opposite way from lowpoly.box, so the
-  -- colliders negate the drawn yaw.
-  local cabinFloor = height(CABIN.x, CABIN.z)
-  local c, s = math.cos(0.35), math.sin(0.35)
-  local function cabinPoint(dx: number, dy: number, dz: number): ScenePoint
-    return point(CABIN.x + dx * c - dz * s, cabinFloor + dy, CABIN.z + dx * s + dz * c)
-  end
-  -- The walls rise to where the drawn roof crosses them, and two ramps meet
-  -- at the ridge, so a climber can step from the wall onto the roof.
-  local eave = 1.8 + 1.2 * (1 - 1.1 / 1.4)
-  world:addBox({
-    center = cabinPoint(0, eave / 2, 0),
-    size = point(2.8, eave, 2.2),
-    yaw = -0.35,
-    visible = false,
-    layer = "props",
-  })
-  for _, side in ipairs({ -1, 1 }) do
-    world:addRamp({
-      center = cabinPoint(0, eave + (3 - eave) / 2, side * 0.55),
-      size = point(1.1, 3 - eave, 2.8),
-      yaw = -0.35 + side * math.pi / 2,
-      visible = false,
-      layer = "props",
-    })
-  end
-  world:addBox({
-    center = cabinPoint(0.9, 2.55, 0.5),
-    size = point(0.4, 1.1, 0.4),
-    yaw = -0.35,
-    visible = false,
-    layer = "props",
-  })
-  world:addBox({
-    center = point(PILLAR.x, (PILLAR.y - 2.4) / 2, PILLAR.z),
-    size = point(PILLAR_SIZE, PILLAR.y + 2.4, PILLAR_SIZE),
-    visible = false,
-    layer = "props",
-  })
-  -- The deck. Its edges are open, so the hiker can jump or walk into the sea.
-  local function dockBox(along: number, across: number, y: number, size: ScenePoint)
-    local c, s = math.cos(0.55), math.sin(0.55)
-    world:addBox({
-      center = point(along * c - across * s, y, along * s + across * c),
-      size = size,
-      yaw = -0.55,
-      visible = false,
-      layer = "props",
-    })
-  end
-  dockBox(13.65, 0, 0.32, point(5.5, 0.12, 1.6))
+  local layer: GroundLayer = {
+    placed = {},
+    meshes = {},
+  }
+  placeGround(world, colors, material, layer)
   -- The keeper stands to one side near the foot of the dock, facing the
   -- shore, and leaves room to walk past.
   local alongX, alongZ = math.cos(0.55), math.sin(0.55)
@@ -638,14 +721,6 @@ local function create(): Island
     visible = false,
     layer = "props",
   })
-  for _, obstacle in ipairs(obstacles) do
-    world:addBox({
-      center = obstacle.center,
-      size = obstacle.size,
-      visible = false,
-      layer = obstacle.layer,
-    })
-  end
   local water = Scene3D.waterSurface({
     center = point(0, 0, 0),
     size = {
@@ -660,6 +735,9 @@ local function create(): Island
   return {
     world = world,
     water = water,
+    layer = layer,
+    colors = colors,
+    material = material,
     hikerAssets = {
       hiker = hikerAsset,
       blob = blobAsset,
@@ -667,17 +745,9 @@ local function create(): Island
     },
     start = point(HIKER.x, height(HIKER.x, HIKER.z) + 0.2, HIKER.z),
     startYaw = math.pi,
-    cabin = point(CABIN.x, cabinFloor + 1.2, CABIN.z),
-    -- From easy to hard: the beach, the ridge among the trees, the cabin
-    -- roof, the pillar out at sea and the top of the crag.
+    cabin = cabinPoint(0, 1.2, 0),
     glassAsset = glassAsset,
-    glassSpots = {
-      point(5, height(5, 10.5) + 0.6, 10.5),
-      point(-7.5, height(-7.5, -7.5) + 0.6, -7.5),
-      cabinPoint(0, 3.45, 0),
-      point(PILLAR.x, PILLAR.y + 0.6, PILLAR.z),
-      point(2.5, height(2.5, -4) + 0.6, -4),
-    },
+    glassSpots = glassSpots(),
     height = height,
     keeper = keeper,
     boatAsset = {
@@ -695,7 +765,71 @@ local function create(): Island
   }
 end
 
+-- Read the height and paint images again with the current terraces and
+-- stand everything on the new ground. The new ground is placed before the
+-- old one is removed, so a failure leaves the island as it was. The game
+-- then settles the hiker and the sea glass.
+local function reshape(island: Island)
+  local field = shape()
+  local paint = assets:load("island-ground.png", decode)
+  local previous, previousPaint = ground, GROUND.paint
+  ground, GROUND.paint = field, paint
+  local fresh: GroundLayer = {
+    placed = {},
+    meshes = {},
+  }
+  local ok, message = pcall(placeGround, island.world, island.colors, island.material, fresh)
+  if not ok then
+    clear(island.world, fresh)
+    ground, GROUND.paint = previous, previousPaint
+    error(message, 0)
+  end
+  clear(island.world, island.layer)
+  island.layer = fresh
+  island.water:setTerrain(field)
+  island.cabin = cabinPoint(0, 1.2, 0)
+  island.glassSpots = glassSpots()
+end
+
+-- Under `tua dev`, the asset manager reloads a saved height or paint image
+-- and counts a revision. Reshape the island once per revision and say so in
+-- the console, or report an image that cannot be read instead of stopping
+-- the game. Returns whether the island changed.
+local seen = assets:revision()
+local function refresh(island: Island): boolean
+  local revision = assets:revision()
+  if revision == seen then
+    return false
+  end
+  seen = revision
+  local started = love.timer.getTime()
+  local ok, message = pcall(reshape, island)
+  if ok then
+    print(
+      ("island: reshaped from the saved images in %.0f ms"):format(
+        (love.timer.getTime() - started) * 1000
+      )
+    )
+  else
+    print("island: keeping the old ground: " .. tostring(message))
+  end
+  return ok
+end
+
+-- Change the terraces, or pass nil for the painted slopes, and reshape.
+local function setTerrace(island: Island, settings: SceneTerrace?)
+  local previous = terrace
+  terrace = settings
+  local ok, message = pcall(reshape, island)
+  if not ok then
+    terrace = previous
+    error(message, 0)
+  end
+end
+
 return {
   create = create,
   height = height,
+  refresh = refresh,
+  setTerrace = setTerrace,
 }

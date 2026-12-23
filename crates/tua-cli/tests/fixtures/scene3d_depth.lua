@@ -1234,9 +1234,30 @@ local function verifyWater()
     end)
   end
   assert(read(eye) == moving)
+
+  -- A new bed changes the depths: the west half is now dry land, where
+  -- ripples stop and impulses fail, while the east half stays wet.
+  local bank = scene.heightfield({
+    originX = -6,
+    originZ = -5,
+    cellsX = 2,
+    cellsZ = 1,
+    spacingX = 6,
+    spacingZ = 10,
+  }, { 1, -1, -1, 1, -1, -1 })
+  pond:setTerrain(bank)
+  assert(pond:depthAt(-4, 0) == 0 and pond:depthAt(3, 0) == 1)
+  assert(not pond:disturb(-4, 0, { strength = 1 }), "dry ground takes no impulse")
+  assert(pond:disturb(3, 0, { strength = 1 }))
+  pond:update(0.05)
+  assert(read(eye) ~= moving, "the texture follows the new depths")
+  pond:setTerrain(nil)
+  assert(pond:depthAt(-4, 0) == 1, "without a bed the ground lies one unit down")
+  assert(not pcall(pond.setTerrain, pond, 7))
   world:release()
   pond:release()
   pond:release()
+  assert(not pcall(pond.setTerrain, pond, bank), "a released surface")
   assert(not pcall(a.move, a, 0, 0, 0, 0.05))
 end
 

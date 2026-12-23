@@ -277,6 +277,71 @@ Paint trails, fields and plazas on a transparent PNG in the exact colors to draw
 
 The facets split each cell along the same diagonal as the collision surface, so the ground the player stands on is the ground they see. Each facet has its own three vertices and a normal for flat lighting, so the island's 44 × 44 cells make 11,616 vertices. The mesh owns the small palette texture it creates, and `mesh:release()` releases both.
 
+### Reshape the ground while the game runs
+
+Load the height and paint images through an [`Assets` manager](../resources.md) instead of `imageData`, and the ground can change while the game runs. Under [`tua dev`](../hot-reload.md), saving either image makes the manager load it again and count a revision. When the revision changes, place the new ground, then remove the old one:
+
+```tua
+local assets = Assets.new("assets")
+
+local function decode(path: string): ImageData
+  return love.image.newImageData(path)
+end
+
+-- The ground's drawn model and hidden collider, from the current images.
+local function placeGround(world: SceneWorld)
+  local field = Scene3D.heightmap(assets:load("island-height.png", decode), {
+    low = -2.4,
+    high = 10.8,
+  })
+  GROUND.paint = assets:load("island-ground.png", decode)
+  local mesh = Scene3D.groundMesh(field, GROUND)
+  local asset: SceneModelAsset = {
+    parts = {
+      {
+        mesh = mesh,
+        material = {
+          ramp = ramp,
+        },
+      },
+    },
+  }
+  return {
+    field = field,
+    mesh = mesh,
+    model = world:addModel(asset, {
+      position = { x = 0, y = 0, z = 0 },
+    }),
+    collider = world:addTerrain(field, nil, {
+      visible = false,
+    }),
+  }
+end
+
+local ground = placeGround(world)
+local seen = assets:revision()
+
+function love.update(dt: number)
+  -- Under `tua dev`, a saved image counts a revision.
+  if assets:revision() ~= seen then
+    seen = assets:revision()
+    -- Build the new ground first, so an unreadable image keeps the old one.
+    local ok, fresh = pcall(placeGround, world)
+    if ok then
+      world:remove(ground.model)
+      world:remove(ground.collider)
+      ground.mesh:release()
+      ground = fresh
+      sea:setTerrain(fresh.field)
+    end
+  end
+end
+```
+
+Build the new ground before removing the old one, so an image that cannot be read leaves the game as it was; `tua dev` prints the manager's error. Read the images from the manager again after each revision, as `placeGround` does, since the manager releases the ones it replaced. `sea:setTerrain(field)` has the water measure its depths over the new ground: its foam, color and ripples follow the new shore.
+
+Anything else placed from the ground's heights moves the same way, such as trees, rocks and their colliders. Put characters back on the ground with `world:supportCapsule` from above their feet. The [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island) reshapes this way when its images are saved, and its Terrain page uses the same path to change the terraces while you play. On the Mac, the island reshapes in about 22 ms, and a saved image reaches the screen in about 0.75 s, most of it the rebuild in `tua dev`.
+
 ## Place and style a ramp
 
 The ramp rises along local +X. Its base spans the full X/Z footprint, and its high end is vertical. Both boxes and ramps use the center of their bounds as the pivot. Tua multiplies each size dimension by its positive local scale, applies `roll` (Z), `pitch` (X), and `yaw` (Y) in that order in radians, then places the pivot at `center`. Positive yaw turns local +X toward world −Z. Picking returns world-space normals after scaling and rotation.

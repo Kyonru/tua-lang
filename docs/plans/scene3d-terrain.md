@@ -4,7 +4,7 @@ icon: lucide/mountain
 
 # Terrain from height textures
 
-**Status: phases 1 and 2 implemented.** This plan makes a painted height texture the
+**Status: phases 1 to 3 implemented.** This plan makes a painted height texture the
 standard way to shape the ground of a Scene3D game. The texture is also the
 backdrop for placing objects in LDtk. The island example is the reference
 game for each phase.
@@ -96,14 +96,32 @@ own commit.
   and column mixed, palette ownership and invalid styles.
   `scripts/render-terrain-figures.py` also draws the ground-colors figure.
 
-### 3. Live terrain loop
+### 3. Live terrain loop (implemented)
 
-- `tua dev` notices a saved height or ground PNG, as it does Lua modules and
-  shaders, and tells the running game.
-- The game rebuilds its terrain, settles props on the new ground and keeps
-  the player where they stand. Target: under a second from save to screen on
-  the Mac.
-- A settings page on the island tunes the terrace step and hardness live.
+- The island loads its height and paint PNGs through an `Assets` manager.
+  `tua dev` already copied saved images and signaled the game, and the
+  manager reloads changed files and counts a revision. No new watcher was
+  needed.
+- When the revision changes, the island places its ground model, collider,
+  props and their colliders again from the new images. It builds them before
+  removing the old ones, so an unreadable image keeps the old ground. The new
+  `pond:setTerrain(field)` has the water measure depths over the new ground.
+  The game moves the sea glass and stands the hiker on the first surface
+  under them, unless they ride the boat or swim in deep water.
+- Measured on the Mac: the reshape takes about 22 ms, and a saved image
+  reaches the screen in 0.73 to 0.78 s. Most of that is `tua dev`: about
+  170 ms before the watcher reports the save and about 440 ms rebuilding the
+  project's 18 files, although only an image changed.
+- The island's Terrain page turns terraces on and changes their step and
+  hardness through the same reshape.
+- `tua dev` refused to start games whose `main` ends with `return`, which
+  the island and 13 other examples do for their replay tests. It now puts
+  its install call on that line, before the `return`.
+- Tests: the island replay drives the Terrain page and checks the ground,
+  its collider, the water depths, the sea glass, a standing hiker, a
+  swimmer left in place, a rejected setting and an exact return to the
+  painted slopes. A LÖVE fixture covers `setTerrain` drying and wetting
+  ripple cells, and a CLI test covers the hook before a closing `return`.
 
 ### 4. Placement in LDtk
 
@@ -130,6 +148,8 @@ own commit.
 
 ## Later, with evidence
 
+- Copy an image-only change without rebuilding the project's code, which
+  would cut the save-to-screen time on the Mac to about 0.3 s.
 - Sculpting brushes inside the running game that write back to the PNG
   through `tua dev`.
 - Vertical cliff walls placed along terrace edges.

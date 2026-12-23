@@ -277,17 +277,25 @@ local function create(spec, indexedMesh)
   local data = love.image.newImageData(w, h)
   local image = love.graphics.newImage(data)
   image:setFilter("linear", "linear")
-  for row = 0, h - 1 do
-    for col = 0, w - 1 do
-      local x, z = cx + rx * (2 * col / (w - 1) - 1), cz + rz * (2 * row / (h - 1) - 1)
-      local i = row * w + col + 1
-      current[i], previous[i] = 0, 0
-      depths[i] = outside(x, z) and 0 or math.max(0, level - ground(x, z))
-      if depths[i] > 0 and col > 0 and row > 0 and col < w - 1 and row < h - 1 then
-        wet[#wet + 1] = i
+  -- Depth of still water over the ground at each ripple cell. Ripples move
+  -- only through wet interior cells, and a cell that dries loses its ripple.
+  local function measureDepths()
+    wet = {}
+    for row = 0, h - 1 do
+      for col = 0, w - 1 do
+        local x, z = cx + rx * (2 * col / (w - 1) - 1), cz + rz * (2 * row / (h - 1) - 1)
+        local i = row * w + col + 1
+        current[i], previous[i] = current[i] or 0, previous[i] or 0
+        depths[i] = outside(x, z) and 0 or math.max(0, level - ground(x, z))
+        if depths[i] > 0 and col > 0 and row > 0 and col < w - 1 and row < h - 1 then
+          wet[#wet + 1] = i
+        elseif depths[i] == 0 then
+          current[i], previous[i] = 0, 0
+        end
       end
     end
   end
+  measureDepths()
   -- Waves need vertices to move: about five per shortest swell, up to a 128
   -- by 128 grid. Without waves a flat fan of 32 triangles covers the water.
   local function gridCells(settings)
@@ -559,6 +567,18 @@ local function create(spec, indexedMesh)
     assert(live, "water surface was released")
     return shore and copyShore(shore) or nil
   end
+  -- Measure depths over another heightfield, for example after the ground
+  -- was reshaped. Ripples keep running where the water stays wet.
+  local function setTerrain(_, field)
+    assert(live, "water surface was released")
+    assert(
+      field == nil or (type(field) == "table" and type(field.surface) == "function"),
+      "setTerrain expects a heightfield or nil"
+    )
+    terrain = field
+    measureDepths()
+    dirty = true
+  end
   local function release()
     if not live then return end
     live = false
@@ -590,6 +610,7 @@ local function create(spec, indexedMesh)
     setReflection = setReflection,
     setShore = setShore,
     getShore = getShore,
+    setTerrain = setTerrain,
   }
 end
 return { create = create }
