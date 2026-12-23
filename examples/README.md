@@ -33,6 +33,8 @@ and controls. Headless examples have their own test or execution instructions.
 | [resources](framework/resources) | Typed assets, loading and scoped ownership |
 | [timers](framework/timers) | Scheduling, sequences and pause animation |
 | [fixed-step](framework/fixed-step) | Fixed-rate simulation and interpolation |
+| [collision](framework/collision) | Swept platformer and top-down movement, sensors and fast projectiles |
+| [physics](framework/physics) | Native rigid bodies, named fixture layers, contact events and a joint |
 | [pause-input](framework/pause-input) | Gameplay input, pause state and transitions |
 
 ## Playable games

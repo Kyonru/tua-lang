@@ -130,15 +130,22 @@ pub fn love_executable() -> Option<OsString> {
     }
 
     if let Some(path) = env::var_os("TUA_LOVE_BIN") {
-        return love_version_works(&path).then_some(path);
+        assert!(
+            love_version_works(&path),
+            "TUA_LOVE_BIN={} is not a working LÖVE executable",
+            path.to_string_lossy()
+        );
+        return Some(path);
     }
 
-    [
+    let love = [
         OsString::from("love"),
         OsString::from("/Applications/love.app/Contents/MacOS/love"),
     ]
     .into_iter()
     .find(love_version_works)
+    .expect("TUA_TEST_LOVE_RUNTIME=1 requires LÖVE. Set TUA_LOVE_BIN to its executable.");
+    Some(love)
 }
 
 pub fn lua_executable() -> Option<OsString> {

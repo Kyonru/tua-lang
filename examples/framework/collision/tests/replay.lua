@@ -1,0 +1,92 @@
+local game = require("__tua_replay_game")
+local stage = "wall"
+local entered, exited, struck, jumped = false, false, false, false
+
+local function tap(context, key)
+  context.key(key, true)
+  context.key(key, false)
+end
+
+local function drive(context, dx, dy)
+  context.key("d", dx > 3)
+  context.key("a", dx < -3)
+  context.key("s", dy > 3)
+  context.key("w", dy < -3)
+end
+
+local function beforeFrame(context)
+  local snapshot = game.snapshot()
+  local player = assert(snapshot.player)
+  if stage == "wall" then
+    drive(context, 100, 0)
+    if player.x >= 215.9 then
+      assert(player.x <= 216.000001, "wall must stop the courier")
+      print("COLLISION_CAPTURE wall", context.frame)
+      stage = "below"
+    end
+  elseif stage == "below" then
+    drive(context, 0, 310 - player.y)
+    if math.abs(player.y - 310) < 4 then
+      stage = "across"
+    end
+  elseif stage == "across" then
+    drive(context, 320 - player.x, 0)
+    if math.abs(player.x - 320) < 4 then
+      stage = "above"
+    end
+  elseif stage == "above" then
+    drive(context, 0, 182 - player.y)
+    if math.abs(player.y - 182) < 4 then
+      stage = "sensor"
+    end
+  elseif stage == "sensor" then
+    drive(context, 520 - player.x, 0)
+    if snapshot.sensorActive then
+      entered = true
+      print("COLLISION_CAPTURE sensor", context.frame)
+      stage = "leave"
+    end
+  elseif stage == "leave" then
+    drive(context, 0, 330 - player.y)
+    if not snapshot.sensorActive then
+      exited = true
+    end
+    if math.abs(player.y - 330) < 4 then
+      stage = "aim"
+    end
+  elseif stage == "aim" then
+    drive(context, 560 - player.x, 0)
+    if math.abs(player.x - 560) < 4 then
+      drive(context, 0, 0)
+      tap(context, "f")
+      stage = "hit"
+    end
+  elseif stage == "hit" and snapshot.targetsHit == 1 then
+    struck = true
+    tap(context, "2")
+    stage = "platform"
+  elseif stage == "platform" then
+    if snapshot.grounded then
+      tap(context, "space")
+      drive(context, 100, 0)
+      stage = "jump"
+    end
+  elseif stage == "jump" then
+    if player.y < 365 then
+      jumped = true
+      print("COLLISION_CAPTURE platformer", context.frame)
+      tap(context, "f1")
+      drive(context, 0, 0)
+      stage = "done"
+    end
+  end
+end
+
+local function verify()
+  assert(
+    entered and exited and struck and jumped,
+    "Both movement profiles, sensor and projectile must be exercised"
+  )
+end
+
+return { beforeFrame = beforeFrame, verify = verify }

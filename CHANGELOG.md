@@ -61,6 +61,11 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   comparison per pixel. `world.sun:getShadows()` returns the current
   settings. `instance:setCastShadow(enabled)` leaves a model placement out of
   the shadow map.
+- Optional swept-AABB `Collision` and LÖVE `Physics` helpers with typed layers
+  and owners, reusable query and contact outputs, sensors, native fixture
+  ownership, deferred mutation and debug drawing. Two playable workshops
+  demonstrate platformer and top-down movement, fast projectiles and native
+  rigid bodies.
 
 ### Changed
 

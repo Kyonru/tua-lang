@@ -61,6 +61,12 @@ nav = [
     { "Behavior Trees" = "behavior-trees.md" },
     { "Camera" = "camera.md" },
     { "Cleanup scopes" = "scope.md" },
+    { "Collision and Physics" = [
+      { "Overview" = "collision/index.md" },
+      { "Swept collision" = "collision/kinematic.md" },
+      { "Native rigid bodies" = "collision/physics.md" },
+      { "API reference" = "collision/reference.md" },
+    ] },
     { "Data Structures" = [
       { "Overview" = "data-structures.md" },
       { "Bounded Queues" = "bounded-queues.md" },

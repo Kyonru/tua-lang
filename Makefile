@@ -487,7 +487,7 @@ love-test: ## Build-check LOVE examples; runtime validation is opt-in.
 
 .PHONY: love-runtime-test
 love-runtime-test: ## Build and run LOVE example smoke tests with an installed LOVE executable.
-	TUA_TEST_LOVE_RUNTIME=1 $(CARGO) test -p tua-cli --test love_example -- --nocapture
+	TUA_TEST_LOVE_RUNTIME=1 $(CARGO) test -p tua-cli --test love_example --test physics -- --nocapture
 
 .PHONY: love-debugger-e2e
 love-debugger-e2e: extension-deps ## Bind and hit a real source-mapped .tua breakpoint in LOVE.

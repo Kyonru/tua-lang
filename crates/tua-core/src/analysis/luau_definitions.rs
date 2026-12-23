@@ -1105,6 +1105,12 @@ const GRID_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuagrid.c
 const PRIORITY_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuapriorityqueue.contract.d.luau");
 
+const COLLISION_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuacollision.contract.d.luau");
+
+const PHYSICS_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuaphysics.contract.d.luau");
+
 const ASSETS_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaassets.contract.d.luau");
 
@@ -1484,10 +1490,20 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::builtin_module::PRIORITY_QUEUE.name],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::COLLISION.runtime,
+        &[crate::builtin_module::COLLISION.name],
+        true,
+    ));
     if crate::ProjectTarget::parse(&config.target)
         .love_version
         .is_some()
     {
+        modules.push(game_runtime_interface(
+            crate::builtin_module::PHYSICS.runtime,
+            &[crate::builtin_module::PHYSICS.name],
+            true,
+        ));
         modules.push(game_runtime_interface(
             crate::builtin_module::ASSETS.runtime,
             &[crate::builtin_module::ASSETS.name],
@@ -1544,6 +1560,14 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Hex" => Some(crate::builtin_module::HEX.runtime),
         "Grid" => Some(crate::builtin_module::GRID.runtime),
         "PriorityQueue" => Some(crate::builtin_module::PRIORITY_QUEUE.runtime),
+        "Collision" => Some(crate::builtin_module::COLLISION.runtime),
+        "Physics"
+            if crate::ProjectTarget::parse(&config.target)
+                .love_version
+                .is_some() =>
+        {
+            Some(crate::builtin_module::PHYSICS.runtime)
+        }
         "Assets"
             if crate::ProjectTarget::parse(&config.target)
                 .love_version
@@ -1585,6 +1609,8 @@ fn append_qualified_game_definitions(
     source.push('\n');
     source.push_str(PRIORITY_QUEUE_DEFINITION);
     source.push('\n');
+    source.push_str(COLLISION_DEFINITION);
+    source.push('\n');
     source.push_str(SAVE_DEFINITION);
     source.push('\n');
     source.push_str(include_str!(
@@ -1609,6 +1635,8 @@ fn append_qualified_game_definitions(
         source.push_str(AUDIO_DEFINITION);
         source.push('\n');
         source.push_str(SPRITE_DEFINITION);
+        source.push('\n');
+        source.push_str(PHYSICS_DEFINITION);
         source.push('\n');
         source.push_str(ASSETS_DEFINITION);
         source.push('\n');

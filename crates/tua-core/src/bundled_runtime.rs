@@ -207,6 +207,20 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuacollision",
+        file_name: "tuacollision.lua",
+        source: || include_str!("../../../vendor/runtime/tuacollision.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuaphysics",
+        file_name: "tuaphysics.lua",
+        source: || include_str!("../../../vendor/runtime/tuaphysics.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuaassets",
         file_name: "tuaassets.lua",
         source: || include_str!("../../../vendor/runtime/tuaassets.lua"),

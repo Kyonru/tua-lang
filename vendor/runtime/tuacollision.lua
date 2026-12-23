@@ -1,0 +1,720 @@
+-- Portable, game-controlled axis-aligned collision.
+local Collision = {}
+local World = {}
+World.__index = World
+
+local min, max, floor = math.min, math.max, math.floor
+local abs, huge = math.abs, math.huge
+local MAX_GRID_CELLS = 256
+local MAX_INDEX = 4503599627370496
+local MAX_SLIDES = 8
+local responses = { slide = true, stop = true, cross = true, ignore = true }
+
+local function finite(value)
+  return type(value) == "number" and value == value and abs(value) < huge
+end
+
+local function point(x, y)
+  assert(finite(x) and finite(y), "collision coordinates must be finite")
+end
+
+local function rect(x, y, width, height)
+  point(x, y)
+  assert(
+    finite(width)
+      and finite(height)
+      and width > 0
+      and height > 0
+      and finite(x + width)
+      and finite(y + height)
+      and x + width > x
+      and y + height > y,
+    "collision bounds must have positive, representable dimensions"
+  )
+end
+
+local function requireOpen(world)
+  assert(not world.closed, "collision world is closed")
+end
+
+local function requireCollider(world, collider)
+  assert(world.items[collider], "collider does not belong to this world")
+end
+
+local function gridRange(world, x, y, right, bottom, limit)
+  local size = world.cellSize
+  local x1, y1 = floor(x / size), floor(y / size)
+  local x2, y2 = floor(right / size), floor(bottom / size)
+  -- Large or extremely distant bounds use the fallback list, avoiding
+  -- unbounded cell creation and non-progressing floating-point loop indices.
+  if
+    abs(x1) >= MAX_INDEX
+    or abs(y1) >= MAX_INDEX
+    or abs(x2) >= MAX_INDEX
+    or abs(y2) >= MAX_INDEX
+  then
+    return nil
+  end
+  -- Multiplying the spans can wrap on Lua hosts with integer arithmetic.
+  local columns, rows = x2 - x1 + 1, y2 - y1 + 1
+  if columns > limit / rows then
+    return nil
+  end
+  return x1, y1, x2, y2
+end
+
+local function removeIndex(world, collider)
+  if collider._large then
+    world.large[collider] = nil
+    world.largeCount = world.largeCount - 1
+  else
+    for ix = collider._x1, collider._x2 do
+      local row = world.grid[ix]
+      for iy = collider._y1, collider._y2 do
+        local bucket = row[iy]
+        bucket[collider] = nil
+        if next(bucket) == nil then
+          row[iy] = nil
+          world.cellCount = world.cellCount - 1
+        end
+      end
+      if next(row) == nil then
+        world.grid[ix] = nil
+      end
+    end
+  end
+end
+
+local function insertIndex(world, collider, x1, y1, x2, y2)
+  local large = not x1
+  collider._large = large
+  collider._x1, collider._y1, collider._x2, collider._y2 = x1, y1, x2, y2
+  if large then
+    world.large[collider] = true
+    world.largeCount = world.largeCount + 1
+    return
+  end
+  for ix = x1, x2 do
+    local row = world.grid[ix]
+    if not row then
+      row = {}
+      world.grid[ix] = row
+    end
+    for iy = y1, y2 do
+      local bucket = row[iy]
+      if not bucket then
+        bucket = {}
+        row[iy] = bucket
+        world.cellCount = world.cellCount + 1
+      end
+      bucket[collider] = true
+    end
+  end
+end
+
+local function relocate(world, collider, x, y, width, height)
+  local x1, y1, x2, y2 = gridRange(world, x, y, x + width, y + height, MAX_GRID_CELLS)
+  local large = not x1
+  if
+    collider._large ~= large
+    or (
+      not large
+      and (collider._x1 ~= x1 or collider._x2 ~= x2 or collider._y1 ~= y1 or collider._y2 ~= y2)
+    )
+  then
+    removeIndex(world, collider)
+    insertIndex(world, collider, x1, y1, x2, y2)
+  end
+  collider.x, collider.y, collider.width, collider.height = x, y, width, height
+end
+
+local function compareId(a, b)
+  return a.id < b.id
+end
+
+local function compareHits(a, b)
+  if a.time == b.time then
+    return a.collider.id < b.collider.id
+  end
+  return a.time < b.time
+end
+
+local function clearArray(array, first)
+  for i = #array, first or 1, -1 do
+    array[i] = nil
+  end
+end
+
+local function appendCandidates(world, bucket, stamp)
+  local candidates = world.candidates
+  for collider in pairs(bucket) do
+    if collider._stamp ~= stamp then
+      collider._stamp = stamp
+      candidates[#candidates + 1] = collider
+    end
+  end
+end
+
+local function candidates(world, x, y, right, bottom)
+  local result = world.candidates
+  clearArray(result)
+  world.stamp = world.stamp + 1
+  local stamp = world.stamp
+  local x1, y1, x2, y2 = gridRange(world, x, y, right, bottom, max(32, world.count * 2))
+  -- A wide query can be cheaper as a walk over existing colliders.
+  if not x1 then
+    appendCandidates(world, world.items, stamp)
+  else
+    for ix = x1, x2 do
+      local row = world.grid[ix]
+      if row then
+        for iy = y1, y2 do
+          if row[iy] then
+            appendCandidates(world, row[iy], stamp)
+          end
+        end
+      end
+    end
+    appendCandidates(world, world.large, stamp)
+  end
+  return result
+end
+
+local function validateFilter(world, filter)
+  if filter and filter.layers then
+    for _, layer in ipairs(filter.layers) do
+      assert(world.layerSet[layer], "unknown collision layer: " .. tostring(layer))
+    end
+  end
+end
+
+local function matches(collider, filter)
+  if not filter then
+    return true
+  end
+  if collider == filter.ignore or (collider.sensor and filter.includeSensors == false) then
+    return false
+  end
+  local layers = filter.layers
+  if layers then
+    for i = 1, #layers do
+      if collider.layer == layers[i] then
+        return true
+      end
+    end
+    return false
+  end
+  return true
+end
+
+local function overlaps(x, y, width, height, other)
+  return x < other.x + other.width
+    and x + width > other.x
+    and y < other.y + other.height
+    and y + height > other.y
+end
+
+-- A slab test against the target expanded by the moving bounds.
+-- Open intervals for stationary axes allow sliding along exact contact.
+local function axis(origin, delta, low, high, inclusive)
+  if delta == 0 then
+    if
+      (inclusive and (origin < low or origin > high))
+      or (not inclusive and (origin <= low or origin >= high))
+    then
+      return nil
+    end
+    return -huge, huge, 0
+  elseif delta > 0 then
+    return (low - origin) / delta, (high - origin) / delta, -1
+  else
+    return (high - origin) / delta, (low - origin) / delta, 1
+  end
+end
+
+local function slab(x, y, dx, dy, left, top, right, bottom, inclusive)
+  local tx, exitX, nx = axis(x, dx, left, right, inclusive)
+  if not tx then
+    return nil
+  end
+  local ty, exitY, ny = axis(y, dy, top, bottom, inclusive)
+  if not ty then
+    return nil
+  end
+  local enter, exit = max(tx, ty), min(exitX, exitY)
+  if
+    enter > 1
+    or exit < 0
+    or (inclusive and enter > exit)
+    or (not inclusive and (enter >= exit or exit <= 0))
+  then
+    return nil
+  end
+  if enter < 0 then
+    if inclusive then
+      return 0, 0, 0
+    end
+    return nil
+  end
+  if tx >= ty then
+    -- At a corner either face can support a slide. Keep the alternative
+    -- until we know whether a neighbouring tile supplies a flat face.
+    return enter, nx, 0, tx == ty and ny or nil
+  end
+  return enter, 0, ny
+end
+
+local function sweep(x, y, width, height, dx, dy, other)
+  local left, top = other.x - width, other.y - height
+  local right, bottom = other.x + other.width, other.y + other.height
+  -- Adding the size and subtracting it back need not round identically.
+  -- Honour exact contact expressed with either edge of the moving box.
+  if x + width == other.x then
+    left = x
+  end
+  if y + height == other.y then
+    top = y
+  end
+  if x > left and x < right and y > top and y < bottom then
+    -- Resolve initial penetration by the shortest translation. Horizontal
+    -- wins exact ties, which keeps this choice stable across runs.
+    local dl, dr, dt, db = left - x, right - x, top - y, bottom - y
+    local px = abs(dl) <= abs(dr) and dl or dr
+    local py = abs(dt) <= abs(db) and dt or db
+    if abs(px) <= abs(py) then
+      return 0, px < 0 and -1 or 1, 0, true
+    end
+    return 0, 0, py < 0 and -1 or 1, true
+  end
+  local time, nx, ny, cornerY = slab(x, y, dx, dy, left, top, right, bottom, false)
+  if time then
+    return time, nx, ny, false, cornerY
+  end
+end
+
+function Collision.new(options)
+  assert(
+    type(options) == "table" and type(options.layers) == "table",
+    "collision needs a layers array"
+  )
+  local size = options.cellSize or 64
+  assert(finite(size) and size > 0, "collision cellSize must be finite and positive")
+  local layerSet = {}
+  for _, layer in ipairs(options.layers) do
+    assert(
+      type(layer) == "string" and layer ~= "" and not layerSet[layer],
+      "collision layers must be unique names"
+    )
+    layerSet[layer] = true
+  end
+  assert(next(layerSet), "collision needs at least one layer")
+  local world = setmetatable({
+    layerSet = layerSet,
+    cellSize = size,
+    items = {},
+    grid = {},
+    large = {},
+    sensorHistory = {},
+    candidates = {},
+    sweepHits = {},
+    count = 0,
+    cellCount = 0,
+    largeCount = 0,
+    nextId = 0,
+    stamp = 0,
+    moveStamp = 0,
+    closed = false,
+  }, World)
+  if options.initial then
+    for _, spec in ipairs(options.initial) do
+      world:add(spec)
+    end
+  end
+  return world
+end
+
+function World:add(spec)
+  requireOpen(self)
+  rect(spec.x, spec.y, spec.width, spec.height)
+  assert(self.layerSet[spec.layer], "unknown collision layer: " .. tostring(spec.layer))
+  assert(spec.owner ~= nil, "collision owner is required")
+  assert(spec.sensor == nil or type(spec.sensor) == "boolean", "sensor must be a boolean")
+  self.nextId = self.nextId + 1
+  local collider = {
+    id = self.nextId,
+    x = spec.x,
+    y = spec.y,
+    width = spec.width,
+    height = spec.height,
+    layer = spec.layer,
+    owner = spec.owner,
+    sensor = spec.sensor == true,
+  }
+  insertIndex(
+    self,
+    collider,
+    gridRange(self, spec.x, spec.y, spec.x + spec.width, spec.y + spec.height, MAX_GRID_CELLS)
+  )
+  self.items[collider] = true
+  self.count = self.count + 1
+  return collider
+end
+
+function World:contains(collider)
+  return self.items[collider] == true
+end
+
+function World:remove(collider)
+  if not self.items[collider] then
+    return false
+  end
+  removeIndex(self, collider)
+  self.items[collider] = nil
+  self.sensorHistory[collider] = nil
+  if collider.sensor then
+    -- Destruction ends the relationship immediately without retaining the
+    -- removed owner for a future poll.
+    for _, history in pairs(self.sensorHistory) do
+      history[collider] = nil
+    end
+  end
+  self.count = self.count - 1
+  return true
+end
+
+-- Teleport or resize explicitly; move() is the swept operation.
+function World:update(collider, x, y, width, height)
+  requireCollider(self, collider)
+  width, height = width or collider.width, height or collider.height
+  rect(x, y, width, height)
+  relocate(self, collider, x, y, width, height)
+end
+
+function World:queryRect(x, y, width, height, filter, out)
+  requireOpen(self)
+  rect(x, y, width, height)
+  validateFilter(self, filter)
+  out = out or {}
+  local found = candidates(self, x, y, x + width, y + height)
+  local count = 0
+  for _, other in ipairs(found) do
+    if matches(other, filter) and overlaps(x, y, width, height, other) then
+      count = count + 1
+      out[count] = other
+    end
+  end
+  clearArray(found)
+  clearArray(out, count + 1)
+  if count > 1 then
+    table.sort(out, compareId)
+  end
+  return out
+end
+
+function World:queryPoint(x, y, filter, out)
+  requireOpen(self)
+  point(x, y)
+  validateFilter(self, filter)
+  out = out or {}
+  local found = candidates(self, x, y, x, y)
+  local count = 0
+  for _, other in ipairs(found) do
+    if
+      matches(other, filter)
+      and x >= other.x
+      and x <= other.x + other.width
+      and y >= other.y
+      and y <= other.y + other.height
+    then
+      count = count + 1
+      out[count] = other
+    end
+  end
+  clearArray(found)
+  clearArray(out, count + 1)
+  if count > 1 then
+    table.sort(out, compareId)
+  end
+  return out
+end
+
+function World:querySegment(x1, y1, x2, y2, filter, out)
+  requireOpen(self)
+  point(x1, y1)
+  point(x2, y2)
+  local dx, dy = x2 - x1, y2 - y1
+  point(dx, dy)
+  validateFilter(self, filter)
+  out = out or {}
+  local found = candidates(self, min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+  local count = 0
+  for _, other in ipairs(found) do
+    if matches(other, filter) then
+      local time, nx, ny =
+        slab(x1, y1, dx, dy, other.x, other.y, other.x + other.width, other.y + other.height, true)
+      if time then
+        count = count + 1
+        local hit = out[count] or {}
+        hit.collider, hit.time, hit.normalX, hit.normalY = other, time, nx, ny
+        hit.x, hit.y = x1 + dx * time, y1 + dy * time
+        out[count] = hit
+      end
+    end
+  end
+  clearArray(found)
+  clearArray(out, count + 1)
+  if count > 1 then
+    table.sort(out, compareHits)
+  end
+  return out
+end
+
+local function responseFor(collider, other, options)
+  local response = options and options.responses and options.responses[other.layer]
+    or options and options.response
+    or "slide"
+  if (collider.sensor or other.sensor) and response ~= "ignore" then
+    return "cross"
+  end
+  return response
+end
+
+local function findSweeps(world, collider, x, y, dx, dy, options)
+  local width, height = collider.width, collider.height
+  local found = candidates(
+    world,
+    min(x, x + dx),
+    min(y, y + dy),
+    max(x + width, x + dx + width),
+    max(y + height, y + dy + height)
+  )
+  local hits = world.sweepHits
+  local count = 0
+  for _, other in ipairs(found) do
+    if other ~= collider and matches(other, options) then
+      local response = responseFor(collider, other, options)
+      if response ~= "ignore" then
+        local time, nx, ny, overlapping, cornerY = sweep(x, y, width, height, dx, dy, other)
+        if time then
+          count = count + 1
+          local hit = hits[count] or {}
+          hit.collider, hit.time, hit.normalX, hit.normalY = other, time, nx, ny
+          hit.cornerY, hit.overlap, hit.response = cornerY, overlapping, response
+          hits[count] = hit
+        end
+      end
+    end
+  end
+  clearArray(found)
+  clearArray(hits, count + 1)
+  if count > 1 then
+    table.sort(hits, compareHits)
+  end
+  return hits
+end
+
+-- Resolve all solids at the first reachable time together. A tile corner
+-- meeting a flat floor or wall shares that face instead of blocking travel
+-- along the seam. Two independent faces constrain both axes.
+local function blockingFaces(hits)
+  local time, faceX, faceY, corner
+  local stop = false
+  for _, hit in ipairs(hits) do
+    if time and hit.time > time then
+      break
+    end
+    if hit.response ~= "cross" then
+      time = hit.time
+      stop = stop or hit.response == "stop"
+      if hit.cornerY then
+        corner = hit
+      elseif hit.normalX ~= 0 then
+        faceX = faceX or hit
+      else
+        faceY = faceY or hit
+      end
+    end
+  end
+  if not faceX and not faceY then
+    faceX = corner
+  end
+  return time, faceX, faceY, stop
+end
+
+function World:move(collider, goalX, goalY, options, out)
+  requireCollider(self, collider)
+  rect(goalX, goalY, collider.width, collider.height)
+  validateFilter(self, options)
+  if options then
+    assert(not options.response or responses[options.response], "unknown collision response")
+    if options.responses then
+      for layer, response in pairs(options.responses) do
+        assert(self.layerSet[layer], "unknown collision layer: " .. tostring(layer))
+        assert(responses[response], "unknown collision response")
+      end
+    end
+  end
+  out = out or {}
+  local x, y = collider.x, collider.y
+  local dx, dy = goalX - x, goalY - y
+  point(dx, dy)
+  local elapsed, remaining = 0, 1
+  local count = 0
+  self.moveStamp = self.moveStamp + 1
+  local stamp = self.moveStamp
+  for _ = 1, MAX_SLIDES do
+    local hits = findSweeps(self, collider, x, y, dx, dy, options)
+    local stopTime, faceX, faceY, stop = blockingFaces(hits)
+    for _, hit in ipairs(hits) do
+      if stopTime and hit.time > stopTime then
+        break
+      end
+      -- Multiple slide legs can meet the same sensor or solid. Report each
+      -- collider once, ordered by its first reachable contact.
+      if hit.collider._reported ~= stamp then
+        hit.collider._reported = stamp
+        count = count + 1
+        local contact = out[count] or {}
+        contact.collider, contact.time = hit.collider, elapsed + remaining * hit.time
+        if hit.cornerY and not faceX and faceY and hit.response ~= "cross" then
+          contact.normalX, contact.normalY = 0, hit.cornerY
+        else
+          contact.normalX, contact.normalY = hit.normalX, hit.normalY
+        end
+        contact.response, contact.overlap = hit.response, hit.overlap
+        out[count] = contact
+      end
+    end
+    if not stopTime then
+      x, y = x + dx, y + dy
+    else
+      -- Snap constrained coordinates to the actual faces. Multiplication
+      -- by the hit fraction can round past a wall on the following tick.
+      if faceX then
+        local other = faceX.collider
+        x = faceX.normalX < 0 and other.x - collider.width or other.x + other.width
+        if dx * faceX.normalX < 0 then
+          dx = 0
+        end
+      else
+        x = x + dx * stopTime
+      end
+      if faceY then
+        local other = faceY.collider
+        y = faceY.normalY < 0 and other.y - collider.height or other.y + other.height
+        if dy * faceY.normalY < 0 then
+          dy = 0
+        end
+      else
+        y = y + dy * stopTime
+      end
+      local rest = 1 - stopTime
+      dx, dy = dx * rest, dy * rest
+      elapsed = elapsed + remaining * stopTime
+      remaining = remaining * rest
+    end
+    -- Retain scratch records but never retain removed owners in scratch.
+    for _, hit in ipairs(hits) do
+      hit.collider = nil
+    end
+    local overlap = (faceX and faceX.overlap) or (faceY and faceY.overlap)
+    if not stopTime or stop or (dx == 0 and dy == 0 and not overlap) then
+      break
+    end
+  end
+  clearArray(out, count + 1)
+  if count > 1 then
+    table.sort(out, compareHits)
+  end
+  rect(x, y, collider.width, collider.height)
+  relocate(self, collider, x, y, collider.width, collider.height)
+  return x, y, out
+end
+
+local function compareSensorEvents(a, b)
+  return a.sensor.id < b.sensor.id
+end
+
+-- Poll overlap transitions after moving the objects for a simulation tick.
+-- A sensor passed through in one sweep is also reported by move().
+function World:sensorEvents(collider, filter, out)
+  requireCollider(self, collider)
+  validateFilter(self, filter)
+  out = out or {}
+  local previous = self.sensorHistory[collider] or {}
+  self.sensorHistory[collider] = previous
+  local found = candidates(
+    self,
+    collider.x,
+    collider.y,
+    collider.x + collider.width,
+    collider.y + collider.height
+  )
+  local currentStamp = self.stamp
+  local count = 0
+  for _, other in ipairs(found) do
+    if
+      other ~= collider
+      and other.sensor
+      and matches(other, filter)
+      and overlaps(collider.x, collider.y, collider.width, collider.height, other)
+    then
+      if not previous[other] then
+        count = count + 1
+        local event = out[count] or {}
+        event.sensor, event.kind = other, "enter"
+        out[count] = event
+      end
+      previous[other] = currentStamp
+    end
+  end
+  clearArray(found)
+  for sensor, stamp in pairs(previous) do
+    if stamp ~= currentStamp then
+      previous[sensor] = nil
+      count = count + 1
+      local event = out[count] or {}
+      event.sensor, event.kind = sensor, "exit"
+      out[count] = event
+    end
+  end
+  clearArray(out, count + 1)
+  if count > 1 then
+    table.sort(out, compareSensorEvents)
+  end
+  return out
+end
+
+function World:inspect()
+  return { colliders = self.count, cells = self.cellCount, large = self.largeCount }
+end
+
+function World:drawDebug()
+  requireOpen(self)
+  love.graphics.push("all")
+  for collider in pairs(self.items) do
+    if collider.sensor then
+      love.graphics.setColor(1, 0.78, 0.25, 0.85)
+    else
+      love.graphics.setColor(0.25, 0.9, 0.85, 0.85)
+    end
+    love.graphics.rectangle("line", collider.x, collider.y, collider.width, collider.height)
+  end
+  love.graphics.pop()
+end
+
+function World:clear()
+  self.items, self.grid, self.large, self.sensorHistory = {}, {}, {}, {}
+  clearArray(self.candidates)
+  clearArray(self.sweepHits)
+  self.count, self.cellCount, self.largeCount = 0, 0, 0
+end
+
+function World:close()
+  if not self.closed then
+    self.closed = true
+    self:clear()
+  end
+end
+
+return Collision

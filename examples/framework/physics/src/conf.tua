@@ -1,0 +1,10 @@
+function love.conf(t)
+  t.identity = "tua-physics-workshop"
+  local window = t.window
+  if window then
+    window.title = "Physics Workshop"
+    window.width = 800
+    window.height = 480
+    window.vsync = 1
+  end
+end

@@ -45,6 +45,10 @@ guides cannot silently omit an example.
   [Priority queues guide](../../docs/priority-queues.md) and the playable
   `examples/games/grid-tactics`.
 
+- `src/collision.tua` demonstrates typed swept movement, ECS owner removal and
+  native physics registration. See [Collision and physics](../../docs/collision/index.md)
+  and the playable [collision](../framework/collision) and [physics](../framework/physics) workshops.
+
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
   See the [Resources guide](../../docs/resources.md) and playable `examples/framework/resources`.
 

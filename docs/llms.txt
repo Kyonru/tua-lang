@@ -397,6 +397,43 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   numbers, not NaN. There is no decrease-key or remove: push again and skip
   stale entries. Runtime `tuapriorityqueue` is bundled only when referenced.
 
+- `Collision.new(options)` creates an independent portable swept-AABB
+  `CollisionWorld<L, O>`. Declare layer literals and owner type with
+  `local options: CollisionOptions<Layer, Owner> = { layers = {...} }`.
+  Add `CollisionSpec` records with top-left x/y, positive width/height,
+  layer, non-nil owner and optional sensor. The read-only collider handle
+  is updated through `world:update(collider, x, y, width?, height?)` or
+  `world:move(collider, goalX, goalY, options?, out?)`. Move returns
+  actual x, actual y and typed `CollisionHit` records. The default
+  response slides along solids; stop, cross and ignore are supported,
+  and sensors cross unless excluded. Use optional filter layers, ignore,
+  includeSensors and per-layer responses. `queryRect`, `queryPoint` and
+  `querySegment` accept filters and reusable output arrays. Poll
+  `sensorEvents(collider, filter?, out?)` after a tick for overlap
+  enter/exit events; movement reports transient crossings. Remove indexed
+  bounds when destroying an owner. `inspect()` gives counts,
+  `drawDebug()` uses LÖVE, and `clear()` / `close()` release histories.
+  The solver uses AABBs and sequential moves; use native Physics for
+  exact circles/polygons and dynamic rigid bodies. Runtime `tuacollision`
+  is bundled only when referenced.
+
+- `Physics.new(options)` is LÖVE-only. Declare
+  `PhysicsOptions<Layer, Owner>` with 1–16 layer names, optional gravity
+  and optional onContact/preSolve callbacks. Use `physics.native` for
+  stock LÖVE bodies, fixtures and joints. Register a fixture with
+  `physics:register(fixture, { layer = ..., owner = ..., collidesWith = ..., sensor = ... })`.
+  Layer masks use native categories, and a registered collider retains its
+  typed owner and fixture. `physics:step(dt, out?)` returns registered
+  enter/exit contacts after the native world unlocks. onContact is
+  post-step; preSolve receives a native Contact while the world is locked.
+  Use `physics:defer(callback)` for mutations from preSolve. Remove a
+  registered fixture with `remove(collider)`, destroy a body and unregister
+  its fixtures with `destroyBody(body)`, and close the owned world with
+  `close()`. Do not replace the integration's native callbacks or step
+  the native world independently. Use `inspect()` and `drawDebug()` for
+  diagnostics. Runtime `tuaphysics` is bundled only when referenced in
+  LÖVE projects.
+
 - `Timer.new()` creates an independent `TimerGroup`. Use `group:after(delay, fn)`,
   `group:every(interval, fn, count?)`, `group:during(duration, step, complete?)`,
   `group:script(function(wait) ... end)`, `update(dt)`, `count`, `clear`,

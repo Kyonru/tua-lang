@@ -36,6 +36,15 @@ capabilities when they fit the workflow.
 
 ## F5 · Collision and physics {#f5-collision-and-physics}
 
+**Implemented, with local qualification.** [Collision and Physics](../collision/index.md)
+provide an independent portable kinematic world and a thin LÖVE native
+integration. Both have typed layers and owners, opt-in runtime inclusion,
+reusable outputs, debug drawing and explicit cleanup. The AABB shape
+profile is intentional; exact circles, polygons and rigid-body behavior
+are available from native physics. Further lightweight shapes remain a
+follow-up only if a representative game requires them.
+
+
 **References:** [Bump.lua](https://github.com/kikito/bump.lua) for lightweight
 swept axis-aligned collision and [Windfield](https://github.com/a327ex/windfield)
 for collision classes, contact events and an approachable LÖVE physics interface.
@@ -66,6 +75,53 @@ rigid-body example and ECS/non-ECS object removal. Validate tunneling cases with
 the advertised shape profiles, teardown, contact mutation, deterministic query
 ordering where promised, native host behavior and fixed-step costs. Compare
 against the reference approaches before committing to optimizations.
+
+### Local qualification
+
+- [x] Typed layer and owner contracts, implicit and explicit imports,
+  absent-runtime and local-shadow checks, and editor completion and hover.
+- [x] Swept AABB movement, slide and stop responses, sensor pass-through,
+  point/rectangle/segment queries, reusable arrays, initial penetration,
+  deterministic ordering and bounded work.
+- [x] LÖVE fixture registration, named masks, sensor enter/exit, native joints,
+  post-step delivery and locked-world deferred mutation.
+- [x] Playable top-down/platformer and rigid-body workshops, with native
+  replay checks and ECS owner removal in the collision workshop.
+- [ ] Extend native host qualification to the remaining release platforms
+  through the normal CI and release workflows.
+
+The prototype includes a [matched collision benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/collision.lua).
+It exercises 1,000 independent lanes with 2,000 colliders and compares
+game-controlled sweeps, rectangle queries and segment queries against
+Bump.lua 3.1.7 at revision
+[`95d9e40b`](https://github.com/kikito/bump.lua/tree/95d9e40b8aee295fc9d9b78ca214a829d6c21555).
+The benchmark uses caller-owned reusable outputs for Tua and Bump's
+ordinary allocated result arrays. From the repository root, run
+`TUA_BUMP_REFERENCE=/path/to/bump.lua love benchmarks/collision-love`
+with the pinned reference downloaded separately.
+
+On local macOS Apple silicon, stock LÖVE 11.5 with LuaJIT
+2.1.1700008891 (JIT compilation disabled), two runs of the revised solver
+gave the following range of median CPU times. Each median covers five
+samples of 25 batches. Allocation measurements use a single warmed batch.
+
+| Workload (1,000 operations) | Tua | Bump.lua | Tua allocated with GC stopped | Bump allocated |
+| --- | ---: | ---: | ---: | ---: |
+| Move and reset | 6.136–8.181 ms | 8.166–8.399 ms | 0.3 KiB | 1,882.6 KiB |
+| Rectangle query | 1.453–1.991 ms | 0.882–1.327 ms | 0.1 KiB | 195.3 KiB |
+| Segment query with hit coordinates | 2.358–2.588 ms | 2.901–4.041 ms | 0.1 KiB | 945.2 KiB |
+
+The seeded comparison also matched Bump's resolved positions for 4,099
+stop and 4,099 slide sweeps from non-overlapping starting poses. The native
+steady-state benchmark with 400 dynamic bodies at 120 Hz measured 0.394–0.451 ms
+per raw LÖVE tick and 0.361–0.479 ms per typed Physics tick, with matching position
+checksums.
+
+These are application-independent, matched synthetic workloads and measure
+CPU time, not full game frame time; results vary by host and scene
+density. They establish the benefit of reusing query storage on this
+workload, with no universal performance claim.
+
 
 ## F6 · Prefabs and level integration {#f6-prefabs-and-level-integration}
 

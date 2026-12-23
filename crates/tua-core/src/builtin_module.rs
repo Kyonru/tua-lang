@@ -199,6 +199,22 @@ pub(crate) const PRIORITY_QUEUE: BuiltinModule = BuiltinModule {
     documentation: "Create a queue with `PriorityQueue.new()`. `queue:push(item, priority)` adds an item; `queue:pop()` removes the item with the lowest priority, and equal priorities leave in the order they were added.",
 };
 
+pub(crate) const COLLISION: BuiltinModule = BuiltinModule {
+    name: "Collision",
+    runtime: "tuacollision",
+    source: include_str!("../../../vendor/runtime/tuacollision.lua"),
+    summary: "portable swept axis-aligned collision",
+    documentation: "Create a collision world with `Collision.new({ layers = {...} })`. Add typed bounds and owners, move through solid and sensor geometry, and reuse output arrays for overlaps, segment queries and sensor transitions.",
+};
+
+pub(crate) const PHYSICS: BuiltinModule = BuiltinModule {
+    name: "Physics",
+    runtime: "tuaphysics",
+    source: include_str!("../../../vendor/runtime/tuaphysics.lua"),
+    summary: "typed LÖVE rigid-body ownership and contact delivery",
+    documentation: "Create a native physics world with `Physics.new({ layers = {...} })`. Register stock LÖVE fixtures with typed owners and named masks, then step the world and consume contact events after the native lock is released.",
+};
+
 pub(crate) const ASSETS: BuiltinModule = BuiltinModule {
     name: "Assets",
     runtime: "tuaassets",
@@ -228,6 +244,8 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     HEX,
     GRID,
     PRIORITY_QUEUE,
+    COLLISION,
+    PHYSICS,
     ASSETS,
     SHOVE,
     PGM,

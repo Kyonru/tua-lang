@@ -183,6 +183,12 @@ jobs:
       - name: Replay the grid tactics example
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/games/grid-tactics --tua target/debug/tua --love /usr/bin/love --scenario examples/games/grid-tactics/tests/replay.lua --frames 230 --fps 60 --output target/native-grid-tactics-replay
+      - name: Replay swept collision and native physics workshops
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run --auto-servernum env ALSOFT_DRIVERS=null TUA_TEST_LOVE_RUNTIME=1 TUA_LOVE_BIN=/usr/bin/love cargo test -p tua-cli --test physics
+          xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/framework/collision --tua target/debug/tua --love /usr/bin/love --scenario examples/framework/collision/tests/replay.lua --frames 420 --fps 60 --seed 71 --output target/native-collision-replay
+          xvfb-run --auto-servernum python3 scripts/love_replay.py --project examples/framework/physics --tua target/debug/tua --love /usr/bin/love --scenario examples/framework/physics/tests/replay.lua --frames 220 --fps 60 --seed 71 --output target/native-physics-replay
       - name: Test native Busted example
         if: runner.os == 'Linux'
         working-directory: examples/tooling/unit-testing
