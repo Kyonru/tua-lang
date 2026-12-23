@@ -514,10 +514,11 @@ mod tests {
 
     #[test]
     fn entity_tracks_its_pivot_and_checks_mapped_fields() {
-        let level: Level = serde_json::from_value(json!({
+        let mut level: Level = serde_json::from_value(json!({
             "version":1,"width":3,"height":2,"origin":{"x":-3,"z":11},"unitsPerCell":2
         }))
         .unwrap();
+        super::super::resolve_grid(&mut level, None).unwrap();
         let grid = Grid {
             size: 16,
             width: 3,

@@ -189,6 +189,8 @@ The image can be:
 
 Ship the PNG rather than baking heights into Lua. On a Mac, LÖVE decodes a 1025 × 1025 16-bit PNG in about 8 ms, five times faster than `PGM.decode`. The same map as a Lua table is several times larger, and a generated Lua source over 1 MiB fails to build.
 
+To place objects over the same ground in LDtk, give the PNG to the [level importer](../level-authoring.md#shape-the-ground-with-a-height-map) as its `heightMap`. The grid's size, origin and height range then come from its manifest.
+
 ### Choose how hard the terrain steps
 
 `terrace = { step, hardness, base }` raises shelves every `step` world units above `base`. `hardness` decides how the ground rises from one shelf to the next:

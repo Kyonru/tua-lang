@@ -116,6 +116,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   `cliffAngle`, a painted PNG stretched over the map, or a speckle that picks
   the same facets on every platform. The island example's ground colors and
   trail now come from these settings and a painted PNG.
+- The level importer reads PNG height maps, at 8 or 16 bits. A height map
+  sets the grid's size, one pixel per corner, so the manifest can leave out
+  `width` and `height`, and a grid without an `origin` is centered as
+  `Scene3D.heightmap` centers it. A PNG ships beside the generated module, and
+  `level.heightMap` gives its path and height range for `Scene3D.heightmap`.
+  `level-info.txt` reports the lowest and highest corner heights.
 - Add `pond:setTerrain(field)`, which has a water surface measure its depths,
   foam and ripples over another heightfield. Under `tua dev`, saving the
   island example's height or paint image now reshapes the running island in

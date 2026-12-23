@@ -126,7 +126,10 @@ own commit.
 ### 4. Placement in LDtk
 
 - The level importer accepts a PNG `heightMap` and takes the grid size from
-  the image instead of repeating it in the manifest.
+  the image instead of repeating it in the manifest. (Implemented: the PNG
+  ships beside the generated module, `level.heightMap` gives its path and
+  range, and a grid without an `origin` is centered as Scene3D centers a
+  height map.)
 - It writes a shaded preview of the terrain, water and ground bands at the
   LDtk level's pixel size, for use as the level background. It checks the LDtk
   level size and states the exact size to set on a mismatch.

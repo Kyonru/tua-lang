@@ -10738,6 +10738,64 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
     }
 }
 
+// A PNG height map gives the grid its size, and the game decodes it at load
+// from beside the generated module.
+#[test]
+fn a_png_height_map_ships_beside_the_level_module() {
+    let dir = TempDir::new("png-height-level");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='isle'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/isle'\n")).unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local isle = require('generated.isle.level')\nlocal map = isle.heightMap\nassert(map.image == 'generated/isle/height.png', map.image)\nassert(map.low == -2 and map.high == 6)\nassert(isle.width == 4 and isle.height == 2)\nassert(isle.origin.x == -2 and isle.origin.z == -1)\nlocal ok, message = pcall(isle.corner, isle, 0, 0)\nassert(not ok and string.find(tostring(message), 'Scene3D.heightmap', 1, true))\nprint('png level ok')\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("maps/isle.json"),
+        r#"{"version":1,"unitsPerCell":1,"heightMap":{"source":"height.png","min":-2,"max":6}}"#,
+    )
+    .unwrap();
+    let file = fs::File::create(root.join("maps/height.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 5, 3);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Sixteen);
+    let samples: Vec<u8> = (0..15u16).flat_map(|i| (i * 4369).to_be_bytes()).collect();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&samples)
+        .unwrap();
+
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read(root.join("maps/height.png")).unwrap(),
+        fs::read(root.join("build/generated/isle/height.png")).unwrap(),
+        "the build ships the height image beside the module"
+    );
+    let report = fs::read_to_string(root.join("src/generated/isle/level-info.txt")).unwrap();
+    assert!(
+        report.contains("Grid 4 x 2, 1 world units/cell, origin (-2, -1)")
+            && report.contains("heightMap: height.png, 16-bit PNG (-2 to 6)"),
+        "{report}"
+    );
+    if let Some(lua) = working_lua_runtime() {
+        let run = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stdout).contains("png level ok"));
+    }
+}
+
 #[test]
 fn authored_paths_sample_world_distance_and_skip_duplicate_points() {
     let temp = TempDir::new("authored-paths");

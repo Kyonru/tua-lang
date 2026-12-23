@@ -3,6 +3,10 @@ local function placements(_, prefab: string): Placements
   return groups[prefab] or empty
 end
 local function corner(_, column: number, row: number)
+  assert(
+    heightMap == nil,
+    "this level's heights are a PNG: load level.heightMap.image with Scene3D.heightmap"
+  )
   assert(column == math.floor(column) and column >= 0 and column <= width, "invalid corner column")
   assert(row == math.floor(row) and row >= 0 and row <= height, "invalid corner row")
   return {
@@ -17,6 +21,7 @@ return {
   height = height,
   unitsPerCell = spacing,
   origin = { x = originX, z = originZ },
+  heightMap = heightMap,
   placements = placements,
   path = path,
   corner = corner,

@@ -32,6 +32,94 @@ pub(super) struct HeightMap {
     pub(super) max: f64,
 }
 
+/// A PNG height map stays an image: the game decodes it at load, so the bake
+/// copies it beside the generated module instead of writing its heights out.
+pub(super) struct HeightImage {
+    pub(super) path: PathBuf,
+    pub(super) min: f64,
+    pub(super) max: f64,
+    pub(super) bits: u8,
+    /// World heights of the corners, row by row, for checks and previews.
+    pub(super) rows: Vec<Vec<f64>>,
+}
+
+/// The red channel of each pixel, and the bit depth it was stored at.
+fn decode_heights(path: &Path) -> Result<(usize, usize, u8, Vec<u16>), String> {
+    let mut decoder = png::Decoder::new(File::open(path).map_err(|e| e.to_string())?);
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let size = reader.output_buffer_size();
+    if size > 64 * 1024 * 1024 {
+        return Err("height map exceeds 64 MiB decoded".into());
+    }
+    let mut bytes = vec![0; size];
+    let info = reader.next_frame(&mut bytes).map_err(|e| e.to_string())?;
+    let (bits, step) = match info.bit_depth {
+        png::BitDepth::Sixteen => (16, 2),
+        _ => (8, 1),
+    };
+    let red = bytes[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples() * step)
+        .map(|pixel| match step {
+            2 => u16::from_be_bytes([pixel[0], pixel[1]]),
+            _ => u16::from(pixel[0]),
+        })
+        .collect();
+    Ok((info.width as usize, info.height as usize, bits, red))
+}
+
+/// Read the height map, if there is one, and return its size in pixels: one
+/// pixel per grid corner. A PGM becomes baked corner heights, and a PNG stays
+/// an image for the game to decode.
+pub(super) fn heights(
+    level: &mut Level,
+    root: &Path,
+    inputs: &[PathBuf],
+) -> Result<Option<(usize, usize)>, String> {
+    let Some(map) = level.height_map.take() else {
+        return Ok(None);
+    };
+    if level.corner_heights.is_some() || map.min > map.max || !(map.max - map.min).is_finite() {
+        return Err(
+            "heightMap needs an ordered finite range and exclusive ownership of corner heights"
+                .into(),
+        );
+    }
+    let path = resolve(root, &map.source, inputs)?;
+    let scale = |value: f64, top: f64| map.min + (map.max - map.min) * (value / top);
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+    {
+        let (width, height, bits, red) =
+            decode_heights(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let top = if bits == 16 { 65535.0 } else { 255.0 };
+        let rows = red
+            .chunks(width.max(1))
+            .map(|row| row.iter().map(|&v| scale(f64::from(v), top)).collect())
+            .collect();
+        level.height_image = Some(HeightImage {
+            path,
+            min: map.min,
+            max: map.max,
+            bits,
+            rows,
+        });
+        return Ok(Some((width, height)));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut rows = Vec::<Vec<f64>>::new();
+    let (width, height, _) = super::super::pgm::decode(&bytes, |i, _, width, max, v| {
+        if i % width == 0 {
+            rows.push(Vec::new());
+        }
+        rows.last_mut().unwrap().push(scale(v as f64, max as f64));
+    })
+    .map_err(|e| format!("{}: {e}", path.display()))?;
+    level.corner_heights = Some(rows);
+    Ok(Some((width, height)))
+}
+
 pub(super) fn resolve(root: &Path, source: &str, inputs: &[PathBuf]) -> Result<PathBuf, String> {
     if !Path::new(source)
         .components()
@@ -178,35 +266,6 @@ pub(super) fn read(level: &mut Level, root: &Path, inputs: &[PathBuf]) -> Result
         if let Some(layer) = layer {
             paint(level, layer, name, root, inputs, &mut legend)?;
         }
-    }
-    if let Some(map) = level.height_map.take() {
-        if level.corner_heights.is_some() || map.min > map.max || !(map.max - map.min).is_finite() {
-            return Err(
-                "heightMap needs an ordered finite range and exclusive ownership of corner heights"
-                    .into(),
-            );
-        }
-        let path = resolve(root, &map.source, inputs)?;
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut rows = Vec::<Vec<f64>>::new();
-        let (width, height, _) = super::super::pgm::decode(&bytes, |i, _, width, max, v| {
-            if i % width == 0 {
-                rows.push(Vec::new());
-            }
-            rows.last_mut()
-                .unwrap()
-                .push(map.min + (map.max - map.min) * (v as f64 / max as f64));
-        })
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-        if width as u64 != u64::from(level.width) + 1
-            || height as u64 != u64::from(level.height) + 1
-        {
-            return Err(format!(
-                "{}: expected one PGM sample per grid corner",
-                path.display()
-            ));
-        }
-        level.corner_heights = Some(rows);
     }
     Ok(legend)
 }

@@ -14,8 +14,20 @@ use std::path::{Path, PathBuf};
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Level {
     version: u32,
+    /// Cells across and down. A height map gives them, one pixel per corner.
+    #[serde(rename = "width")]
+    given_width: Option<u32>,
+    #[serde(rename = "height")]
+    given_height: Option<u32>,
+    #[serde(skip)]
     width: u32,
+    #[serde(skip)]
     height: u32,
+    /// The grid's upper-left corner. Without one, the grid is centered on the
+    /// world origin, as Scene3D centers a height map.
+    #[serde(rename = "origin")]
+    given_origin: Option<Origin>,
+    #[serde(skip)]
     origin: Origin,
     units_per_cell: f64,
     #[serde(default)]
@@ -28,10 +40,12 @@ struct Level {
     #[serde(skip)]
     paths: BTreeMap<String, Vec<[f64; 2]>>,
     height_map: Option<paint::HeightMap>,
+    #[serde(skip)]
+    height_image: Option<paint::HeightImage>,
     corner_heights: Option<Vec<Vec<f64>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Origin {
     x: f64,
@@ -65,18 +79,60 @@ fn key(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b))
 }
 
-fn bake(
-    source: &[u8],
-    root: &Path,
-    inputs: &[PathBuf],
-) -> Result<(String, String, String), String> {
+/// Settle the grid's size and origin. A height map has one pixel per grid
+/// corner, so it gives the size; a size in the manifest must agree with it.
+fn resolve_grid(level: &mut Level, corners: Option<(usize, usize)>) -> Result<(), String> {
+    let (width, height) = match corners {
+        Some((columns, rows)) => {
+            if columns < 2 || rows < 2 {
+                return Err("heightMap needs at least 2 x 2 pixels, one per grid corner".into());
+            }
+            let cells = (
+                u32::try_from(columns - 1).map_err(|e| e.to_string())?,
+                u32::try_from(rows - 1).map_err(|e| e.to_string())?,
+            );
+            if level.given_width.is_some_and(|w| w != cells.0)
+                || level.given_height.is_some_and(|h| h != cells.1)
+            {
+                return Err(format!(
+                    "heightMap has {columns} x {rows} pixels, one per grid corner, which makes {} x {} cells: set width {} and height {}, or leave both out",
+                    cells.0, cells.1, cells.0, cells.1
+                ));
+            }
+            cells
+        }
+        None => match (level.given_width, level.given_height) {
+            (Some(width), Some(height)) => (width, height),
+            _ => return Err("width and height are required without a heightMap".into()),
+        },
+    };
+    if width == 0 || height == 0 || level.units_per_cell <= 0.0 {
+        return Err("width, height and unitsPerCell must be positive".into());
+    }
+    level.width = width;
+    level.height = height;
+    level.origin = level.given_origin.take().unwrap_or(Origin {
+        x: -f64::from(width) * level.units_per_cell / 2.0,
+        z: -f64::from(height) * level.units_per_cell / 2.0,
+    });
+    Ok(())
+}
+
+/// The generated module, the palette legend, the report and, for a PNG height
+/// map, the image to copy beside the module.
+type Baked = (String, String, String, Option<PathBuf>);
+
+fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String> {
     let mut level: Level = serde_json::from_slice(source).map_err(|e| e.to_string())?;
     if level.version != 1 {
         return Err(format!("unsupported level version {}", level.version));
     }
-    if level.width == 0 || level.height == 0 || level.units_per_cell <= 0.0 {
-        return Err("width, height and unitsPerCell must be positive".into());
-    }
+    let described = level
+        .height_map
+        .as_ref()
+        .map(|map| (map.source.clone(), map.min, map.max));
+    let corners = paint::heights(&mut level, root, inputs)?;
+    resolve_grid(&mut level, corners)?;
     if !(level.origin.x + f64::from(level.width) * level.units_per_cell).is_finite()
         || !(level.origin.z + f64::from(level.height) * level.units_per_cell).is_finite()
     {
@@ -91,11 +147,20 @@ fn bake(
             writeln!(report, "{role}: {}", layer.source).unwrap();
         }
     }
-    if let Some(map) = &level.height_map {
+    if let Some((source, min, max)) = &described {
+        let (kind, rows) = match &level.height_image {
+            Some(image) => (format!("{}-bit PNG", image.bits), &image.rows),
+            None => ("PGM".into(), level.corner_heights.as_ref().unwrap()),
+        };
+        let (low, high) = rows
+            .iter()
+            .flatten()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), &y| {
+                (low.min(y), high.max(y))
+            });
         writeln!(
             report,
-            "heightMap: {} ({} to {})",
-            map.source, map.min, map.max
+            "heightMap: {source}, {kind} ({min} to {max}), corners from {low:.2} to {high:.2}"
         )
         .unwrap();
     }
@@ -192,6 +257,15 @@ fn bake(
         level.width, level.height
     )
     .unwrap();
+    match &level.height_image {
+        Some(image) => writeln!(
+            module,
+            "-- The height image sits beside this module, in the folder of the name\n-- `require` gave it.\nlocal here = (string.gsub(string.gsub(tostring((...)), \"%.[^.]*$\", \"\"), \"%.\", \"/\"))\nlocal heightMap = {{ image = here .. \"/height.png\", low = {}, high = {} }}",
+            image.min, image.max
+        )
+        .unwrap(),
+        None => module.push_str("local heightMap = nil\n"),
+    }
     writeln!(
         module,
         "local originX, originZ, spacing = {}, {}, {}",
@@ -245,7 +319,8 @@ end\n",
         module.push_str("local function path(_, name: string)\n  error(\"unknown level path: \" .. name)\nend\n");
     }
     module.push_str(include_str!("level_loader.tua"));
-    Ok((module, legend, report))
+    let image = level.height_image.map(|image| image.path);
+    Ok((module, legend, report, image))
 }
 
 pub(super) fn execute(
@@ -273,9 +348,14 @@ pub(super) fn execute(
         )]
     };
     let source = fs::read(input).map_err(|e| fail(e.to_string()))?;
-    let (module, legend, report) = bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
+    let (module, legend, report, image) =
+        bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
     fs::write(output.join("level-info.txt"), report).map_err(|e| fail(e.to_string()))?;
     let mut outputs = vec!["level.tua".into(), "level-info.txt".into()];
+    if let Some(image) = image {
+        fs::copy(&image, output.join("height.png")).map_err(|e| fail(e.to_string()))?;
+        outputs.push("height.png".into());
+    }
     if !legend.is_empty() {
         fs::write(output.join("palette.txt"), legend).map_err(|e| fail(e.to_string()))?;
         outputs.push("palette.txt".into());
@@ -326,5 +406,109 @@ mod tests {
             .unwrap_err();
             assert!(err.contains(message), "{err}");
         }
+    }
+
+    /// Write a grayscale PNG of `columns` pixels per row.
+    fn gray_png(path: &std::path::Path, columns: u32, depth: png::BitDepth, samples: &[u16]) {
+        let rows = samples.len() as u32 / columns;
+        let mut encoder = png::Encoder::new(std::fs::File::create(path).unwrap(), columns, rows);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(depth);
+        let bytes: Vec<u8> = match depth {
+            png::BitDepth::Sixteen => samples.iter().flat_map(|v| v.to_be_bytes()).collect(),
+            _ => samples.iter().map(|&v| v as u8).collect(),
+        };
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&bytes)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_png_height_map_sets_the_grid_and_stays_an_image() {
+        let root = std::env::temp_dir().join(format!("tua-level-png-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let deep = root.join("deep.png");
+        let flat = root.join("flat.png");
+        gray_png(
+            &deep,
+            3,
+            png::BitDepth::Sixteen,
+            &[0, 65535, 0, 13107, 0, 0],
+        );
+        gray_png(&flat, 3, png::BitDepth::Eight, &[0, 255, 51, 0, 0, 0]);
+        let inputs = [deep.clone(), flat.clone()];
+        let manifest = |extra: serde_json::Value| {
+            let mut source = json!({
+                "version": 1, "unitsPerCell": 2,
+                "heightMap": {"source": "deep.png", "min": -1, "max": 9}
+            });
+            for (key, value) in extra.as_object().unwrap() {
+                source[key] = value.clone();
+            }
+            serde_json::to_vec(&source).unwrap()
+        };
+
+        // Three by two pixels are corners of a two by one grid, centered on
+        // the world origin. The heights stay in the image.
+        let (module, _, report, image) = bake(&manifest(json!({})), &root, &inputs).unwrap();
+        assert_eq!(image.as_deref(), Some(deep.as_path()));
+        assert!(module.contains("local width, height = 2, 1"), "{module}");
+        assert!(
+            module.contains("local originX, originZ, spacing = -2, -1, 2"),
+            "{module}"
+        );
+        assert!(
+            module.contains(
+                "local heightMap = { image = here .. \"/height.png\", low = -1, high = 9 }"
+            ),
+            "{module}"
+        );
+        assert!(
+            module.contains("local heights: { number } = {\n}"),
+            "{module}"
+        );
+        assert!(
+            report
+                .contains("heightMap: deep.png, 16-bit PNG (-1 to 9), corners from -1.00 to 9.00"),
+            "{report}"
+        );
+
+        // An 8-bit map scales its red channel by 255, and an origin and a
+        // matching size in the manifest are kept.
+        let (_, _, report, _) = bake(
+            &manifest(json!({
+                "width": 2, "height": 1, "origin": {"x": 4, "z": 5},
+                "heightMap": {"source": "flat.png", "min": 0, "max": 10}
+            })),
+            &root,
+            &inputs,
+        )
+        .unwrap();
+        assert!(
+            report.contains("8-bit PNG (0 to 10), corners from 0.00 to 10.00"),
+            "{report}"
+        );
+        assert!(report.contains("origin (4, 5)"), "{report}");
+
+        for (extra, message) in [
+            (
+                json!({"width": 3}),
+                "heightMap has 3 x 2 pixels, one per grid corner, which makes 2 x 1 cells: set width 2 and height 1, or leave both out",
+            ),
+            (
+                json!({"heightMap": null, "width": 2}),
+                "width and height are required without a heightMap",
+            ),
+            (
+                json!({"heightMap": {"source": "missing.png", "min": 0, "max": 1}}),
+                "declare \"missing.png\" in pipeline inputs",
+            ),
+        ] {
+            let err = bake(&manifest(extra), &root, &inputs).unwrap_err();
+            assert!(err.contains(message), "{err}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

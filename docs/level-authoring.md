@@ -15,7 +15,7 @@ in plain Lua with Scene3D disabled.
 | One post or tree per mark | [Painted props](#paint-props-scatter-cover-and-sample-height) | A prefab key and a position at the center of each marked cell |
 | A patch of reeds or wheat | [Painted cover](#paint-props-scatter-cover-and-sample-height) or an LDtk IntGrid | Deterministic placements inside each cell |
 | A named landmark or boat route | [LDtk entities and Point fields](#place-entities-and-draw-routes-in-ldtk) | An instance ID, optional heading and ordered waypoints |
-| The shape of the ground | [PGM corner samples](#convert-map-coordinates-to-world-positions) | World-space heights at the grid intersections |
+| The shape of the ground | [A PNG or PGM height map](#shape-the-ground-with-a-height-map) | A PNG to load with `Scene3D.heightmap`, or world-space heights at the grid intersections |
 
 ## Build the harbor example
 
@@ -108,9 +108,12 @@ file invalidates the level import.
 }
 ```
 
-The required fields are `version` (currently 1), positive integer `width` and
-`height` in cells, an `origin` with numeric `x` and `z`, and a positive
-`unitsPerCell`. Each cell is square. The remaining fields select sources.
+The required fields are `version` (currently 1) and a positive
+`unitsPerCell`. Each cell is square. Give the positive integer `width` and
+`height` in cells, unless a [height map](#shape-the-ground-with-a-height-map)
+gives them. The optional `origin`, with numeric `x` and `z`, is the grid's
+upper-left corner; without it the grid is centered on the world origin, as
+`Scene3D.heightmap` centers a map. The remaining fields select sources.
 The optional unsigned 32-bit `seed` defaults to zero.
 
 ## Paint props, scatter cover and sample height
@@ -120,14 +123,50 @@ The optional unsigned 32-bit `seed` defaults to zero.
 | `props` PNG | One pixel per cell. Each palette color maps to one prefab. | One placement at the cell center. Its ID is `props:column:row`. Moving the pixel changes the ID. |
 | `markers` array | Supply `id`, `prefab`, `column` and `row` per marker as an alternative to painted props. | The supplied ID follows the marker when you edit its cell. |
 | `cover` PNG | Map each palette color to a prefab and optional positive integer `count` (default 1). | The bake scatters that many placements in the cell. IDs are `cover:column:row:index`, starting at index 0. |
-| `heightMap` | Supply a P2 (ASCII) or P5 (binary) PGM, plus numeric world heights `min` and `max`. | One Y sample per **corner**, so the image is one column wider and one row taller than the cell grid. |
-| `cornerHeights` | Provide the corner samples directly as rows of world-space Y values, as an alternative to PGM. | The outer row and column are queryable. Omitting both height sources gives Y = 0 at every corner. |
+| `heightMap` | Supply a grayscale PNG or a P2 (ASCII) or P5 (binary) PGM, plus numeric world heights `min` and `max`. | One Y sample per **corner**, so the image is one column wider and one row taller than the cell grid. See [Shape the ground with a height map](#shape-the-ground-with-a-height-map). |
+| `cornerHeights` | Provide the corner samples directly as rows of world-space Y values, as an alternative to a height map. | The outer row and column are queryable. Omitting both height sources gives Y = 0 at every corner. |
 
 Paint at native resolution with a one-pixel pencil, opaque exact RGB colors
 and antialiasing off. Alpha zero is empty. The importer reports the file,
 zero-based pixel coordinates and RGBA for an unknown color or partial alpha.
 Cover offsets depend on the seed, cell and item index. Editing one cell
 preserves positions and IDs elsewhere. Changing the seed changes the offsets.
+
+## Shape the ground with a height map
+
+A height map has one pixel per grid corner, so its size sets the grid: a 45 ×
+45 image makes 44 × 44 cells, and the manifest can leave out `width` and
+`height`. A size given in the manifest must match, and the importer names the
+size to set when it does not. Black is the world height `min` and white is
+`max`.
+
+A **PNG** height map stays an image. The game decodes it at load, as the
+[Scene3D height map guide](experimental-3d/surfaces.md#shape-terrain-from-a-height-image)
+recommends, so maps of any size build. The importer copies it beside the
+generated module as `height.png` and reads its red channel, at 8 or 16 bits,
+for its own checks. `level.heightMap` holds the image's path in the game and
+its height range. Pass them to `Scene3D.heightmap` with the grid's spacing
+and origin, so every number comes from the manifest:
+
+```tua
+local island = require("generated.island.level")
+local map = island.heightMap
+local ground = Scene3D.heightmap(map.image, {
+  low = map.low,
+  high = map.high,
+  spacing = island.unitsPerCell,
+  originX = island.origin.x,
+  originZ = island.origin.z,
+})
+```
+
+A **PGM** height map is baked into the module as corner heights, which
+`level:corner` returns. It suits small maps and plain Lua, where no image
+decoder is available. `level.heightMap` is nil, and with a PNG height map
+`level:corner` raises an error that points to `level.heightMap`.
+
+`level-info.txt` names the height map's format and the lowest and highest
+corner heights, to check `min` and `max` against the ground you painted.
 
 ## Place entities and draw routes in LDtk
 
@@ -196,7 +235,8 @@ numeric `x` and `z` fields.
 | Call | Result | Boundary behavior |
 | --- | --- | --- |
 | `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
-| `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error. |
+| `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error, and so does a level whose heights are a PNG. |
+| `level.heightMap` | With a PNG height map, a record with the image's `image` path and its `low` and `high` world heights; otherwise nil. | Load the image with `Scene3D.heightmap`. |
 | `level:path(name: string)` | Path with numeric `length` in horizontal world units and a `sampleDistance` method. | An unknown name raises an error. Consecutive duplicate waypoints collapse during baking. At least two distinct points must remain. |
 | `path:sampleDistance(distance: number)` | Two XZ records, position followed by unit tangent. | Clamps to the endpoints. An exact interior bend uses the outgoing tangent. The final endpoint uses the last segment’s tangent. |
 
