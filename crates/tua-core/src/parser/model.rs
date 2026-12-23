@@ -63,6 +63,14 @@ impl ParsedSource {
     pub fn has_return(&self) -> bool {
         self.raw.has_return()
     }
+
+    /// The byte offset in `source` where the chunk's closing `return` or
+    /// `break` begins. Lua accepts no statement after it.
+    pub fn last_statement_offset(&self) -> Option<usize> {
+        use full_moon::node::Node;
+        let last = self.ast.nodes().last_stmt()?;
+        Some(last.start_position()?.bytes())
+    }
 }
 
 #[derive(Clone, Debug)]

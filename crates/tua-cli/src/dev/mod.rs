@@ -1,8 +1,9 @@
 //! `tua dev`: watch, rebuild, and hot reload a running LOVE game.
 //!
 //! After each error-free build, the output's main.lua ends with
-//! `require("tuahotreload").install()` and `.tuahotreload` is rewritten. The
-//! runtime in the game watches that file and swaps changed modules in place.
+//! `require("tuahotreload").install()`, placed just before a closing `return`
+//! when it has one, and `.tuahotreload` is rewritten. The runtime in the game
+//! watches that file and swaps changed modules in place.
 
 use std::fs;
 use std::io;
@@ -19,6 +20,8 @@ use crate::watch::run_watch_with_hook;
 pub(crate) const RUNTIME_FILE: &str = "tuahotreload.lua";
 const SIGNAL_FILE: &str = ".tuahotreload";
 const HOOK: &str = "require(\"tuahotreload\").install()";
+/// The hook ahead of a closing `return`, on that statement's own line.
+const RETURN_HOOK: &str = "require(\"tuahotreload\").install(); ";
 const PREPARE_HOOK: &str = "require(\"tuahotreload\").prepare(); ";
 
 pub(crate) fn run_dev(
@@ -138,13 +141,17 @@ fn prepare_output(guard: &OutputGuard, out_dir: &Path) -> io::Result<()> {
             &source[prefix_offset..]
         )
     };
-    let code = if source.lines().any(|line| line.trim() == HOOK) {
+    let code = if source.lines().any(|line| line.trim() == HOOK) || source.contains(RETURN_HOOK) {
         source
     } else {
         let separator = if source.ends_with('\n') { "" } else { "\n" };
-        format!("{source}{separator}{HOOK}\n")
+        let appended = format!("{source}{separator}{HOOK}\n");
+        if tua_core::parse_lua_source(&main, appended.clone()).is_ok() {
+            appended
+        } else {
+            before_closing_return(&main, source)
+        }
     };
-    // Do not append an invalid statement after a terminal top-level return.
     if tua_core::parse_lua_source(&main, code.clone()).is_err() {
         return Err(io::Error::other(
             "dev install hook cannot be appended to this generated Lua entry",
@@ -153,6 +160,22 @@ fn prepare_output(guard: &OutputGuard, out_dir: &Path) -> io::Result<()> {
     crate::atomic_fs::write(&runtime, tuahotreload_runtime_source())?;
     crate::atomic_fs::write(&main, code)?;
     crate::build::ownership::record_written_outputs(out_dir, &[main.as_path(), runtime.as_path()])
+}
+
+/// Lua accepts no statement after a chunk's closing `return`, which games
+/// use to hand their state to tests. Install the hook on that statement's
+/// line, just before it, so no authored line moves. A source that does not
+/// parse comes back unchanged for the caller to reject.
+fn before_closing_return(main: &Path, source: String) -> String {
+    let Ok(parsed) = tua_core::parse_lua_source(main, source.clone()) else {
+        return source;
+    };
+    let Some(offset) = parsed.last_statement_offset() else {
+        return source;
+    };
+    // The parser reads the source without a byte order mark.
+    let offset = offset + (source.len() - parsed.source.len());
+    format!("{}{RETURN_HOOK}{}", &source[..offset], &source[offset..])
 }
 
 /// Written last, so the game reloads only finished output. Unix can replace

@@ -99,7 +99,9 @@ callbacks use LOVE's normal error screen.
 
 After each error-free build, `tua dev` writes `tuahotreload.lua` into the
 output, adds a same-line preparation hook and appends `require("tuahotreload").install()` to the end of
-`main.lua`, and rewrites `.tuahotreload`. The game checks that file a few
+`main.lua`, and rewrites `.tuahotreload`. A `main.lua` that ends with `return`, for example
+to hand its state to a replay test, gets the install call on that line, just before the
+`return`. The game checks that file a few
 times a second and compares each loaded module's source with what it last
 loaded. The signal also carries the full shader dependency map, so a game
 that misses an intermediate generation still detects shader edits. Both hooks preserve existing source-map line numbers.

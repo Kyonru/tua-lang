@@ -1477,6 +1477,67 @@ fn dev_prepares_a_hot_reloadable_build_and_exits_with_the_game() {
     );
 }
 
+// A game can end main with `return` to hand its state to a replay test.
+// Lua accepts no statement after it, so the hook goes on its line, before it.
+#[cfg(unix)]
+#[test]
+fn dev_installs_its_hook_before_a_closing_return() {
+    let temp = TempDir::new("dev-closing-return");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
+    fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
+    fs::write(
+        temp.path().join("src/main.tua"),
+        "local score = 0\n\nfunction love.draw()\n  love.graphics.print(tostring(score), 10, 10)\nend\n\n-- The replay test reads the score.\nreturn {\n  score = score,\n}\n",
+    )
+    .expect("failed to write main source");
+    let built = tua()
+        .arg("build")
+        .current_dir(temp.path())
+        .output()
+        .expect("failed to run tua build");
+    assert!(built.status.success(), "{built:?}");
+    let plain = fs::read_to_string(temp.path().join("build/main.lua")).expect("main.lua");
+
+    let output = tua()
+        .arg("dev")
+        .env("TUA_LOVE", "true")
+        .current_dir(temp.path())
+        .output()
+        .expect("failed to run tua dev");
+    assert!(output.status.success(), "{output:?}");
+    let main = fs::read_to_string(temp.path().join("build/main.lua")).expect("main.lua");
+    let plain_lines: Vec<&str> = plain.lines().collect();
+    let lines: Vec<&str> = main.lines().collect();
+    assert_eq!(lines.len(), plain_lines.len(), "no line moves:\n{main}");
+    let closing = plain_lines
+        .iter()
+        .position(|line| line.starts_with("return"))
+        .expect("a closing return");
+    assert_eq!(
+        lines[closing],
+        format!(
+            "require(\"tuahotreload\").install(); {}",
+            plain_lines[closing]
+        ),
+        "{main}"
+    );
+    assert_eq!(main.matches(".install()").count(), 1, "{main}");
+    // Preparing the same output again keeps a single hook.
+    let again = tua()
+        .arg("dev")
+        .env("TUA_LOVE", "true")
+        .current_dir(temp.path())
+        .output()
+        .expect("failed to run tua dev again");
+    assert!(again.status.success(), "{again:?}");
+    let main = fs::read_to_string(temp.path().join("build/main.lua")).expect("main.lua");
+    assert_eq!(main.matches(".install()").count(), 1, "{main}");
+}
+
 #[test]
 fn check_prints_config_diagnostics() {
     let temp = TempDir::new("check-invalid-config");
