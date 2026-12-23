@@ -1,0 +1,156 @@
+-- Lighting profiles. Each profile is a plain table that the game applies
+-- with world.sun:setShadows and the hiker's shadow switch, so a game can
+-- keep its own list and pick one for the machine it runs on.
+local Hiker = require("hiker")
+
+export type Shadows = {
+  enabled: boolean,
+  resolution: number,
+  filter: "soft" | "hard",
+}
+
+export type Profile = {
+  name: string,
+  shadows: Shadows,
+  hikerCasts: boolean,
+}
+
+export type Settings = {
+  -- Index of the last chosen profile.
+  profile: number,
+  -- Whether a setting changed since the profile was chosen.
+  edited: boolean,
+  shadows: Shadows,
+  hikerCasts: boolean,
+}
+
+local PROFILES: { Profile } = {
+  -- Everything casts. The whole map redraws while the hiker walks.
+  {
+    name = "Dynamic",
+    shadows = {
+      enabled = true,
+      resolution = 2048,
+      filter = "soft",
+    },
+    hikerCasts = true,
+  },
+  -- The map redraws only when the sun moves; a disc grounds the hiker.
+  {
+    name = "Static",
+    shadows = {
+      enabled = true,
+      resolution = 2048,
+      filter = "soft",
+    },
+    hikerCasts = false,
+  },
+  -- A smaller map with one comparison per pixel, for small GPUs.
+  {
+    name = "Handheld",
+    shadows = {
+      enabled = true,
+      resolution = 1024,
+      filter = "hard",
+    },
+    hikerCasts = false,
+  },
+  -- No shadow passes or comparisons. Close to the cost of baked lighting.
+  {
+    name = "No shadows",
+    shadows = {
+      enabled = false,
+      resolution = 1024,
+      filter = "hard",
+    },
+    hikerCasts = false,
+  },
+}
+
+local RESOLUTIONS = { 512, 1024, 2048 }
+local HANDHELD = 3
+
+local function choose(settings: Settings, index: number)
+  local profile = PROFILES[index]
+  settings.profile = index
+  settings.edited = false
+  settings.shadows = {
+    enabled = profile.shadows.enabled,
+    resolution = profile.shadows.resolution,
+    filter = profile.shadows.filter,
+  }
+  settings.hikerCasts = profile.hikerCasts
+end
+
+-- Start with the handheld profile on a screen 480 pixels tall or less.
+local function defaults(viewHeight: number): Settings
+  local settings: Settings = {
+    profile = 1,
+    edited = false,
+    shadows = PROFILES[1].shadows,
+    hikerCasts = true,
+  }
+  choose(settings, viewHeight <= 480 and HANDHELD or 1)
+  return settings
+end
+
+local function nextProfile(settings: Settings)
+  choose(settings, settings.profile % #PROFILES + 1)
+end
+
+local function toggleShadows(settings: Settings)
+  settings.shadows.enabled = not settings.shadows.enabled
+  settings.edited = true
+end
+
+local function cycleResolution(settings: Settings)
+  local chosen = RESOLUTIONS[1]
+  for index, resolution in ipairs(RESOLUTIONS) do
+    if resolution == settings.shadows.resolution then
+      chosen = RESOLUTIONS[index % #RESOLUTIONS + 1]
+    end
+  end
+  settings.shadows.resolution = chosen
+  settings.edited = true
+end
+
+local function toggleFilter(settings: Settings)
+  if settings.shadows.filter == "soft" then
+    settings.shadows.filter = "hard"
+  else
+    settings.shadows.filter = "soft"
+  end
+  settings.edited = true
+end
+
+local function toggleHikerShadow(settings: Settings)
+  settings.hikerCasts = not settings.hikerCasts
+  settings.edited = true
+end
+
+local function apply(world: SceneWorld, hiker: Hiker.Hiker, settings: Settings)
+  local shadows = settings.shadows
+  world.sun:setShadows({
+    enabled = shadows.enabled,
+    resolution = shadows.resolution,
+    filter = shadows.filter,
+  })
+  Hiker.setShadow(hiker, settings.hikerCasts)
+end
+
+local function name(settings: Settings): string
+  return settings.edited and "Custom" or PROFILES[settings.profile].name
+end
+
+return {
+  PROFILES = PROFILES,
+  defaults = defaults,
+  choose = choose,
+  nextProfile = nextProfile,
+  toggleShadows = toggleShadows,
+  cycleResolution = cycleResolution,
+  toggleFilter = toggleFilter,
+  toggleHikerShadow = toggleHikerShadow,
+  apply = apply,
+  name = name,
+}

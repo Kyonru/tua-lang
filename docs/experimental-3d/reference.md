@@ -102,6 +102,7 @@ Retain the placement handle to move or remove it. Releasing a world invalidates 
 | --- | --- | --- |
 | `setTransform(pose: SceneMeshPose)` | — | Replace the pose; omitted angles and scale reset to their defaults. |
 | `setPosition(position: ScenePoint)` | — | Move the pivot while preserving rotation and scale. |
+| `setCastShadow(enabled: boolean)` | — | Let this placement cast sun shadows. Parts with `castShadow = false` stay off. [Guide](surfaces.md#choose-shadow-quality) |
 
 ### SceneDirectionalLight
 
@@ -109,6 +110,8 @@ Retain the placement handle to move or remove it. Releasing a world invalidates 
 | --- | --- | --- |
 | `setDirection(rays: ScenePoint)` | — | Set the direction rays travel. |
 | `setColor(rgb: { number }, intensity: number?)` | — | Set RGB and intensity. |
+| `setShadows(settings: SceneShadowSettings)` | — | Change only the supplied [shadow settings](records/rendering.md#sceneshadowsettings). [Guide](surfaces.md#choose-shadow-quality) |
+| `getShadows()` | [`SceneShadowSettings`](records/rendering.md#sceneshadowsettings) | Current settings with every field present. |
 | `shadowUpdates` | `number` | Number of completed shadow passes. |
 
 ## Camera and frame

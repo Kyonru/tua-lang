@@ -68,11 +68,40 @@ them by default; `castShadow = false` disables casting for a part. A model
 face turned away from the sun is in its own shadow. Its shadow fades in over
 the last few degrees before the face turns away.
 
-The world caches one shadow map across views. Placing, moving or removing a model,
-editing visible primitive geometry, or changing the sun direction refreshes it
-on the next solid draw. Camera movement changes specular highlights without
-refreshing that map. Foliage shadows use the resting canopy pose.
+The world caches one shadow map across views. Placing, moving or removing a
+model that casts a shadow, editing visible primitive geometry, or changing the
+sun direction refreshes it on the next solid draw. A model with no casting
+parts moves without a refresh. Camera movement changes specular highlights
+without refreshing that map. Foliage shadows use the resting canopy pose.
 `world.sun.shadowUpdates` counts completed shadow passes for inspection.
+
+### Choose shadow quality
+
+A shadow pass draws every casting model and primitive into the shadow map. On
+a small GPU, a pass every frame can cost more than the scene itself. Each lit
+pixel then compares its depth with the map. Change the settings at any time:
+
+```tua
+world.sun:setShadows({ resolution = 1024, filter = "hard" })
+hiker:setCastShadow(false)
+```
+
+| Setting | Effect |
+| --- | --- |
+| `enabled = false` | Skip shadow passes and comparisons, and free the map. Faces turned away from the sun stay dark. |
+| `resolution` | Draw a smaller or larger map. A change redraws the map once. |
+| `filter = "hard"` | Compare one texel instead of blending four, for crisp texel-sized edges. Changing the filter does not redraw the map. |
+| `instance:setCastShadow(false)` | Leave a placement out of the map, so moving it no longer redraws the map. |
+
+A moving character that casts a shadow redraws the whole map on every frame
+it moves. To keep the map still, stop the character casting and draw a small
+dark shape under its feet instead. The sun keeps lighting the character's
+faces either way. `world.sun:getShadows()` returns the current settings, for a
+settings menu or HUD.
+
+A game can keep a few named profiles as plain tables and apply one with
+`setShadows`. The [island example](lens.md#try-the-island) switches between
+four.
 
 For thin silhouettes such as wires, request multisampling when creating the world
 with `Scene3D.world({ lighting = "daylight", msaa = 4 })`. The internal scene canvas

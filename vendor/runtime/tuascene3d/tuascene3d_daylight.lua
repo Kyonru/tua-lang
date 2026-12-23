@@ -8,6 +8,8 @@ Instance.__index = Instance
 local white = { 1, 1, 1 }
 local noRim = { 0, 0, 0, 0 }
 local noSpec = { 0, 0, 0 }
+-- Shader values for the shadow filter; 0 turns shadow sampling off.
+local FILTERS = { hard = 1, soft = 2 }
 
 local function scalar(x)
   return type(x) == "number" and x == x and math.abs(x) < math.huge
@@ -26,6 +28,26 @@ end
 
 local function cross(a, b)
   return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] }
+end
+
+local function castsShadow(model, part)
+  return model.castShadow ~= false and not part.material.grass and part.material.castShadow ~= false
+end
+
+-- Only a model that draws into the shadow map makes the map stale.
+local function casting(model)
+  for _, part in ipairs(model.parts) do
+    if castsShadow(model, part) then
+      return true
+    end
+  end
+  return false
+end
+
+local function shadowResolution(resolution)
+  assert(scalar(resolution) and resolution >= 1 and resolution == math.floor(resolution),
+    "expected positive integer shadow resolution")
+  return resolution
 end
 
 function Sun:setDirection(rays)
@@ -71,13 +93,41 @@ function Sun:setPointLights(lights)
   self.pointPositions, self.pointColors = positions, colors
 end
 
+function Sun:setShadows(settings)
+  assert(self.world.solids and not self.world.drawing, "world is unavailable")
+  assert(type(settings) == "table", "expected shadow settings")
+  local enabled, resolution, filter = settings.enabled, settings.resolution, settings.filter
+  assert(enabled == nil or type(enabled) == "boolean", "shadow enabled must be a boolean")
+  assert(filter == nil or FILTERS[filter], 'shadow filter must be "soft" or "hard"')
+  if resolution ~= nil then
+    shadowResolution(resolution)
+  end
+  if enabled ~= nil and enabled ~= self.shadowsEnabled then
+    self.shadowsEnabled = enabled
+    self.dirty = true
+  end
+  if resolution ~= nil and resolution ~= self.resolution then
+    self.resolution = resolution
+    self.dirty = true
+  end
+  -- The filter is a draw-time uniform, so it leaves the map valid.
+  self.shadowFilter = filter or self.shadowFilter
+end
+
+function Sun:getShadows()
+  return { enabled = self.shadowsEnabled, resolution = self.resolution, filter = self.shadowFilter }
+end
+
+function Sun:filterValue()
+  return self.shadowsEnabled and FILTERS[self.shadowFilter] or 0
+end
+
 function Daylight.attach(world, resolution, fogSource, bindFog)
-  resolution = resolution or 1024
-  assert(scalar(resolution) and resolution >= 1 and resolution == math.floor(resolution),
-    "expected positive integer shadow resolution")
   local sun = setmetatable({ world = world, models = {}, color = white, shadowUpdates = 0 }, Sun)
   sun.fogSource, sun.bindFog = fogSource, bindFog
-  sun.resolution = resolution
+  sun.resolution = shadowResolution(resolution or 1024)
+  sun.shadowsEnabled, sun.shadowFilter = true, "soft"
+  sun.right, sun.up, sun.low, sun.span = { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 0 }, { 1, 1, 1 }
   sun:setDirection({ x = -0.35, y = -0.85, z = 0.4 })
   world.sun = sun
 end
@@ -146,7 +196,9 @@ function Instance:setTransform(pose)
     pitch = pitch,
     roll = roll,
   }
-  sun.dirty = true
+  if casting(self) then
+    sun.dirty = true
+  end
 end
 
 function Instance:setPosition(position)
@@ -158,7 +210,23 @@ function Instance:setPosition(position)
   end
   self.origin = p
   self.pose.position = { x = p[1], y = p[2], z = p[3] }
-  sun.dirty = true
+  if casting(self) then
+    sun.dirty = true
+  end
+end
+
+function Instance:setCastShadow(enabled)
+  local sun = self.owner
+  assert(sun and sun.world.solids and not sun.world.drawing, "instance is unavailable")
+  assert(type(enabled) == "boolean", "expected a boolean")
+  if (self.castShadow ~= false) == enabled then
+    return
+  end
+  local before = casting(self)
+  self.castShadow = enabled
+  if before or casting(self) then
+    sun.dirty = true
+  end
 end
 
 function Sun:remove(model)
@@ -167,7 +235,9 @@ function Sun:remove(model)
     if item == model then
       table.remove(self.models, i)
       model.owner = nil
-      self.dirty = true
+      if casting(model) then
+        self.dirty = true
+      end
       return
     end
   end
@@ -183,10 +253,6 @@ function Sun:foliage(frame, seconds)
       end
     end
   end
-end
-
-local function castsShadow(part)
-  return not part.material.grass and part.material.castShadow ~= false
 end
 
 local function fit(sun)
@@ -219,7 +285,7 @@ local function fit(sun)
       end
     end
     for _, part in ipairs(model.parts) do
-      if castsShadow(part) then
+      if castsShadow(model, part) then
         local e, k = part.mesh.extent, model.scale
         local radius = math.sqrt((e.x * k[1]) ^ 2 + (e.y * k[2]) ^ 2 + (e.z * k[3]) ^ 2) + 0.1
         for i, a in ipairs(basis) do
@@ -297,7 +363,10 @@ vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
 ]]
 
 local reception = [[
+// 0 skips shadows, 1 compares the nearest texel and 2 blends four.
+extern float shadowFilter;
 float sunlight(highp vec3 pointWS, highp vec3 normal) {
+    if (shadowFilter < .5) return 1.;
     highp float texel = max(shadowSpan.x,shadowSpan.y)/resolution;
     highp vec3 coord = sunSpace(pointWS + sun*.008 + normal*texel*.7);
     if (any(lessThan(coord,vec3(0.))) || any(greaterThan(coord.xy,vec2(1.)))) return 1.;
@@ -309,6 +378,12 @@ float sunlight(highp vec3 pointWS, highp vec3 normal) {
     highp vec2 pixel = coord.xy * resolution - .5;
     highp vec2 first = (floor(pixel) + .5) / resolution;
     highp vec2 fraction = fract(pixel);
+    if (shadowFilter < 1.5) {
+        highp vec2 uv = first + step(.5, fraction) / resolution;
+        highp vec2 depth = Texel(shadowMap, uv).rg;
+        highp float receiver = min(.99999, coord.z + dot(uv - coord.xy, slope));
+        return step(receiver, depth.x + depth.y / 255.);
+    }
     highp float lit = 0.;
     for (int y = 0; y < 2; y++) {
         for (int x = 0; x < 2; x++) {
@@ -430,7 +505,8 @@ function Sun:receiverSource()
 end
 
 function Sun:bindReceiver(shader)
-  shader:send("shadowMap", self.map)
+  shader:send("shadowMap", self.map or self.defaultRamp)
+  shader:send("shadowFilter", self:filterValue())
   shader:send("resolution", self.resolution)
   shader:send("daylightColor", self.color)
   shader:send("shadowRight", self.right)
@@ -451,14 +527,23 @@ function Sun:prepare(primitiveMesh)
   if not self.shader then
     self.shader = g.newShader(shared .. lit)
     self.caster = g.newShader(shared .. depth)
-    self.map = g.newCanvas(self.resolution, self.resolution, { format = "rgba8", dpiscale = 1 })
-    self.map:setFilter("nearest", "nearest")
     local pixels = love.image.newImageData(2, 1)
     pixels:setPixel(0, 0, 0.28, 0.32, 0.4, 1)
     pixels:setPixel(1, 0, 1, 1, 1, 1)
     self.defaultRamp = g.newImage(pixels)
     self.defaultRamp:setFilter("linear", "linear")
     pixels:release()
+  end
+  -- Free the map while shadows are off, and rebuild it at a new size.
+  local map = self.map
+  if map and (not self.shadowsEnabled or self.mapSize ~= self.resolution) then
+    map:release()
+    self.map = nil
+  end
+  if self.shadowsEnabled and not self.map then
+    self.map = g.newCanvas(self.resolution, self.resolution, { format = "rgba8", dpiscale = 1 })
+    self.map:setFilter("nearest", "nearest")
+    self.mapSize = self.resolution
   end
   local right, up, lo, span = fit(self)
   self.right, self.up, self.low, self.span = right, up, lo, span
@@ -469,6 +554,12 @@ function Sun:prepare(primitiveMesh)
     shader:send("shadowSpan", span)
     shader:send("sun", self.light)
     shader:send("resolution", self.resolution)
+  end
+  self.primitiveMesh = primitiveMesh
+  self.dirty = false
+  if not self.shadowsEnabled then
+    self.shader:send("shadowMap", self.defaultRamp)
+    return
   end
   g.push("all")
   g.setCanvas({ self.map, depth = true })
@@ -490,7 +581,7 @@ function Sun:prepare(primitiveMesh)
   for _, model in ipairs(self.models) do
     transform(self.caster, model)
     for _, part in ipairs(model.parts) do
-      if castsShadow(part) then
+      if castsShadow(model, part) then
         local leaf = part.foliage
         local mask = leaf and leaf.shape or part.mesh.buffer:getTexture()
         self.caster:send("masked", mask ~= nil)
@@ -507,8 +598,6 @@ function Sun:prepare(primitiveMesh)
   g.pop()
   self.shader:send("shadowMap", self.map)
   self.shadowUpdates = self.shadowUpdates + 1
-  self.primitiveMesh = primitiveMesh
-  self.dirty = false
 end
 
 function Sun:draw(camera, target, far)
@@ -536,7 +625,7 @@ function Sun:draw(camera, target, far)
       shader:send("pointColors", unpack(self.pointColors))
     end
     if camera.fog then self.bindFog(shader, camera.fog) end
-    shader:send("shadowMap", self.map)
+    shader:send("shadowMap", self.map or self.defaultRamp)
     shader:send("resolution", self.resolution)
     shader:send("shadowRight", self.right)
     shader:send("shadowUp", self.up)
@@ -564,6 +653,7 @@ function Sun:draw(camera, target, far)
   shader:send("perspective", camera.perspective and 1 or 0)
   shader:send("orthoFar", far)
   shader:send("sunColor", self.color)
+  shader:send("shadowFilter", self:filterValue())
   shader:send("time", love.timer.getTime())
   for _, model in ipairs(self.models) do
     local transformed = false

@@ -28,6 +28,11 @@ When using a Tua compiler built in this checkout, run
 | P | L1 + left face button | Cycle the pixel view, then full resolution |
 | T | L1 + top face button | Turn tilt-shift on or off |
 | F | L1 + right face button | Turn depth of field on or off |
+| L | Start | Switch the lighting profile |
+| 1 | R1 + bottom face button | Turn shadows on or off |
+| 2 | R1 + left face button | Change the shadow map size: 512, 1024 or 2048 pixels |
+| 3 | R1 + top face button | Switch shadow edges between soft and hard |
+| 4 | R1 + right face button | Switch the hiker between a cast shadow and a disc |
 | Shift + arrows | R1 + D-pad | Move the sun around the island or up and down |
 | Mouse wheel | L1 + D-pad up or down | Zoom |
 | Tab | L1 + bottom face button | Hide or show the HUD |
@@ -39,8 +44,25 @@ When using a Tua compiler built in this checkout, run
 Face buttons go by position because controllers label them differently. The
 pixel view uses a quarter, a third or half of the window height, so its
 blocks stay square: 180, 240 and 360 lines at 720 pixels, or 120, 160 and 240
-on a 640×480 handheld. The HUD shows the controls for the device in use and
-the frame rate.
+on a 640×480 handheld. The HUD shows the controls for the device in use, the
+frame time and how many shadow passes the world draws each second.
+
+## Lighting profiles
+
+`src/lighting.tua` keeps four profiles as plain tables. Each applies
+`world.sun:setShadows` and turns the hiker's shadow on or off:
+
+| Profile | Shadows | Map size | Edges | Hiker |
+| --- | --- | --- | --- | --- |
+| Dynamic | On | 2048 | Soft | Casts a shadow, so the map redraws while the hiker walks |
+| Static | On | 2048 | Soft | A dark disc under the feet; the map redraws only when the sun moves |
+| Handheld | On | 1024 | Hard | Disc |
+| No shadows | Off | — | — | Disc |
+
+A window 480 pixels tall or less starts with Handheld, and a larger one with
+Dynamic. Changing a single setting shows the profile as Custom. See
+[Choose shadow quality](../../../docs/experimental-3d/surfaces.md#choose-shadow-quality)
+for what each setting costs.
 
 ## Files
 
@@ -48,10 +70,11 @@ the frame rate.
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
 | `src/island.tua` | Shapes the island, scatters trees and rocks, and adds the cabin, dock, hiker model, hidden colliders and water |
-| `src/hiker.tua` | Walks the hiker's character capsule, turns it toward its heading and keeps it out of the sea |
+| `src/hiker.tua` | Walks the hiker's character capsule, turns it toward its heading, keeps it out of the sea, and swaps its shadow for a disc |
 | `src/lens.tua` | The lens settings |
 | `src/sunlight.tua` | Moves the sun and warms its color near the horizon |
-| `src/hud.tua` | Draws the settings panel, hint strip and frame counter |
+| `src/lighting.tua` | The lighting profiles and the settings that change them |
+| `src/hud.tua` | Draws the lens and light panels and the hint strip |
 | `src/main.tua` | Input, the camera that follows the hiker, and focus easing |
 
 The terrain triangles split each cell the same way as `Scene3D.heightfield`.
@@ -66,5 +89,6 @@ water, so the hiker walks the beach but not into the sea.
 From the repository root, `make scene3d-island-replay` replays the keyboard
 and mouse controls in LÖVE. It opens a window. The replay also walks a hiker
 to the shore, toward the cabin and to the end of the dock, and checks where
-each walk stops. `python3 scripts/render-lens-figures.py` renders the figures
+each walk stops. It walks the hiker under each lighting profile and counts
+the shadow passes: one per frame for Dynamic, none for the others. `python3 scripts/render-lens-figures.py` renders the figures
 in the lens guide from `tests/figures.lua`.

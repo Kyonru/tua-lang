@@ -496,14 +496,22 @@
 ---@field range number Positive world-space radius
 ---@field intensity? number Defaults to 1
 
+---@class SceneShadowSettings
+---@field enabled? boolean Draw and sample the shadow map. Defaults to true.
+---@field resolution? number Shadow map width and height in pixels. Defaults to the world's shadowResolution.
+---@field filter? "soft"|"hard" Blend four depth comparisons, or use one for hard texel edges. Defaults to soft.
+
 ---@class SceneDirectionalLight
 ---@field setDirection fun(self: SceneDirectionalLight, rays: ScenePoint)
 ---@field setColor fun(self: SceneDirectionalLight, rgb: number[], intensity?: number)
+---@field setShadows fun(self: SceneDirectionalLight, settings: SceneShadowSettings) Change only the supplied shadow settings.
+---@field getShadows fun(self: SceneDirectionalLight): SceneShadowSettings Current settings with every field present.
 ---@field shadowUpdates number
 
 ---@class SceneModelInstance
 ---@field setTransform fun(self: SceneModelInstance, pose: SceneMeshPose) Replace the instance pose.
 ---@field setPosition fun(self: SceneModelInstance, position: ScenePoint)
+---@field setCastShadow fun(self: SceneModelInstance, enabled: boolean) Let this placement cast sun shadows; parts with castShadow = false stay off.
 
 ---@class SceneWorld
 ---@field emit fun(self: SceneWorld, effect: SceneParticleLayer[], position: ScenePoint, normal: ScenePoint): number

@@ -1,12 +1,17 @@
 -- The hiker: an upright capsule that walks over the island, turns toward
--- its heading and stays on dry land or the dock.
+-- its heading and stays on dry land or the dock. When the hiker casts no
+-- shadow, a dark disc follows its feet instead.
 export type Hiker = {
   world: SceneWorld,
   model: SceneModelInstance,
   body: SceneCharacter,
   feet: ScenePoint,
+  -- Normal of the ground under the feet, for tilting the disc.
+  ground: ScenePoint,
   yaw: number,
   stride: number,
+  blobAsset: SceneModelAsset,
+  blob: SceneModelInstance?,
 }
 
 local SPEED = 3.2
@@ -26,6 +31,13 @@ local FOLLOW: SceneGroundFollow = {
   maxSlopeAngle = math.rad(50),
 }
 
+local UP: ScenePoint = {
+  x = 0,
+  y = 1,
+  z = 0,
+}
+local RADIUS = 0.3
+
 local function pose(hiker: Hiker)
   -- A small bob while walking.
   local lift = math.abs(math.sin(hiker.stride)) * 0.06
@@ -37,11 +49,41 @@ local function pose(hiker: Hiker)
     },
     yaw = hiker.yaw,
   })
+  local blob = hiker.blob
+  if blob then
+    -- On a slope the capsule's round bottom touches uphill, so the ground
+    -- under its center sits a little lower than the feet.
+    local n = hiker.ground
+    local sink = RADIUS * (1 / math.max(n.y, 0.5) - 1)
+    blob:setTransform({
+      position = {
+        x = hiker.feet.x,
+        y = hiker.feet.y + 0.04 - sink,
+        z = hiker.feet.z,
+      },
+      pitch = math.atan2(n.z, n.y),
+      roll = math.atan2(-n.x, n.y),
+    })
+  end
+end
+
+-- Cast a real shadow, or show the disc under the feet instead.
+local function setShadow(hiker: Hiker, casts: boolean)
+  hiker.model:setCastShadow(casts)
+  local blob = hiker.blob
+  if casts and blob then
+    hiker.world:remove(blob)
+    hiker.blob = nil
+  elseif not casts and not blob then
+    hiker.blob = hiker.world:addModel(hiker.blobAsset, { position = hiker.feet })
+    pose(hiker)
+  end
 end
 
 local function create(
   world: SceneWorld,
   asset: SceneModelAsset,
+  blobAsset: SceneModelAsset,
   feet: ScenePoint,
   yaw: number
 ): Hiker
@@ -49,7 +91,7 @@ local function create(
     owner = "hiker",
     layer = "actors",
     feet = feet,
-    radius = 0.3,
+    radius = RADIUS,
     height = 1.75,
     maxDrop = FOLLOW.maxDrop,
     stepHeight = FOLLOW.stepHeight,
@@ -69,8 +111,10 @@ local function create(
     model = world:addModel(asset, { position = body:shape().feet, yaw = yaw }),
     body = body,
     feet = body:shape().feet,
+    ground = support and support.normal or UP,
     yaw = yaw,
     stride = 0,
+    blobAsset = blobAsset,
   }
   pose(hiker)
   return hiker
@@ -110,11 +154,16 @@ local function walk(hiker: Hiker, dx: number, dz: number, dt: number): boolean
   local moved = false
   if x ~= 0 or z ~= 0 then
     local before = hiker.feet
-    hiker.feet = hiker.body:move({
+    local motion = hiker.body:move({
       x = x,
       y = 0,
       z = z,
-    }, true, FILTER).feet
+    }, true, FILTER)
+    hiker.feet = motion.feet
+    local support = motion.support
+    if support then
+      hiker.ground = support.normal
+    end
     moved = (hiker.feet.x - before.x) ^ 2 + (hiker.feet.z - before.z) ^ 2 > 1e-8
   end
   local wanted = math.atan2(dx, dz)
@@ -136,6 +185,7 @@ end
 
 return {
   create = create,
+  setShadow = setShadow,
   walk = walk,
   chest = chest,
   SHORE = SHORE,

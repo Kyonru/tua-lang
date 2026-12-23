@@ -39,6 +39,8 @@ the hiker.
 | **P** | L1 + left face button | Cycle the pixel view: a quarter, a third and half of the window height, then full resolution |
 | **T** | L1 + top face button | Turn tilt-shift on or off |
 | **F** | L1 + right face button | Turn depth of field on or off |
+| **L** | Start | Switch the [lighting profile](surfaces.md#choose-shadow-quality) |
+| **1** to **4** | R1 + a face button | Change one shadow setting: on or off, map size, edges, or the hiker's shadow |
 | Shift + arrows | R1 + D-pad | Move the sun around the island or up and down |
 | Wheel | L1 + D-pad up or down | Zoom |
 | **Tab** | L1 + bottom face button | Hide or show the HUD |
@@ -62,7 +64,8 @@ the daylight sun with a four-step toon ramp. The hiker in `src/hiker.tua` is
 a Scene3D character capsule that follows the ground. Hidden boxes block the
 cabin, the trees and the rocks, and invisible rails keep the hiker on the dock.
 `src/lens.tua` holds the lens settings, `src/sunlight.tua` moves the sun,
-`src/hud.tua` draws the HUD, and `src/main.tua` handles input and the camera.
+`src/lighting.tua` holds the lighting profiles, `src/hud.tua` draws the HUD,
+and `src/main.tua` handles input and the camera.
 
 ## Draw the scene with large pixels
 

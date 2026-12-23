@@ -1273,6 +1273,81 @@ local function verifyDaylightTerrain()
   target:release()
 end
 
+-- A slanted sun casts a block's shadow onto flat ground. Each shadow filter
+-- darkens the same ground, and a model that stops casting leaves no shadow.
+local function verifyShadowSettings()
+  local world = scene.world({ lighting = "daylight", shadowResolution = 16 })
+  local heights = scene.heightfield({
+    originX = -4,
+    originZ = -4,
+    cellsX = 1,
+    cellsZ = 1,
+    spacingX = 8,
+    spacingZ = 8,
+  }, { 0, 0, 0, 0 })
+  world:addTerrain(heights, { color = { 1, 1, 1 } })
+  local white = love.image.newImageData(1, 1)
+  white:setPixel(0, 0, 1, 1, 1, 1)
+  local texture = g.newImage(white)
+  local up = { x = 0, y = 1, z = 0 }
+  local post = scene.indexedMesh(texture, {
+    { position = { x = -0.5, y = 0, z = -0.5 }, normal = up, u = 0.5, v = 0.5 },
+    { position = { x = 0.5, y = 0, z = -0.5 }, normal = up, u = 0.5, v = 0.5 },
+    { position = { x = 0.5, y = 0, z = 0.5 }, normal = up, u = 0.5, v = 0.5 },
+    { position = { x = -0.5, y = 0, z = 0.5 }, normal = up, u = 0.5, v = 0.5 },
+  }, { 1, 2, 3, 1, 3, 4 }, true)
+  -- A raised square casts onto x from 0.5 to 2.5 under rays along (1, -1, 0).
+  local model = world:addModel({ parts = { { mesh = post } } }, {
+    position = { x = 0, y = 2, z = 0 },
+  })
+  world.sun:setDirection({ x = 1, y = -1, z = 0 })
+  local camera = scene.camera({ projection = "orthographic", span = 10 })
+  camera:setViewport(0, 0, 128, 128)
+  camera:lookAt({ x = 0, y = 5, z = 0.001 }, { x = 0, y = 0, z = 0 })
+  local target = g.newCanvas(128, 128)
+  local function at(pixels, x, z)
+    local screen = camera:project({ x = x, y = 0, z = z })
+    return (pixels:getPixel(math.floor(screen.x), math.floor(screen.y)))
+  end
+  local function capture()
+    world:draw(camera, "solid", nil, target)
+    local pixels = target:newImageData()
+    local lit, shaded = at(pixels, -2.5, 1.5), at(pixels, 1.5, 0)
+    -- Count partly shaded pixels across the far shadow edge at x = 2.5.
+    local blended = 0
+    for step = 0, 20 do
+      local value = at(pixels, 1.8 + step * 0.07, 0)
+      if value > shaded + 0.04 and value < lit - 0.04 then
+        blended = blended + 1
+      end
+    end
+    pixels:release()
+    return lit, shaded, blended
+  end
+  local lit, shaded, blended = capture()
+  assert(lit > shaded + 0.2, "the soft filter shades the ground")
+  assert(blended > 0, "the soft filter blends the shadow edge")
+  world.sun:setShadows({ filter = "hard" })
+  local hardLit, hardShaded, hardBlended = capture()
+  assert(math.abs(hardLit - lit) < 0.01 and math.abs(hardShaded - shaded) < 0.01)
+  assert(hardBlended == 0, "the hard filter leaves no partly shaded pixels")
+  world.sun:setShadows({ enabled = false })
+  local offLit, offShaded = capture()
+  assert(math.abs(offLit - lit) < 0.01 and math.abs(offShaded - lit) < 0.01, "shadows turn off")
+  world.sun:setShadows({ enabled = true, resolution = 64 })
+  model:setCastShadow(false)
+  local _, freeShaded = capture()
+  assert(math.abs(freeShaded - lit) < 0.01, "a model that stops casting leaves no shadow")
+  model:setCastShadow(true)
+  local _, backShaded = capture()
+  assert(math.abs(backShaded - shaded) < 0.02, "the shadow returns at the new resolution")
+  world:release()
+  target:release()
+  post:release()
+  texture:release()
+  white:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
     verifyBackground()
@@ -1286,6 +1361,7 @@ function love.load()
     verifyWater()
     verifyEffects()
     verifyDaylightTerrain()
+    verifyShadowSettings()
     verifyLiveGeometry()
     verifyPaint()
     verifyPlane()

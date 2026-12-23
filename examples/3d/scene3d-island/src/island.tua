@@ -22,6 +22,7 @@ local TRAIL = 15
 local JACKET = 16
 local FACE = 17
 local DARK = 18
+local SHADE = 19
 
 local COLORS = {
   { 0.95, 0.86, 0.64 },
@@ -42,6 +43,7 @@ local COLORS = {
   { 0.98, 0.52, 0.38 },
   { 0.99, 0.82, 0.66 },
   { 0.28, 0.25, 0.33 },
+  { 0.3, 0.3, 0.4 },
 }
 
 local CELLS = 44
@@ -205,6 +207,24 @@ local function hiker(mesh: lowpoly.Builder)
   lowpoly.cone(mesh, point(0, 1.55, 0), 0.27, 0.28, 6, ROOF, 0.05)
 end
 
+-- A flat dark disc under the hiker's feet, for profiles where the hiker
+-- casts no shadow of its own.
+local function blob(mesh: lowpoly.Builder)
+  local sides = 10
+  local center = point(0, 0, 0)
+  for side = 0, sides - 1 do
+    local a = side / sides * 2 * math.pi
+    local b = (side + 1) / sides * 2 * math.pi
+    lowpoly.triangle(
+      mesh,
+      center,
+      point(math.cos(a) * 0.38, 0, math.sin(a) * 0.38),
+      point(math.cos(b) * 0.38, 0, math.sin(b) * 0.38),
+      SHADE
+    )
+  end
+end
+
 -- A hidden collider standing on the ground.
 type Obstacle = {
   center: ScenePoint,
@@ -277,6 +297,7 @@ export type Island = {
   water: SceneWaterSurface,
   -- The hiker's model, feet and heading at the start.
   hikerAsset: SceneModelAsset,
+  blobAsset: SceneModelAsset,
   start: ScenePoint,
   startYaw: number,
   cabin: ScenePoint,
@@ -295,6 +316,8 @@ local function create(): Island
   dock(mesh)
   local figure = lowpoly.builder(colors)
   hiker(figure)
+  local disc = lowpoly.builder(colors)
+  blob(disc)
   local rampData = love.image.newImageData(4, 1)
   rampData:setPixel(0, 0, 0.74, 0.70, 0.9, 1)
   rampData:setPixel(1, 0, 0.86, 0.83, 0.93, 1)
@@ -320,6 +343,17 @@ local function create(): Island
       {
         mesh = lowpoly.build(figure),
         material = material,
+      },
+    },
+  }
+  local blobAsset: SceneModelAsset = {
+    parts = {
+      {
+        mesh = lowpoly.build(disc),
+        material = {
+          ramp = ramp,
+          castShadow = false,
+        },
       },
     },
   }
@@ -379,6 +413,7 @@ local function create(): Island
     world = world,
     water = water,
     hikerAsset = hikerAsset,
+    blobAsset = blobAsset,
     start = point(HIKER.x, height(HIKER.x, HIKER.z) + 0.2, HIKER.z),
     startYaw = math.pi,
     cabin = point(CABIN.x, cabinFloor + 1.2, CABIN.z),

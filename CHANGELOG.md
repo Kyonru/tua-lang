@@ -52,11 +52,20 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 - Add the Scene3D island example: a small low-poly island built from
   flat-colored triangles. Walk a hiker over the terrain and onto the dock
   while the camera follows and turns around them. Change the lens, move the
-  sun and pull focus with a keyboard and mouse or a gamepad. The HUD shows the
-  controls for the device in use and the frame rate.
+  sun and pull focus with a keyboard and mouse or a gamepad. Switch between
+  four lighting profiles, or change shadow settings one at a time. The HUD
+  shows the controls for the device in use, the frame time and the shadow
+  passes per second.
+- Add Scene3D shadow settings. `world.sun:setShadows(settings)` turns shadows
+  off, changes the shadow map size, or switches to hard edges with one depth
+  comparison per pixel. `world.sun:getShadows()` returns the current
+  settings. `instance:setCastShadow(enabled)` leaves a model placement out of
+  the shadow map.
 
 ### Changed
 
+- Moving, adding or removing a Scene3D model that casts no shadow no longer
+  redraws the shadow map.
 - Reorganized the example projects into 3D, framework, games, LÖVE and tooling
   collections. Updated documentation, scripts and test fixtures to use the new
   paths, and added a browsable example catalog.

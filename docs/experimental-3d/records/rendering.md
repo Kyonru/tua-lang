@@ -40,6 +40,14 @@ Look up projections, lights, fog, lens effects, materials, particle fields and e
 | `range` | `number` | Positive world-space radius |
 | `intensity?` | `number` | Defaults to 1 |
 
+## SceneShadowSettings {#sceneshadowsettings}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `enabled?` | `boolean` | Draw and sample the shadow map. Defaults to true. |
+| `resolution?` | `number` | Shadow map width and height in pixels. Defaults to the world's `shadowResolution`. |
+| `filter?` | `"soft"\|"hard"` | Blend four depth comparisons, or use one for hard texel edges. Defaults to soft. |
+
 ## SceneMaterial {#scenematerial}
 
 | Field | Type | Meaning |

@@ -64,6 +64,7 @@ runtime poses use radians. Authored level placements report heading in degrees.
     - <span id="sceneperspectiveoptions"></span>[ScenePerspectiveOptions](records/rendering.md#sceneperspectiveoptions)
     - <span id="scenepointlight"></span>[ScenePointLight](records/rendering.md#scenepointlight)
     - <span id="sceneprojection"></span>[SceneProjection](records/rendering.md#sceneprojection)
+    - <span id="sceneshadowsettings"></span>[SceneShadowSettings](records/rendering.md#sceneshadowsettings)
     - <span id="scenetiltshift"></span>[SceneTiltShift](records/rendering.md#scenetiltshift)
 
 -   **[Sprites, meshes and model records](records/models.md)**
