@@ -292,6 +292,13 @@ results rather than maintaining a second parser.
   game-owned drawing and interaction. General UI widgets are deferred.
 - Shape Scene3D ground from painted height PNGs and place objects over it in
   LDtk, following the [terrain plan](docs/plans/scene3d-terrain.md).
+- Measure cheaper Scene3D skinning before any native backend. The
+  [native acceleration records](archive/scene3d-native/README.md) found that
+  packed vertex uploads cut drawing at 64 animated characters from 5.75 ms to
+  1.55 ms, but deforming into FFI arrays in Lua was slower than the table
+  version. Find whether packed uploads still pay with table deformation and a
+  Lua 5.1 fallback, look into the JIT trace aborts in animation, and compare
+  GPU skinning.
 - Evaluate networking, particle authoring, tilemaps, visual scene authoring,
   advanced 3D, skeletal 2D animation, cinematic timelines, navigation meshes,
   turn-order scheduling and the library ecosystem against concrete game
