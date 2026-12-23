@@ -115,6 +115,13 @@ nav = [
       { "Troubleshoot a Level Edit" = "level-troubleshooting.md" },
     ] },
     { "Localization" = "localization.md" },
+    { "Motion and IK" = [
+      { "Overview" = "motion/index.md" },
+      { "Springs" = "motion/springs.md" },
+      { "Inverse Kinematics" = "motion/ik.md" },
+      { "Ropes and Cloth" = "motion/verlet.md" },
+      { "API Reference" = "motion/reference.md" },
+    ] },
     { "Object Pooling" = "object-pooling.md" },
     { "Procedural Game Helpers" = "roguelike.md" },
     { "Resources" = "resources.md" },

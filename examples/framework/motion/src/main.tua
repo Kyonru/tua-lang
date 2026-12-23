@@ -1,0 +1,101 @@
+-- Soundings. Move the pointer to guide the submersible's survey lamp.
+local scene = require("scene")
+local controls = input({
+  pointer = true,
+  controls = { tug = { "mouse:1", "key:space" } },
+})
+local clock = FixedStep.new(120)
+local aim = Spring.vec2(484, 174, { frequency = 2.4, damping = 0.64 })
+local arm = IK.twoBone({ upper = 215, lower = 188, bend = -1, maxAngle = 2.7 })
+local hose = IK.chain({ lengths = { 55, 55, 55, 55, 55, 55, 55, 55 }, iterations = 12 })
+local cable = Verlet.new({ gravityY = 500, drag = 2, iterations = 16 })
+local pointCount = 5
+local spacing = 104 / (pointCount - 1)
+for i = 1, pointCount do
+  local id = cable:add(484, 174 + (i - 1) * spacing, i == 1)
+  if i > 1 then
+    cable:link(id - 1, id)
+  end
+end
+local targetX, targetY = 484, 174
+local guided = false
+local time = 0
+
+local function tick(dt: number)
+  time += dt
+  if not guided then
+    targetX = 457 + math.cos(time * 1.4) * 57
+    targetY = 202 + math.sin(time * 2) * 57
+  end
+  if clock:pressed("tug") then
+    aim:impulse(0, -1800)
+  end
+  aim:setTarget(targetX, targetY)
+  local x, y = aim:update(dt)
+  -- Leave slack for the hose and room for the hanging lamp. The ring
+  -- stays at the requested point so the reach limits remain visible.
+  y = math.clamp(y, 78, 312)
+  local left = 657 - math.sqrt(410 ^ 2 - (390 - y) ^ 2)
+  arm:solve(149, 322, math.max(left, x), y)
+  local hookX, hookY = arm:tip()
+  hose:solve(657, 390, hookX, hookY)
+  cable:pin(1, hookX, hookY)
+  cable:step(dt)
+end
+
+function love.load()
+  controls:attach()
+  love.mouse.setVisible(false)
+  -- Start the flexible hose pointing up out of its socket.
+  hose:solve(657, 390, 657, -50)
+  tick(1 / 120)
+end
+
+function love.update(dt: number)
+  controls:update()
+  local dx, dy = controls:pointerDelta()
+  if dx ~= 0 or dy ~= 0 then
+    guided = true
+  end
+  if guided then
+    targetX, targetY = controls:pointer()
+  end
+  if controls:pressed("tug") then
+    clock:queuePress("tug")
+  end
+  clock:update(dt, tick)
+end
+
+function love.draw()
+  scene.draw(time, arm, hose, cable, pointCount, targetX, targetY)
+end
+
+function love.keypressed(key: string)
+  if key == "escape" then
+    love.event.quit()
+  end
+end
+
+function love.quit()
+  controls:detach()
+  love.mouse.setVisible(true)
+end
+
+return {
+  snapshot = function()
+    local x, y = arm:tip()
+    local hx, hy = hose:tip()
+    local sx, sy = cable:position(1)
+    local lx, ly = cable:position(pointCount)
+    return {
+      x = x,
+      y = y,
+      hx = hx,
+      hy = hy,
+      sx = sx,
+      sy = sy,
+      lx = lx,
+      ly = ly,
+    }
+  end,
+}

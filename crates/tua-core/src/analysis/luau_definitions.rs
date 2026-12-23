@@ -1478,6 +1478,21 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         true,
     ));
     modules.push(game_runtime_interface(
+        crate::builtin_module::SPRING.runtime,
+        &[crate::builtin_module::SPRING.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::IK.runtime,
+        &[crate::builtin_module::IK.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::VERLET.runtime,
+        &[crate::builtin_module::VERLET.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
         crate::builtin_module::COLLISION.runtime,
         &[crate::builtin_module::COLLISION.name],
         true,
@@ -1544,6 +1559,9 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Screens" => Some(crate::builtin_module::SCREENS.runtime),
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
         "FixedStep" => Some(crate::builtin_module::FIXED_STEP.runtime),
+        "Spring" => Some(crate::builtin_module::SPRING.runtime),
+        "IK" => Some(crate::builtin_module::IK.runtime),
+        "Verlet" => Some(crate::builtin_module::VERLET.runtime),
         "Collision" => Some(crate::builtin_module::COLLISION.runtime),
         "Physics"
             if crate::ProjectTarget::parse(&config.target)
@@ -1586,6 +1604,18 @@ fn append_qualified_game_definitions(
     source.push_str(TIMER_DEFINITION);
     source.push('\n');
     source.push_str(FIXED_STEP_DEFINITION);
+    source.push('\n');
+    source.push_str(include_str!(
+        "../../../../vendor/runtime/tuaspring.contract.d.luau"
+    ));
+    source.push('\n');
+    source.push_str(include_str!(
+        "../../../../vendor/runtime/tuaik.contract.d.luau"
+    ));
+    source.push('\n');
+    source.push_str(include_str!(
+        "../../../../vendor/runtime/tuaverlet.contract.d.luau"
+    ));
     source.push('\n');
     source.push_str(COLLISION_DEFINITION);
     source.push('\n');

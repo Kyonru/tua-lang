@@ -267,6 +267,16 @@ function Integration:drawDebug()
       love.graphics.line(body:getWorldPoints(shape:getPoints()))
     end
   end
+  -- A hinge has coincident anchors. Skip degenerate lines and keep its pivot visible.
+  love.graphics.setColor(1, 0.48, 0.27, 1)
+  for _, joint in ipairs(self.native:getJoints()) do
+    local ax, ay, bx, by = joint:getAnchors()
+    if ax ~= bx or ay ~= by then
+      love.graphics.line(ax, ay, bx, by)
+      love.graphics.circle("fill", bx, by, 3)
+    end
+    love.graphics.circle("fill", ax, ay, 3)
+  end
   love.graphics.pop()
 end
 

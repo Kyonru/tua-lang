@@ -16,6 +16,8 @@ ordinary game objects or [ECS entities](../ecs.md).
 | Query axis-aligned bounds, a point, or a segment | [Collision](kinematic.md#query-the-world) |
 | Find crowded cells and measure lookup work | [Spatial diagnostics](reference.md#spatial-diagnostics) |
 | Simulate bouncing balls, rolling bodies, forces, circles, polygons or joints | [Physics](physics.md) |
+| Build a pendulum, suspension or hinge | [Native joints](physics.md#connect-bodies-with-joints) |
+| Animate a recoil, limb or loose cable | [Motion and IK](../motion/index.md) |
 | React to triggers and contacts | [Collision sensors](kinematic.md#sensors) or [Physics contacts](physics.md#contacts) |
 
 `Collision` is portable Lua 5.1/LuaJIT logic. It uses swept axis-aligned
@@ -28,7 +30,7 @@ Both helpers are bundled only when referenced.
 | Example | What you can play |
 | --- | --- |
 | [Collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision) | Slide along walls, shoot an ECS target, jump onto a moving platform and ride a lift through a sensor. |
-| [Physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics) | Falling and bouncing balls, a trigger and a pendulum connected by a native joint. |
+| [Physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics) | Falling and bouncing balls, a trigger and a pendulum that switches between a rigid joint and a physical spring with **S**. |
 
 Run either example from its project directory.
 
@@ -39,7 +41,7 @@ love build
 ```
 
 Both workshops use a 120 Hz simulation and support **F1** to draw indexed
-bounds or native fixture geometry.
+bounds or native fixture geometry and joint anchors.
 
 | Swept top-down collision | Native rigid bodies |
 | --- | --- |

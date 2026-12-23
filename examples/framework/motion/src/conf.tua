@@ -1,0 +1,10 @@
+function love.conf(t)
+  t.identity = "tua-soundings"
+  local window = t.window
+  if window then
+    window.title = "Soundings"
+    window.width = 800
+    window.height = 480
+    window.vsync = 1
+  end
+end

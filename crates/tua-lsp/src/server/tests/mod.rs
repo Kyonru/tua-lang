@@ -43,6 +43,7 @@ mod inspector;
 mod localization;
 mod model_completion;
 mod module_graph;
+mod motion;
 mod native_generic_navigation;
 mod navigation;
 mod object_pool_graph;

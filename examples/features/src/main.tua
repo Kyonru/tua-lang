@@ -107,6 +107,7 @@ local ScreenExample = require("screens")
 local CleanupScope = require("cleanup_scope")
 local TimerExample = require("timers")
 local FixedStepExample = require("fixed_step")
+local MotionExample = require("motion")
 local CollisionExample = require("collision")
 local ResourceExample = require("resources")
 local Store = require("store")
@@ -136,6 +137,7 @@ return {
   cleanupScope = CleanupScope,
   timers = TimerExample,
   fixedStep = FixedStepExample,
+  motion = MotionExample,
   collision = CollisionExample,
   resources = ResourceExample,
   boundedQueue = BoundedQueue,

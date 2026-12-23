@@ -7,6 +7,12 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
+- Add opt-in `Spring`, `IK` and `Verlet` helpers for damped motion, planar
+  limbs, flexible chains and visual ropes or cloth. Try them together in
+  the Soundings workshop.
+- Show native joint anchors in `physics:drawDebug()` and switch between
+  rigid and elastic pendulum behavior in the physics workshop.
+
 - Give a screen its own `controls` player or list of players. `Screens` handles
   event forwarding, polling, overlay input and cleanup on scene changes.
 - Capture quick keyboard, mouse, gamepad and joystick button taps with
