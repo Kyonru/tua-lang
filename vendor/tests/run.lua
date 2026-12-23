@@ -13,6 +13,7 @@ for _, name in ipairs({
   "layout_measure_test",
   "layout_grid_test",
   "layout_pose_test",
+  "layout_input_test",
   "motion_test",
   "camera_test",
   "hotreload_test",

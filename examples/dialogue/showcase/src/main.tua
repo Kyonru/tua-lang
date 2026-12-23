@@ -17,13 +17,43 @@ local title = love.graphics.newFont("assets/fonts/lora.ttf", 32)
 local caption = love.graphics.newFont("assets/fonts/manrope.ttf", 13)
 local maxScroll = 0
 local maxHistoryScroll = 0
+local scrollGoal: number? = nil
+local function acceptsReply(): boolean
+  local settings = host.settings
+  return not settings.paused and not settings.help and not settings.transcript and host.choosing()
+end
+function love.wheelmoved(_x: number, y: number)
+  if acceptsReply() then
+    local settings = host.settings
+    local goal = math.clamp((scrollGoal or settings.scroll) - y * 58, 0, maxScroll)
+    if settings.reducedMotion then
+      settings.scroll = goal
+      scrollGoal = nil
+    else
+      scrollGoal = goal
+    end
+  end
+end
 function love.update(dt: number)
   host.update(dt)
+  if scrollGoal then
+    if acceptsReply() then
+      local settings = host.settings
+      settings.scroll = math.damp(settings.scroll, scrollGoal, 18, dt)
+      if math.abs(settings.scroll - scrollGoal) < 0.1 then
+        settings.scroll = scrollGoal
+        scrollGoal = nil
+      end
+    else
+      scrollGoal = nil
+    end
+  end
   if not host.settings.paused then
     presenter.update(dt)
   end
 end
 function love.keypressed(key: string)
+  scrollGoal = nil
   local settings = host.settings
   if key == "h" then
     settings.help = not settings.help
@@ -70,7 +100,7 @@ function love.keypressed(key: string)
     settings.mode = "tactics"
   elseif key == "7" then
     settings.mode = "terminal"
-  elseif key == "up" or key == "down" then
+  elseif (key == "up" or key == "down") and acceptsReply() then
     local snapshot = host.player():snapshot()
     local node = snapshot.node
     if snapshot.state == "awaiting_choice" and node and #node.options > 0 then
@@ -218,6 +248,9 @@ function love.draw()
       )
     end
     settings.scroll = appliedScroll or math.min(settings.scroll, maxScroll)
+    if scrollGoal then
+      scrollGoal = math.min(scrollGoal, maxScroll)
+    end
   end
   local radioNode = radio.node
   if radioNode and showRadio then
@@ -307,12 +340,26 @@ function love.draw()
   end
 end
 function love.mousepressed(x: number, y: number, button: number)
-  if button ~= 1 or not host.settings.transcript or host.settings.help then
+  local settings = host.settings
+  if button ~= 1 or settings.help then
     return
   end
-  local direction = transcript.click(x, y)
-  host.settings.historyScroll =
-    math.max(0, math.min(maxHistoryScroll, host.settings.historyScroll + direction * 58))
+  if settings.transcript then
+    local direction = transcript.click(x, y)
+    settings.historyScroll =
+      math.clamp(settings.historyScroll + direction * 58, 0, maxHistoryScroll)
+  elseif acceptsReply() then
+    local index = presenter.pick(x, y, host.clusters())
+    local node = host.player():snapshot().node
+    if index and node and node.options[index] then
+      scrollGoal = nil
+      settings.selected = index
+      -- Disabled replies can still explain why they are unavailable.
+      if node.options[index].enabled ~= false then
+        host.advance()
+      end
+    end
+  end
 end
 function love.quit()
   host.dispose()

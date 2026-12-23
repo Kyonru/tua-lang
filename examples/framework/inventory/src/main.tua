@@ -2,6 +2,7 @@
 local Art = require("stones")
 local controls = input({
   pointer = true,
+  joystick = love.joystick.getJoysticks()[1],
   controls = {
     left = { "key:left", "button:dpleft" },
     right = { "key:right", "button:dpright" },
@@ -52,13 +53,13 @@ function love.update(dt: number)
   scroll = math.clamp(scroll - wheel * 48, 0, grid:scrollLimit())
   local target: number? = nil
   if controls:pressed("left") then
-    target = selected - 1
+    target = grid:neighbor(selected, "left") or selected
   elseif controls:pressed("right") then
-    target = selected + 1
+    target = grid:neighbor(selected, "right") or selected
   elseif controls:pressed("up") then
-    target = selected - grid.columns
+    target = grid:neighbor(selected, "up") or selected
   elseif controls:pressed("down") then
-    target = selected + grid.columns
+    target = grid:neighbor(selected, "down") or selected
   elseif controls:pressed("first") then
     target = 1
   elseif controls:pressed("last") then
@@ -70,7 +71,7 @@ function love.update(dt: number)
     love.event.quit()
   end
   if target then
-    selected = math.clamp(target, 1, grid.count)
+    selected = target
     scroll = grid:reveal(selected, scroll)
   end
 end

@@ -76,6 +76,8 @@ end
 draw(0, 1)
 assert(widths == 3 and wraps == 3)
 local start = printed[first]
+assert(presenter.pick(start.x, start.y, clusters) == 1)
+assert(presenter.pick(start.x, printed.Leave.y - 10, clusters) == nil, "gap between choices")
 assert(start.font == "wide.ttf" and start.width == 472)
 assert(printed[reason].y == start.y + 2 * 29 + 5)
 assert(printed.Leave.y == start.y + 2 * 29 + 20 + 2 * 18 + 6 + 6)
@@ -100,10 +102,13 @@ assert(limit > 0 and offset > 0 and offset <= limit)
 local _, manual = draw(3, 2, 0)
 assert(manual == 0 and wraps == 6, "manual scrolling stays independent of focus")
 -- A translation replaces the presentation, even with the same number of choices.
+local previousClusters = clusters
 node.options[2].text = "Partir"
 node.text = "oui"
 clusters = { { text = "o" }, { text = "u" }, { text = "i" } }
 draw(1, 2)
+assert(presenter.pick(printed.Partir.x, printed.Partir.y, clusters) == 2)
+assert(presenter.pick(printed.Partir.x, printed.Partir.y, previousClusters) == nil)
 assert(printed.Partir and not printed.Leave and widths == 6 and wraps == 8)
 draw(2, 2)
 assert(widths == 6 and wraps == 8)
@@ -111,7 +116,10 @@ assert(widths == 6 and wraps == 8)
 screenWidth, screenHeight = 640, 420
 local tallLimit, tallScroll = draw(3, 1, 90)
 assert(tallLimit > 0 and tallScroll == 32, "show the start of an oversized choice")
+local last = printed[first]
+assert(presenter.pick(last.x, last.y, clusters) == 1)
 presenter.dispose()
+assert(presenter.pick(last.x, last.y, clusters) == nil)
 
 -- A history snapshot can be a new table on every draw. Only text and
 -- available width affect the wrapped passage heights.

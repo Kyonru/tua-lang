@@ -13,6 +13,9 @@ tua build
 love build
 ```
 
+For gamepad controls, connect the controller before launching the game.
+The example uses the first joystick reported by LÖVE.
+
 | Action | Mouse | Keyboard | Gamepad |
 | --- | --- | --- | --- |
 | Select a card | Hover | Left or Right | D-pad left or right |
@@ -31,7 +34,8 @@ or try reversing a resize while the wheel is still moving.
    [fan](../../../docs/layout.md#fan-out-a-hand-of-cards). The wheel above
    it uses an [arc](../../../docs/layout.md#arrange-a-radial-menu).
 2. The game checks the raised card first, then walks the remaining cards
-   from front to back. It reverses the rotation before testing each card.
+   from front to back. [`Layout.toLocal`](../../../docs/layout.md#match-the-drawing-transform)
+   maps the pointer into the card's current animated pose.
    It picks again only on pointer movement or a press.
 3. Dragging compares the card center with the resting slots. The game
    moves the ID and its box together. Layout keeps focus on the same box.

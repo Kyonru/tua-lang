@@ -6,7 +6,7 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.7](../layout.md), from rectangles to animated card hands and radial menus.
+The feature branch implements [F8.1–F8.8](../layout.md), from rectangles to animated hands, picking and directional navigation.
 Later milestones and performance targets remain proposals.
 
 Let a game describe where things belong and draw them however it likes.
@@ -174,17 +174,28 @@ during both transitions at 30, 60, 120 and 144 Hz.
 Use the [interaction examples](headless-layout-design.md#interaction) to
 separate geometric queries from the game's selection policy.
 
-- [ ] Convert the pointer once with [Shöve](../shove.md) when applicable.
+- [x] Convert the pointer once with [Shöve](../shove.md) when applicable.
   Ignore letterbox bars. Test the presented transform, including parent
   transforms, pivots, scale and rotation. Respect ancestor clips and pick
   the topmost eligible item in the game's drawing order.
-- [ ] Check overlapping cards and a clipped, scrolling choice list during
+- [x] Check overlapping cards and a clipped, scrolling choice list during
   animation. Evaluate whether Shöve layers and explicit order cover the
   examples before adding a layer helper.
-- [ ] Offer directional neighbor queries with deterministic ties, eligibility
+- [x] Offer directional neighbor queries with deterministic ties, eligibility
   filters and explicit overrides. Use [Input](../input.md) to demonstrate
   keyboard and controller navigation. The game owns focus, modal boundaries
   and activation. Test a sparse grid and removal of the focused item.
+
+[Picking](../layout.md#pick-a-visible-item) follows the last drawn pose.
+Night Passage tests the raised card first. The dialogue showcase picks
+visible replies during wheel scrolling and blocks input behind overlays.
+Shöve layers separate the HUD, and the games already know the draw order
+and modal boundaries. These cases need no additional layer helper.
+
+[Navigation](../layout.md#navigate-by-direction) uses transformed centers
+for arbitrary targets and row arithmetic for grids. The inventory checks
+mouse, keyboard and simulated D-pad transitions. Native replays cover
+the hand, inventory, clipped replies and Shöve viewport edges.
 
 ### F8.9 · Explain unexpected geometry {#f8-9}
 

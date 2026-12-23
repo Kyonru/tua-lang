@@ -31,7 +31,8 @@ type Glyph = {
   effects: RichStyles.Effects,
   font: Font,
 }
-type Row = { group: LayoutGroup, text: LayoutBox, reason: LayoutBox, font: Font }
+type Row =
+  { bounds: LayoutRect, group: LayoutGroup, text: LayoutBox, reason: LayoutBox, font: Font }
 
 -- Cache the resolved glyphs across width changes, including decoration metrics.
 local function shape(
@@ -167,7 +168,8 @@ local function new(getFont: GetFont, label: Font)
           children = { text, reason },
         })
         choices:insert(group)
-        rows[index] = { group = group, text = text, reason = reason, font = face }
+        rows[index] =
+          { bounds = group.bounds, group = group, text = text, reason = reason, font = face }
       end
       choices:setVisible(#rows > 0)
     end

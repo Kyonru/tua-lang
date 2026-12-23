@@ -10,6 +10,9 @@ type Pose = {
 
 local function new(hand: LayoutFan, wheel: LayoutArc, order: { number })
   local poses: { Pose } = {}
+  -- The card art is drawn around its center, including while it moves.
+  local card =
+    Layout.rect(-hand.itemWidth / 2, -hand.itemHeight / 2, hand.itemWidth, hand.itemHeight)
   local blend = Motion.spring(1, { frequency = 5, damping = 1 })
   local group = Tween.group()
   local panel = { x = 0, y = 0 }
@@ -94,6 +97,10 @@ local function new(hand: LayoutFan, wheel: LayoutArc, order: { number })
     retarget = retarget,
     update = update,
     pose = pose,
+    inside = function(index: number, x: number, y: number): boolean
+      local px, py = Layout.toLocal(x, y, poses[order[index]])
+      return px ~= nil and py ~= nil and card:contains(px, py)
+    end,
     offset = offset,
     drag = function(id: number, x: number, y: number)
       local p = poses[id]

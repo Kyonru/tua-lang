@@ -58,6 +58,154 @@ function Rect:contains(x, y)
   return x >= self.x and y >= self.y and x < self.x + self.width and y < self.y + self.height
 end
 
+-- Transforms map a local pivot to (x, y) in the parent's space. A clip is
+-- expressed in the same local units as the target, before any transformation.
+local function checkParents(transform)
+  local slow, fast = transform, transform
+  while fast and fast.parent do
+    slow, fast = slow.parent, fast.parent.parent
+    if slow == fast then
+      error("Layout transform parent cycle", 3)
+    end
+  end
+end
+
+local function inverse(x, y, t)
+  if t.parent then
+    x, y = inverse(x, y, t.parent)
+    if not x then
+      return nil, nil
+    end
+  end
+  local sx = t.scaleX or 1
+  local sy = t.scaleY or sx
+  if sx == 0 or sy == 0 then
+    return nil, nil
+  end
+  x, y = x - (t.x or 0), y - (t.y or 0)
+  if t.angle and t.angle ~= 0 then
+    local c, s = math.cos(t.angle), math.sin(t.angle)
+    x, y = x * c + y * s, y * c - x * s
+  end
+  x, y = x / sx + (t.pivotX or 0), y / sy + (t.pivotY or 0)
+  if t.clip and not t.clip:contains(x, y) then
+    return nil, nil
+  end
+  return x, y
+end
+
+function Layout.toLocal(x, y, transform)
+  if transform.parent then
+    checkParents(transform)
+  end
+  return inverse(x, y, transform)
+end
+
+local function available(target, index, eligible)
+  local box = target.bounds
+  return target.visible ~= false
+    and box.width > 0
+    and box.height > 0
+    and (not eligible or eligible(index))
+end
+
+function Layout.pick(targets, x, y, eligible)
+  for i = #targets, 1, -1 do
+    local target = targets[i]
+    if available(target, i, eligible) then
+      local px, py = x, y
+      if target.transform then
+        px, py = Layout.toLocal(x, y, target.transform)
+      end
+      if px and target.bounds:contains(px, py) then
+        return i
+      end
+    end
+  end
+  return nil
+end
+
+-- Navigation can reach items outside the current clip so the game can
+-- reveal them. Transform centers forward, from the child to the root.
+local function center(target)
+  local x, y = target.bounds:center()
+  local t = target.transform
+  if t and t.parent then
+    checkParents(t)
+  end
+  while t do
+    local sx = t.scaleX or 1
+    local sy = t.scaleY or sx
+    if sx == 0 or sy == 0 then
+      return nil, nil
+    end
+    x, y = (x - (t.pivotX or 0)) * sx, (y - (t.pivotY or 0)) * sy
+    if t.angle and t.angle ~= 0 then
+      local c, s = math.cos(t.angle), math.sin(t.angle)
+      x, y = x * c - y * s, x * s + y * c
+    end
+    x, y = x + (t.x or 0), y + (t.y or 0)
+    t = t.parent
+  end
+  return x, y
+end
+
+local function axis(direction)
+  if direction == "left" then
+    return true, -1
+  elseif direction == "right" then
+    return true, 1
+  elseif direction == "up" then
+    return false, -1
+  elseif direction == "down" then
+    return false, 1
+  end
+  error("Layout direction must be left, right, up or down", 3)
+end
+
+local function validLink(link, count)
+  return type(link) == "number" and link % 1 == 0 and link >= 1 and link <= count
+end
+
+function Layout.neighbor(targets, index, direction, eligible, override)
+  local horizontal, sign = axis(direction)
+  if not validLink(index, #targets) then
+    return nil
+  end
+  if override ~= nil then
+    if
+      validLink(override, #targets)
+      and available(targets[override], override, eligible)
+      and center(targets[override])
+    then
+      return override
+    end
+    return nil
+  end
+  local x, y = center(targets[index])
+  if not x then
+    return nil
+  end
+  local best, distance, drift = nil, huge, huge
+  for i, target in ipairs(targets) do
+    if i ~= index and available(target, i, eligible) then
+      local px, py = center(target)
+      if px then
+        local dx, dy = px - x, py - y
+        local ahead = horizontal and dx or dy
+        if sign * ahead > 0 then
+          local d = dx * dx + dy * dy
+          local cross = math.abs(horizontal and dy or dx)
+          if d < distance or (d == distance and cross < drift) then
+            best, distance, drift = i, d, cross
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 local function edge(value, name)
   if value == nil then
     return 0
@@ -565,6 +713,53 @@ local function cellOrigin(grid, index, scroll)
   local i = index - 1
   return view.x + (i % grid.columns) * grid.pitchX,
     view.y + (floor(i / grid.columns) * grid.pitchY - scroll)
+end
+
+-- Never enumerate a virtual grid to find an adjacent item. Without a filter
+-- each direction takes one lookup, including an incomplete last row.
+function Node:neighbor(index, direction, eligible, override)
+  local horizontal, sign = axis(direction)
+  local columns, count = self.columns, self.count
+  if not columns or columns == 0 or not validLink(index, count) then
+    return nil
+  end
+  if override ~= nil then
+    if validLink(override, count) and (not eligible or eligible(override)) then
+      return override
+    end
+    return nil
+  end
+  local column = (index - 1) % columns
+  local first = index - column
+  if horizontal then
+    local last = min(count, first + columns - 1)
+    local i = index + sign
+    while i >= first and i <= last do
+      if not eligible or eligible(i) then
+        return i
+      end
+      i = i + sign
+    end
+    return nil
+  end
+  first = first + sign * columns
+  while first >= 1 and first <= count do
+    local last = min(count, first + columns - 1)
+    local nearest = min(first + column, last)
+    if not eligible or eligible(nearest) then
+      return nearest
+    end
+    for gap = 1, max(nearest - first, last - nearest) do
+      if nearest - gap >= first and eligible(nearest - gap) then
+        return nearest - gap
+      end
+      if nearest + gap <= last and eligible(nearest + gap) then
+        return nearest + gap
+      end
+    end
+    first = first + sign * columns
+  end
+  return nil
 end
 
 function Node:scrollLimit()

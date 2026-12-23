@@ -1,0 +1,20 @@
+local Shove = require("shove")
+local demo = require("__tua_replay_game")
+local function probe(x, y, expected)
+  love.mousemoved(x, y, 0, 0, false)
+  assert(demo.inside() == expected, "incorrect viewport hit at " .. x .. ", " .. y)
+end
+local function verify()
+  local left, top = Shove.viewportToScreen(0, 0)
+  local right, bottom = Shove.viewportToScreen(320, 180)
+  assert(left > 0 and top > 0)
+  probe(left, top, true)
+  probe(left - 1, top, false)
+  probe(left, top - 1, false)
+  probe(right - 1, bottom - 1, true)
+  probe(right, bottom - 1, false)
+  probe(right - 1, bottom, false)
+  probe(right + 1, bottom + 1, false)
+  print("SHOVE_PICK_OK inside, bars and all viewport edges")
+end
+return { verify = verify }

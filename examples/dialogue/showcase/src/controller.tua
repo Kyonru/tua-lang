@@ -281,6 +281,9 @@ local function new(conversationBackend: Backend, radioBackend: Backend, requeste
     locale = locale,
     enqueue = enqueue,
     active = active,
+    choosing = function(): boolean
+      return not disposed and focusedChoice ~= ""
+    end,
     modal = modal,
     dispose = dispose,
     clusters = audio.clusters,

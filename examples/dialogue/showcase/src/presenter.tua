@@ -25,6 +25,16 @@ local function new()
   local conversation = Panel.new(fonts.get, label, nameFont)
   local radio = Panel.new(fonts.get, label, nameFont)
   local lastWidth, lastHeight = 0, 0
+  local drawnRows: Readonly<{ LayoutTarget }> = {}
+  local drawnClusters: Readonly<{ Cluster }>? = nil
+  local drawnScroll = 0
+  local clip = Layout.rect(0, 0, 0, 0)
+  local function pick(x: number, y: number, clusters: Readonly<{ Cluster }>): number?
+    if disposed or clusters ~= drawnClusters or not clip:contains(x, y) then
+      return nil
+    end
+    return Layout.pick(drawnRows, x, y + drawnScroll)
+  end
   local function update(dt: number)
     clock += dt
   end
@@ -167,6 +177,12 @@ local function new()
     end
     scroll = math.max(0, math.min(scroll, maxScroll))
     love.graphics.intersectScissor(tx - 4, ty - 4, tw + 8, viewport + 4)
+    if not announcement then
+      -- The host can advance the scroll between drawing and a mouse event.
+      -- Only the last presented rows are clickable.
+      drawnRows, drawnClusters, drawnScroll = rows, clusters, scroll
+      Layout.rect(tx - 4, ty - 4, tw + 8, viewport + 4, clip)
+    end
     love.graphics.setFont(font)
     local activeFont = font
     for index, glyph in ipairs(glyphs) do
@@ -258,6 +274,6 @@ local function new()
     end
     love.graphics.pop()
   end
-  return { draw = draw, portrait = portrait, update = update, dispose = dispose }
+  return { draw = draw, pick = pick, portrait = portrait, update = update, dispose = dispose }
 end
 return { new = new }

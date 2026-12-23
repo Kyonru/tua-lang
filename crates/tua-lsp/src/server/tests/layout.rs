@@ -14,6 +14,7 @@ local hud = Layout.stack({ children = { coin } })
 hud:arrange(panel)
 local slots = Layout.grid({ count = 20, cellWidth = 20, cellHeight = 20 })
 slots:arrange(panel)
+local nextSlot = slots:neighbor(1, "right")
 local hand = Layout.fan({ count = 3, itemWidth = 20, itemHeight = 40 })
 hand:setFocus(1)
 local wheel = Layout.arc({ count = 4 })
@@ -29,6 +30,9 @@ return panel:contains(10, 10)
     server.send(completion_request(2, &uri, source, "Layout."));
     let module = completion_labels(server.output(), 2);
     for item in [
+        "pick",
+        "toLocal",
+        "neighbor",
         "rect",
         "row",
         "column",
@@ -84,6 +88,7 @@ return panel:contains(10, 10)
     for method in [
         "cell",
         "indexAt",
+        "neighbor",
         "visibleRange",
         "reveal",
         "scrollLimit",
@@ -99,4 +104,6 @@ return panel:contains(10, 10)
     assert!(wheel.contains(&"pose") && !wheel.contains(&"setFocus"));
     server.send(hover_request(10, &uri, source, "pose"));
     assert_hover_contains(server.output(), 10, "number");
+    server.send(hover_request(11, &uri, source, "neighbor"));
+    assert_hover_contains(server.output(), 11, "number");
 }

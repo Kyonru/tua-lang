@@ -202,6 +202,8 @@ restoring a checkpoint also restores which story entry it belongs to.
 | O | Portrait left / right / above / hidden |
 | Space / Enter | Finish revealing, continue, or confirm a reply |
 | Up / Down | Focus a reply; disabled replies explain their requirement |
+| Wheel | Scroll replies while choosing. Reduced motion makes scrolling immediate |
+| Left click | Confirm a visible reply or focus a disabled one to read its reason |
 | **[ / ]** | Scroll dialogue or the open transcript; Page Up / Page Down remain aliases |
 | H / Tab | Controls and diagnostics / bounded recent conversation |
 | F / M | Normal or 3× reveal speed / reduced motion and instant reveal |
@@ -264,11 +266,16 @@ these styles, queues or a particular game-pause policy.
 ```sh
 python3 verify.py --tua ../../../target/release/tua
 python3 verify.py --tua ../../../target/release/tua --love /path/to/love --output /tmp/dialogue-lifecycle
+python3 verify.py --tua ../../../target/release/tua --love /path/to/love --scenario picking --output /tmp/dialogue-picking
 python3 verify.py --tua ../../../target/release/tua --love /path/to/love --scenario styles --output /tmp/dialogue-styles --video
 python3 verify.py --tua ../../../target/release/tua --love /path/to/love --scenario rich --output /tmp/dialogue-rich --video
 ```
 
-Each output directory must be new. Headless checks validate portrait hashes, distinct expression images and image disposal,
+Each output directory must be new. The `picking` replay clicks the drawn
+reply numbers during scrolling. It checks that clipped rows and replies
+behind help or the transcript cannot be activated.
+
+Headless checks validate portrait hashes, distinct expression images and image disposal,
 then run emitted Lua and cover all
 endings, relationship variants, gated replies, localization coverage, checkpoint
 memory, queues and the five showcase lifecycle regressions. Native lifecycle replay

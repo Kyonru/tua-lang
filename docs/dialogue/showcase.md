@@ -46,6 +46,11 @@ language, **P** pauses, **R** resets, **Q/N** queue conversations/announcements,
 and **F5/F9** capture/restore an in-memory checkpoint. **[ / ]** scroll content (Page Up/Down remain aliases). The recent-conversation
 panel also has clickable Older/Newer buttons and a scroll-position indicator.
 
+While choosing a reply, scroll with the wheel and click a visible option to
+confirm it. Clicking a disabled reply shows the reason. The presenter
+[picks the rows it last drew](../layout.md#pick-a-visible-item), even during
+a smooth scroll. **M** makes wheel scrolling immediate.
+
 The F4 staging tour always reserves modal priority. Elsewhere, cinematic, mythic
 and tactics modes give the conversation modal priority and suspend radio; the other
 styles permit concurrent announcements. The background stays quiet so dialogue is

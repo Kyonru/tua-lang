@@ -51,6 +51,11 @@ It returns an inside flag followed by the virtual x and y. Use those coordinates
 a camera configured for the virtual viewport. Depth-tested Scene3D rendering needs a
 depth-capable target; this example exercises 2D layers.
 
+For [Layout picking](layout.md#pick-a-visible-item), also test the converted
+point against the virtual rectangle. The inside flag can include the far
+edge. In the 320 × 180 example, `viewport:contains(vx, vy)` rejects x = 320
+or y = 180 so a click past the last pixel cannot select an item.
+
 See the [upstream guide](https://github.com/Oval-Tutu/shove) for fit modes, effects
 and profiler controls.
 

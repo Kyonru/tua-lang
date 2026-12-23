@@ -12,6 +12,9 @@ love build
 ```
 
 Click a stone or use the **arrow keys** or **D-pad** to select one.
+Connect a gamepad before starting the example. It uses the first joystick
+reported by LÖVE. Left and right stop at the row edges. Moving down to
+a short final row selects the closest available column.
 **Home** and **End** jump to the first and last stones. The **wheel** scrolls
 without changing the selection. Resize the window to see the column count
 change. **Esc** exits.
@@ -22,7 +25,9 @@ change. **Esc** exits.
    with a count, a cell size and a gap. A row gives the remaining width to the details.
 2. `grid:indexAt` converts a pointer position to an item ID. The selection
    stays the same if the pointer is over a gap.
-3. `grid:reveal` supplies a vertical offset. The game applies it immediately
+3. [`grid:neighbor`](../../../docs/layout.md#navigate-by-direction) finds
+   the next stone for keyboard and D-pad input.
+   `grid:reveal` supplies a vertical offset. The game applies it immediately
    and clips drawing to `grid.viewport`.
 4. `grid:visibleRange` bounds the drawing loop. Each iteration reuses a single
    `LayoutRect`. [stones.tua](src/stones.tua) generates facets and labels from
@@ -32,6 +37,9 @@ The bundled [Lora](src/fonts/lora-OFL.txt) and [Space Mono](src/fonts/spacemono-
 fonts use the SIL Open Font License.
 
 ## Replay
+
+After building, run `(cd build && lua ../tests/input.lua)` from this folder
+to check mouse, keyboard and simulated D-pad transitions without a window.
 
 Run this from the repository root with an installed LÖVE 11.5 executable.
 Choose a new output directory each time. Frame 2 supplies the guide image.

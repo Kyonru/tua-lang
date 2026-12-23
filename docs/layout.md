@@ -6,7 +6,8 @@ icon: lucide/layout-dashboard
 
 Use `Layout` to position a panel, [arrange a toolbar](#arrange-a-toolbar),
 [wrap dialogue](#measure-wrapped-text), [scroll an inventory](#scroll-an-inventory),
-[fan out cards](#fan-out-a-hand-of-cards), [arrange a wheel](#arrange-a-radial-menu)
+[fan out cards](#fan-out-a-hand-of-cards), [arrange a wheel](#arrange-a-radial-menu),
+[pick a visible item](#pick-a-visible-item), [navigate by direction](#navigate-by-direction)
 or [anchor an overlay](#position-groups-and-overlays).
 The same rectangle supplies the coordinates for
 drawing and hit testing. The game owns rendering and input.
@@ -219,6 +220,7 @@ Indices start at one. All grid queries below take constant time.
 | `grid:visibleRange(scroll?)` | First and last indices, inclusive. Includes partially visible rows. Returns `1, 0` for an empty range |
 | `grid:cell(index, scroll?, out?)` | Full slot in screen coordinates. An invalid index is an error |
 | `grid:indexAt(x, y, scroll?)` | Index or `nil` outside the clip, in a gap or beyond the last item |
+| `grid:neighbor(index, direction, eligible?, override?)` | [Next item in a direction](#navigate-by-direction), or `nil` at an edge |
 | `grid:scrollLimit()` | Largest vertical offset, or zero when everything fits |
 | `grid:reveal(index, scroll?)` | Closest offset that shows the whole cell. A cell taller than the viewport aligns at the top |
 | `grid:setCount(n)` | Replace the nonnegative integer count of a count-based grid. Arrange again before querying |
@@ -466,6 +468,105 @@ keeps one set of coordinates per card ID and shares a single
 This approach preserves position on interruption and restarts the shared
 spring's velocity. For a single continuously moving target where momentum
 matters, use `Motion.spring2` and change its target without resetting it.
+
+## Pick a visible item
+
+Pass `Layout.pick` the targets in drawing order, back to front. It returns
+the **last** matching index, or `nil` if nothing was hit. Use the positions
+you last drew, even while a spring or tween is still moving.
+
+Here a scaled tile sits on top of a panel. At x = 150 the tile wins. At
+x = 170 the pointer still overlaps the tile, but the parent clips it at
+x = 160, so the panel wins.
+
+```tua
+local parent: LayoutTransform = { x = 100, y = 20, clip = Layout.rect(0, 0, 60, 60) }
+local child: LayoutTransform = { parent = parent, x = 40, scaleX = 2 }
+local targets: { LayoutTarget } = {
+  { bounds = Layout.rect(100, 20, 100, 60) },
+  { bounds = Layout.rect(0, 0, 25, 25), transform = child },
+}
+local lx, ly = Layout.toLocal(150, 30, child)
+assert(lx == 5 and ly == 5)
+assert(Layout.pick(targets, 150, 30) == 2)
+assert(Layout.pick(targets, 170, 30) == 1)
+assert(Layout.neighbor(targets, 1, "right") == 2)
+```
+
+Each `LayoutTarget` has local `bounds` and optional `transform` and `visible`
+fields. Picking skips hidden targets (`visible = false`), empty rectangles
+and collapsed transforms. The left and top edges count as hits. The right
+and bottom edges belong to the next rectangle. To skip disabled items,
+pass a function that returns a boolean to `Layout.pick(targets, x, y, eligible)`.
+It receives the one-based index.
+
+### Match the drawing transform
+
+For a custom shape or drawing order, call `Layout.toLocal(x, y, transform)`
+and test the returned point yourself. It returns `nil, nil` outside any clip
+or at zero scale on either axis. A parent cycle raises an error.
+
+All fields of `LayoutTransform` are optional. Drawing subtracts the pivot,
+scales, rotates and finally places the pivot at `x, y` in the parent.
+
+| Fields | Meaning | Default |
+| --- | --- | --- |
+| `x`, `y` | Pivot position in the parent | 0, 0 |
+| `pivotX`, `pivotY` | Pivot in local coordinates | 0, 0 |
+| `scaleX`, `scaleY` | Horizontal and vertical scale. Negative values mirror the shape | 1, same as `scaleX` |
+| `angle` | Radians, clockwise when y increases downwards | 0 |
+| `clip` | A `LayoutRect` in this transform's local coordinates | No clipping |
+| `parent` | Another transform whose clip also applies | Root coordinates |
+
+With [Shöve](shove.md#convert-pointer-coordinates), convert the pointer once
+before picking and ignore the bars. [Night Passage](#animate-a-layout)
+checks the raised card first. The [dialogue showcase](dialogue/showcase.md)
+checks the viewport, adds the last drawn scroll offset to y and picks from
+the same rows it drew. It lets a disabled reply explain itself.
+
+## Navigate by direction
+
+Use `grid:neighbor` for a regular grid. Here nine items fit into four
+columns. Moving down from item 6 lands on the only item in the last row.
+When item 6 is locked, moving down from 2 picks 5 over 7 to break the tie.
+
+```tua
+local shelf = Layout.grid({ count = 9, cellWidth = 20, cellHeight = 20 })
+shelf:arrange(Layout.rect(0, 0, 80, 40))
+assert(shelf:neighbor(6, "down") == 9)
+assert(shelf:neighbor(9, "left") == nil)
+local function unlocked(index: number): boolean
+  return index ~= 6
+end
+assert(shelf:neighbor(2, "down", unlocked) == 5)
+assert(shelf:neighbor(2, "down", unlocked, 7) == 7)
+assert(shelf:neighbor(2, "down", nil, false) == nil)
+```
+
+For irregular layouts use `Layout.neighbor(targets, index, direction, eligible?, override?)`.
+Both queries accept `"left"`, `"right"`, `"up"` or `"down"` and return a
+one-based index or `nil`. An out-of-range starting index returns `nil`.
+
+| Query | How it chooses the next item |
+| --- | --- |
+| Grid, left or right | Stay in the current row. Stop at the edge |
+| Grid, up or down | Find the first row with an eligible item. Prefer the nearest column, then the lower index |
+| Targets | Compare transformed centers strictly in that direction. Prefer the shortest distance, then the smallest sideways offset, then the lower index |
+
+- **Filter** with `eligible(index)`. Return `false` to skip a destination.
+  Unfiltered grid moves take constant time, even in a virtual grid. A filter
+  can require scanning all remaining items.
+- **Override** a move with an eligible destination index, for example to wrap
+  around. Pass `false` to block a move or `nil` to search. An invalid or
+  ineligible override returns `nil` without a fallback search.
+- **Reveal** the result with `grid:reveal` or your own scrolling code. Target
+  navigation skips hidden, empty and collapsed destinations but ignores
+  clips so the next item can be offscreen.
+
+The game decides when to move focus or activate an item. Keep a stable ID
+when items reorder. If the selected item disappears, choose a fallback or
+clear focus before the next move. The [mineral cabinet](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/inventory)
+maps arrows and the D-pad to the same [Input](input.md) actions.
 
 ## Position groups and overlays
 

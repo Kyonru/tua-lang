@@ -116,4 +116,29 @@ assert(rotation == 0 and ace.bounds.x == x - ox and ace.bounds.y == y - oy)
 local _, restingY = hand:pose(2, true)
 assert(y == restingY - 12)
 
+-- Back to front. A moving child is only clickable inside the parent clip.
+local parent: LayoutTransform = { x = 100, y = 20, clip = Layout.rect(0, 0, 60, 60) }
+local child: LayoutTransform = { parent = parent, x = 40, scaleX = 2 }
+local targets: { LayoutTarget } = {
+  { bounds = Layout.rect(100, 20, 100, 60) },
+  { bounds = Layout.rect(0, 0, 25, 25), transform = child },
+}
+local lx, ly = Layout.toLocal(150, 30, child)
+assert(lx == 5 and ly == 5)
+assert(Layout.pick(targets, 150, 30) == 2)
+assert(Layout.pick(targets, 170, 30) == 1)
+assert(Layout.neighbor(targets, 1, "right") == 2)
+
+-- The final row only has one item. No horizontal wrap at its edge.
+local shelf = Layout.grid({ count = 9, cellWidth = 20, cellHeight = 20 })
+shelf:arrange(Layout.rect(0, 0, 80, 40))
+assert(shelf:neighbor(6, "down") == 9)
+assert(shelf:neighbor(9, "left") == nil)
+local function unlocked(index: number): boolean
+  return index ~= 6
+end
+assert(shelf:neighbor(2, "down", unlocked) == 5)
+assert(shelf:neighbor(2, "down", unlocked, 7) == 7)
+assert(shelf:neighbor(2, "down", nil, false) == nil)
+
 return { pausePanel = pausePanel, toolbar = toolbar }

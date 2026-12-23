@@ -32,6 +32,7 @@ local view = Presentation.new(hand, wheel, order)
 local screen = Layout.rect(0, 0, 0, 0)
 local controls = input({
   pointer = true,
+  joystick = love.joystick.getJoysticks()[1],
   controls = {
     grab = { "mouse:1" },
     left = { "key:left", "button:dpleft" },
@@ -86,21 +87,13 @@ local function moveCard(index: number)
   end
 end
 
--- Undo the draw rotation around the center before checking local bounds.
-local function inside(i: number, x: number, y: number): boolean
-  local cx, cy, angle, ox, oy = view.pose(i)
-  local dx, dy = x - cx, y - cy
-  local c, s = math.cos(angle), math.sin(angle)
-  return math.abs(dx * c + dy * s) < ox and math.abs(dy * c - dx * s) < oy
-end
-
 local function pick(x: number, y: number): number?
   local top = position()
-  if inside(top, x, y) then
+  if view.inside(top, x, y) then
     return top
   end
   for i = #order, 1, -1 do
-    if inside(i, x, y) then
+    if view.inside(i, x, y) then
       return i
     end
   end

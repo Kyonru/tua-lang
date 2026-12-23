@@ -21,6 +21,25 @@ export type LayoutRect = {
   split: (self: LayoutRect, axis: "x" | "y", amount: number, gap: number?, firstOut: LayoutRect?, restOut: LayoutRect?) -> (LayoutRect, LayoutRect),
 }
 
+export type LayoutTransform = {
+  x: number?,
+  y: number?,
+  angle: number?,
+  scaleX: number?,
+  scaleY: number?,
+  pivotX: number?,
+  pivotY: number?,
+  clip: LayoutRect?,
+  parent: LayoutTransform?,
+}
+export type LayoutTarget = {
+  read bounds: LayoutRect,
+  read visible: boolean?,
+  read transform: Readonly<LayoutTransform>?,
+}
+export type LayoutDirection = "left" | "right" | "up" | "down"
+export type LayoutEligible = (index: number) -> boolean
+
 export type LayoutWeight = { read weight: number }
 export type LayoutSize = number | "fit" | LayoutWeight | ((weight: number) -> LayoutWeight)
 export type LayoutFont<F> = {
@@ -95,6 +114,7 @@ export type LayoutGridOptions = LayoutGroupOptions & {
   read count: number?,
 }
 export type LayoutGrid = LayoutGroup & {
+  neighbor: (self: LayoutGrid, index: number, direction: LayoutDirection, eligible: LayoutEligible?, override: (number | false)?) -> number?,
   read viewport: LayoutRect,
   read count: number,
   read columns: number,
@@ -144,6 +164,9 @@ export type LayoutFan = LayoutGroup & {
 }
 
 declare Layout: {
+  toLocal: (x: number, y: number, transform: Readonly<LayoutTransform>) -> (number?, number?),
+  pick: (targets: Readonly<{ LayoutTarget }>, x: number, y: number, eligible: LayoutEligible?) -> number?,
+  neighbor: (targets: Readonly<{ LayoutTarget }>, index: number, direction: LayoutDirection, eligible: LayoutEligible?, override: (number | false)?) -> number?,
   arc: (options: LayoutArcOptions) -> LayoutArc,
   fan: (options: LayoutFanOptions) -> LayoutFan,
   fit: "fit",
