@@ -8,6 +8,7 @@ local controls = input({
     left = { "key:a", "key:left" },
     right = { "key:d", "key:right" },
     drop = { "key:space" },
+    spring = { "key:s" },
   },
 })
 local clock = FixedStep.new(120)
@@ -20,6 +21,8 @@ local physics = Physics.new(options)
 local balls: { Body } = {}
 local slabs: { { body: Body, width: number, height: number } } = {}
 local pendulum: Body? = nil
+local tether: DistanceJoint? = nil
+local elastic = false
 local debugBounds = false
 local triggerCount = 0
 local labelFont: Font? = nil
@@ -75,7 +78,8 @@ local function setup()
   local anchor = love.physics.newBody(physics.native, 600, 126, "static")
   local bob = love.physics.newBody(physics.native, 600, 236, "dynamic")
   fixture(bob, love.physics.newCircleShape(21), "ball", "pendulum")
-  love.physics.newDistanceJoint(anchor, bob, 600, 126, 600, 236, false)
+  elastic = false
+  tether = love.physics.newDistanceJoint(anchor, bob, 600, 126, 600, 236, false)
   pendulum = bob
   drop(320)
   drop(355)
@@ -84,6 +88,13 @@ end
 local function tick(dt: number, _index: number, direction: number)
   if pendulum and direction ~= 0 then
     pendulum:applyForce(direction * 900, 0)
+  end
+  if clock:pressed("spring") and tether and pendulum then
+    elastic = not elastic
+    tether:setLength(if elastic then 80 else 110)
+    tether:setFrequency(if elastic then 3 else 0)
+    tether:setDampingRatio(0.5)
+    pendulum:setAwake(true)
   end
   if clock:pressed("drop") then
     drop(330)
@@ -109,6 +120,9 @@ function love.update(dt: number)
   controls:update()
   if controls:pressed("drop") then
     clock:queuePress("drop")
+  end
+  if controls:pressed("spring") then
+    clock:queuePress("spring")
   end
   local direction = controls:get("right") - controls:get("left")
   clock:update(dt, tick, direction)
@@ -154,7 +168,20 @@ function love.draw()
   if pendulum then
     local x, y = pendulum:getPosition()
     love.graphics.setColor(0.85, 0.91, 0.93)
-    love.graphics.line(600, 126, x, y)
+    if elastic then
+      local dx, dy = x - 600, y - 126
+      local length = math.max(1, math.sqrt(dx * dx + dy * dy))
+      local lastX, lastY = 600, 126
+      for i = 1, 14 do
+        local side = if i == 14 then 0 elseif i % 2 == 0 then 5 else -5
+        local px = 600 + dx * i / 14 - dy * side / length
+        local py = 126 + dy * i / 14 + dx * side / length
+        love.graphics.line(lastX, lastY, px, py)
+        lastX, lastY = px, py
+      end
+    else
+      love.graphics.line(600, 126, x, y)
+    end
     love.graphics.setColor(0.4, 0.97, 0.76)
     love.graphics.circle("fill", x, y, 21)
   end
@@ -167,7 +194,11 @@ function love.draw()
   love.graphics.setFont(assert(labelFont))
   love.graphics.print(`TRIGGERS {triggerCount}`, 390, 27)
   love.graphics.print(`FIXTURES {physics:inspect().fixtures}`, 650, 27)
-  love.graphics.print("Space   Drop      A / D   Pendulum      R   Reset      F1   Bounds", 22, 454)
+  love.graphics.print(
+    "Space   Drop      A / D   Swing      S   Spring      R   Reset      F1   Debug",
+    22,
+    454
+  )
 end
 
 function love.quit()
@@ -181,6 +212,9 @@ return {
       bodies = physics:inspect().bodies,
       fixtures = physics:inspect().fixtures,
       joints = physics:inspect().joints,
+      frequency = if tether then tether:getFrequency() else 0,
+      length = if tether then tether:getLength() else 0,
+      bobY = if pendulum then pendulum:getY() else 0,
     }
   end,
 }

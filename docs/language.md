@@ -166,6 +166,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Collision and physics](collision/index.md)
 - [Input](input.md)
 - [Tweening](tweening.md)
+- [Springs, inverse kinematics and ropes](motion/index.md)
 - [Camera](camera.md)
 - [Shader Graph](shader-graph/index.md) and [shader tooling](shaders.md)
 - [Shöve virtual resolution and render layers](shove.md)

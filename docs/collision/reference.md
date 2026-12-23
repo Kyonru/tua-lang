@@ -197,7 +197,7 @@ imports `local Physics = require("tuaphysics")`.
 | `physics:step(dt, out?)` | `{ PhysicsContact<L, O> }` |
 | `physics:defer(callback)` | Apply after the current step, or immediately outside it |
 | `physics:inspect()` | `{ fixtures, bodies, joints }` counts |
-| `physics:drawDebug()` | Draw registered native geometry |
+| `physics:drawDebug()` | Draw registered native geometry and all [joint anchors](physics.md#inspect-and-draw) |
 | `physics:close()` | Destroy owned world |
 
 `PhysicsOptions` contains required `layers` (1–16 unique names),

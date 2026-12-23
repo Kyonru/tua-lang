@@ -1,0 +1,169 @@
+-- Cut-paper silhouettes. The simulation supplies every joint in world space.
+local g = love.graphics
+local function ink()
+  g.setColor(0.035, 0.10, 0.15)
+end
+
+local function brass()
+  g.setColor(1, 0.67, 0.24)
+end
+
+local function light()
+  g.setColor(1, 0.95, 0.71)
+end
+
+local function kelp(x: number, base: number, height: number, t: number)
+  local px, py = x, base
+  for i = 1, 8 do
+    local nx = x + math.sin(i * 0.56 + x + t * 0.6) * i * 2.7
+    local ny = base - i * height / 8
+    g.setLineWidth(9 - i)
+    g.line(px, py, nx, ny)
+    local side = if i % 2 == 0 then 1 else -1
+    g.polygon("fill", px, py, nx + side * 20, ny - 14, nx, ny)
+    px, py = nx, ny
+  end
+end
+
+local function ocean(t: number)
+  g.clear(0.035, 0.24, 0.31)
+  for i = 0, 47 do
+    local f = (1 - i / 48) ^ 2
+    g.setColor(0.04 + 0.04 * f, 0.2 + 0.38 * f, 0.28 + 0.31 * f)
+    g.rectangle("fill", 0, i * 10, 800, 10)
+  end
+  g.setColor(0.69, 0.99, 0.85, 0.065)
+  for i = 1, 6 do
+    local x = i * 166 + math.sin(t * 0.24 + i) * 40
+    local w = 24 + 13 * (i % 3)
+    g.polygon("fill", x, 0, x + w, 0, x - 160 + w, 400, x - 330, 400)
+  end
+  for i = 1, 110 do
+    local px = i * 173 % 800 + 8 * math.sin(t + i)
+    local py = (i * i * 17 - t * (7 + i % 13)) % 500
+    g.setColor(0.7, 1, 0.94, 0.16 + i % 4 * 0.09)
+    g.circle("fill", px, py, 0.7 + i % 3 * 0.4)
+  end
+  g.setColor(0.04, 0.23, 0.29)
+  for i = 0, 19 do
+    local x = i * 46
+    local y = 420 - math.cos(i * 0.76) * 51
+    g.circle("fill", x, y, 82)
+    if i < 3 or i > 13 then
+      kelp(x, y - 60, 116 + 15 * (i % 4), t)
+    end
+  end
+  g.setColor(0.04, 0.16, 0.21)
+  for i = 0, 14 do
+    g.circle("fill", i * 65, 457 - 25 * math.sin(i * 0.69), 64)
+  end
+end
+
+local function bearing(x: number, y: number, r: number)
+  ink()
+  g.circle("fill", x, y, r)
+  brass()
+  g.circle("fill", x, y, r - 5)
+  ink()
+  g.circle("fill", x, y, r * 0.54)
+  light()
+  g.circle("fill", x - 1, y - 1, r * 0.26)
+end
+
+local function strut(ax: number, ay: number, bx: number, by: number, w: number)
+  local dx, dy = bx - ax, by - ay
+  local length = math.sqrt(dx * dx + dy * dy)
+  g.push()
+  g.translate(ax, ay)
+  g.rotate(math.atan2(dy, dx))
+  ink()
+  g.rectangle("fill", 0, -w, length, 2 * w)
+  g.setColor(0.81, 0.33, 0.18)
+  g.rectangle("fill", 0, -w + 4, length, 2 * w - 8)
+  brass()
+  g.rectangle("fill", 0, -w + 4, length, w)
+  ink()
+  g.rectangle("fill", 38, -4, length - 76, 8, 4)
+  light()
+  g.rectangle("fill", 45, -3, length * 0.28, 3)
+  for i = 1, 3 do
+    local x = length - 37 - i * 10
+    g.polygon("fill", x, -w + 4, x + 5, -w + 4, x, -4, x - 5, -4)
+  end
+  g.pop()
+end
+
+local function lamp(x: number, y: number)
+  g.setColor(1, 0.78, 0.26, 0.12)
+  g.circle("fill", x, y, 44)
+  g.circle("fill", x, y, 30)
+  ink()
+  g.rectangle("fill", x - 8, y - 22, 16, 18, 4)
+  g.circle("fill", x, y, 17)
+  brass()
+  g.circle("fill", x, y, 14)
+  light()
+  g.circle("fill", x, y, 10)
+end
+
+local function draw(
+  t: number,
+  arm: TwoBoneIK,
+  hose: IKChain,
+  cable: VerletGraph,
+  count: number,
+  tx: number,
+  ty: number
+)
+  ocean(t)
+  local ex, ey = arm:joint()
+  local x, y = arm:tip()
+  for i = 1, 8 do
+    local ax, ay = hose:joint(i)
+    local bx, by = hose:joint(i + 1)
+    ink()
+    g.setLineWidth(16)
+    g.line(ax, ay, bx, by)
+    g.circle("fill", ax, ay, 11)
+    g.setColor(0.36, 0.77, 0.71)
+    g.setLineWidth(6)
+    g.line(ax, ay, bx, by)
+    g.circle("fill", ax, ay, 5)
+  end
+  strut(149, 322, ex, ey, 22)
+  strut(ex, ey, x, y, 16)
+  ink()
+  g.polygon("fill", 59, 441, 112, 302, 183, 302, 228, 441)
+  g.rectangle("fill", 613, 388, 88, 47, 12)
+  brass()
+  g.rectangle("fill", 624, 403, 66, 6)
+  for i = 0, 3 do
+    g.rectangle("fill", 109 + i * 23, 375, 13, 7)
+  end
+  bearing(657, 390, 20)
+  bearing(149, 322, 43)
+  bearing(ex, ey, 32)
+  g.setLineWidth(4)
+  ink()
+  for i = 2, count do
+    local px, py = cable:position(i - 1)
+    local qx, qy = cable:position(i)
+    g.line(px, py, qx, qy)
+    g.circle("fill", qx, qy, 3)
+  end
+  bearing(x, y, 22)
+  lamp(cable:position(count))
+  ink()
+  for i = 0, 15 do
+    g.circle("fill", i * 55, 488 - 15 * math.cos(i * 0.89), 64)
+  end
+  kelp(29, 441, 166, t)
+  kelp(66, 455, 97, t)
+  kelp(743, 438, 122, t)
+  kelp(789, 443, 182, t)
+  light()
+  g.setLineWidth(2)
+  g.circle("line", tx, ty, 27)
+end
+
+return { draw = draw }

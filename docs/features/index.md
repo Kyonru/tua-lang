@@ -34,6 +34,7 @@ runtime modules when used.
 | Schedule gameplay actions, waves and cooldowns | [Timers](../timers.md) |
 | Advance physics at a consistent rate | [Fixed-step simulation](../fixed-step.md) |
 | Move through walls, detect hits and simulate rigid bodies | [Collision and physics](../collision/index.md) |
+| Animate recoil, pose a limb or hang a cable | [Motion and IK](../motion/index.md) |
 | Send typed events between systems | [Signals](../signals.md) |
 | Share observable state | [State Stores](../stores.md) |
 | Persist typed game data | [Typed Save Contracts](../save-contracts.md) |

@@ -11,7 +11,7 @@ EXAMPLES = ("framework/pause-input", "love/love-minimal", "love/love-full", "lov
             "games/love-tua", "love/audio-system", "features", "tooling/logging",
             "tooling/project-model", "games/starfall", "framework/resources", "framework/fixed-step",
             "games/hex-scout", "games/grid-tactics",
-            "framework/collision", "framework/physics")
+            "framework/collision", "framework/physics", "framework/motion")
 
 
 def copy_project(name, destination):

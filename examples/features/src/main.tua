@@ -110,6 +110,7 @@ local FixedStepExample = require("fixed_step")
 local HexExample = require("hex")
 local GridExample = require("grid")
 local PriorityQueueExample = require("priority_queue")
+local MotionExample = require("motion")
 local CollisionExample = require("collision")
 local ResourceExample = require("resources")
 local Store = require("store")
@@ -142,6 +143,7 @@ return {
   hex = HexExample,
   grid = GridExample,
   priorityQueue = PriorityQueueExample,
+  motion = MotionExample,
   collision = CollisionExample,
   resources = ResourceExample,
   boundedQueue = BoundedQueue,

@@ -51,6 +51,69 @@ Create ground and other fixtures with the ordinary `love.physics` API.
 Register each fixture that should have typed contact data. A body may hold
 multiple registered fixtures.
 
+## Connect bodies with joints
+
+Create both bodies in `physics.native`. Pass their **world-space** anchor
+coordinates to the native joint constructor. Each call to `physics:step`
+advances the joints with the bodies. You only register fixtures that need
+typed contacts.
+
+| What you need | LÖVE constructor | How it moves |
+| --- | --- | --- |
+| Pendulum or spring | `newDistanceJoint` | Maintains or restores a chosen distance |
+| Door or lever | `newRevoluteJoint` | Rotates around a pivot, with optional angle limits and a motor |
+| Sliding piston | `newPrismaticJoint` | Moves along one axis |
+| Tether with slack | `newRopeJoint` | Limits the maximum separation |
+| Wheel suspension | `newWheelJoint` | Combines rotation and a sprung travel axis |
+
+### Make a physical spring
+
+Run this during setup with the `physics` world above. The anchors start
+110 pixels apart. A shorter resting length pulls the bob upward.
+
+```tua
+local anchor = love.physics.newBody(physics.native, 600, 126, "static")
+local bob = love.physics.newBody(physics.native, 600, 236, "dynamic")
+love.physics.newFixture(bob, love.physics.newCircleShape(21))
+
+local joint = love.physics.newDistanceJoint(anchor, bob, 600, 126, 600, 236, false)
+joint:setLength(80)
+joint:setFrequency(3)
+joint:setDampingRatio(0.5)
+```
+
+In LÖVE 11, a frequency of zero keeps the distance rigid. A positive
+frequency sets the spring response in Hz. A damping ratio of 0.5 lets
+the bob oscillate. Gravity can pull it below the resting length.
+The final `false` disables collisions between the two connected bodies.
+
+Try **S** in the [physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics)
+to switch the joint between rigid and elastic. Push with **A** or **D**,
+then press **F1** to see both joint anchors and fixture outlines.
+
+![Spring and pendulum anchors highlighted in orange during a native replay](../assets/examples/physics-workshop.png)
+
+For recoil, camera movement and other effects that only change a value,
+use a standalone [Spring](../motion/springs.md).
+
+### Limit a hinge
+
+This lever starts with its pivot 40 pixels to the left of its center.
+The angle limits are in radians relative to the initial angle.
+
+```tua
+local post = love.physics.newBody(physics.native, 160, 120, "static")
+local lever = love.physics.newBody(physics.native, 200, 120, "dynamic")
+love.physics.newFixture(lever, love.physics.newRectangleShape(80, 12))
+
+local hinge = love.physics.newRevoluteJoint(post, lever, 160, 120, false)
+hinge:setLimits(-math.pi / 4, math.pi / 4)
+hinge:setLimitsEnabled(true)
+```
+
+Call `hinge:destroy()` to disconnect the bodies while keeping both alive.
+During a locked callback, queue this with `physics:defer`.
+
 ## Layers and ownership
 
 LÖVE has 16 native category slots. Names in `options.layers` assign those
@@ -100,7 +163,10 @@ native bodies, fixtures and joints.
 
 `physics:inspect()` reports the registered fixture, native body and
 joint counts. Call `physics:drawDebug()` in LÖVE's draw callback to
-draw registered circle, polygon, edge and chain shapes.
+draw registered circle, polygon, edge and chain shapes. Orange dots mark
+joint anchors for every joint in the world, including joints on bodies
+without registered fixtures. A line joins separated anchors. A hinge
+with coincident anchors appears as one dot.
 
 Source: [physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics).
 See the [API reference](reference.md) for signatures.

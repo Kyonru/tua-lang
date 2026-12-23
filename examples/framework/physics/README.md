@@ -15,8 +15,9 @@ love build
 | --- | --- |
 | Space | Drop another ball |
 | A / D or arrows | Push the pendulum |
+| S | Toggle the pendulum between a fixed length and a damped spring |
 | R | Reset the world |
-| F1 | Show registered fixture bounds |
+| F1 | Show registered fixture bounds and joint anchors |
 | Esc | Quit |
 
 Chakra Petch Bold is bundled under the SIL Open Font License.

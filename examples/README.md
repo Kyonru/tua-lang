@@ -34,7 +34,8 @@ and controls. Headless examples have their own test or execution instructions.
 | [timers](framework/timers) | Scheduling, sequences and pause animation |
 | [fixed-step](framework/fixed-step) | Fixed-rate simulation and interpolation |
 | [collision](framework/collision) | One-way lifts, a character controller, collision groups, top-down movement and fast projectiles |
-| [physics](framework/physics) | Native rigid bodies, named fixture layers, contact events and a joint |
+| [physics](framework/physics) | Native rigid bodies, named fixture layers, contact events and a switchable physical spring |
+| [motion](framework/motion) | Guide an underwater lamp with springs, two-bone IK, a flexible hose and a hanging cord |
 | [pause-input](framework/pause-input) | Gameplay input, pause state and transitions |
 
 ## Playable games
