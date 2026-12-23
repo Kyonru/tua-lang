@@ -2076,10 +2076,11 @@ extern vec2 swayLean;
 extern vec3 swayWave;
 extern vec4 stackOriginHeight, stackBasis;
 #ifdef SCENE_WATER
-// Three swells: directions on X/Z, then the water center; each swell's
-// height, then their sum; wave numbers; phases.
-extern vec4 swellA, swellB, swellAmp;
-extern vec3 swellK, swellPhase;
+// Five swells, each with its direction on X/Z and wave number, then its
+// height and phase. The water's center on X/Z, then the sum of the heights.
+extern vec3 swellWave[5];
+extern vec2 swellLiftPhase[5];
+extern vec3 swellCenter;
 varying float waveLift;
 #endif
 vec4 position(mat4 transformProjection, vec4 vertex) {
@@ -2130,11 +2131,14 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
 #endif
   }
 #ifdef SCENE_WATER
-  vec2 fromCenter = position3d.xz - swellB.zw;
-  vec3 along = vec3(dot(fromCenter, swellA.xy), dot(fromCenter, swellA.zw), dot(fromCenter, swellB.xy));
-  float lift = dot(sin(swellK * along - swellPhase), swellAmp.xyz);
+  vec2 fromCenter = position3d.xz - swellCenter.xy;
+  float lift = 0.0;
+  for (int i = 0; i < 5; i++) {
+    vec3 wave = swellWave[i];
+    lift += swellLiftPhase[i].x * sin(wave.z * dot(fromCenter, wave.xy) - swellLiftPhase[i].y);
+  }
   position3d.y += lift;
-  waveLift = swellAmp.w > 0.0 ? lift / swellAmp.w : 0.0;
+  waveLift = swellCenter.z > 0.0 ? lift / swellCenter.z : 0.0;
 #endif
 #ifdef SCENE_FOLIAGE
   if (foliageEnabled) position3d = placeLeaf(vertex.xyz, VertexTexCoord.xy, position3d,
@@ -2390,8 +2394,9 @@ vec4 shadeWater(vec4 water, vec2 screen) {
   float foamDepth = mix(shoreFoam.x * 3.5, shoreFoam.x, groundFacing);
   float shade = smoothstep(0.0, max(shoreFoam.y, 1e-4), thickness);
   vec3 rgb = mix(vec3(0.30, 0.78, 0.74), water.rgb, shade);
-  // Swell crests catch more light and troughs fall darker, in flat steps.
-  rgb *= 1.0 + 0.1 * step(0.4, waveLift) - 0.07 * step(waveLift, -0.5);
+  // Swell crests catch more light and troughs fall darker, in flat steps:
+  // about a fifth of the water is lit as crest and a sixth shaded as trough.
+  rgb *= 1.0 + 0.1 * step(0.27, waveLift) - 0.07 * step(waveLift, -0.35);
   // Waves: a noise pattern of dashes across the wind, drifting downwind and
   // bent by a slower pull. Its tile covers 13.3 units of water. A second,
   // finer copy runs at an angle to the wind and is bent the other way, so
@@ -2417,7 +2422,7 @@ vec4 shadeWater(vec4 water, vec2 screen) {
   float chop = Texel(wavePull, fract(p * 0.021 + waveDrift.zw)).x - 0.5;
   // Open water shows only the highest crests. As the water thins toward the
   // ground the threshold falls, so the crests merge into solid foam.
-  float crest = (mix(0.7, 0.66, waveFlow.w) + 0.14 * chop - 0.05 * max(waveLift - 0.5, 0.0))
+  float crest = (mix(0.7, 0.66, waveFlow.w) + 0.14 * chop - 0.04 * max(waveLift - 0.35, 0.0))
     * clamp(thickness / foamDepth, 0.0, 1.0);
   float foam = smoothstep(crest - 0.015, crest + 0.015, wave);
   vec3 froth = vec3(0.97, 0.97, 0.9) * (0.6 + 0.4 * clamp(shoreFoam.z, 0.0, 1.0));

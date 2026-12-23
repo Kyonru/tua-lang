@@ -322,9 +322,10 @@ local swimmerLevel = sea:level(player.x, player.z)
 
 The wind passed to `update` drives the swells. They travel in its direction, and their
 height grows with its speed up to the full `height` at 2.5 units per second. Without wind
-the water is flat. Three swells add up: the longest runs straight downwind, and two shorter
-ones cross it at an angle so that the crests break into a pattern instead of straight
-lines. A shorter swell travels more slowly, as on deep water. Crests catch more light
+the water is flat. Five swells add up: the longest runs straight downwind, and four shorter
+ones cross it at angles to either side, so the crests and troughs scatter instead of
+forming straight lines or diagonal rows. A shorter swell travels more slowly, as on deep
+water. Crests catch more light
 and troughs fall darker in flat steps, and the highest crests carry more of the drifting
 wave caps.
 

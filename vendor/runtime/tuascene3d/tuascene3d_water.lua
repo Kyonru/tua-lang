@@ -73,17 +73,23 @@ local function washLevel(s)
   return 0.5 - k * k * (3 - 2 * k)
 end
 
+local unpack = unpack or table.unpack
+
 local function finite(n)
   return type(n) == "number" and n == n and math.abs(n) < math.huge
 end
 
--- Waves sum three swells: the longest runs downwind and two shorter ones
--- cross it at an angle. Each scales the wave length, turns away from the
--- wind and takes a share of the height.
+-- Waves sum five swells: the longest runs downwind and four shorter ones
+-- cross it at angles to either side. Each scales the wave length, turns
+-- away from the wind and takes a share of the height. The shares stay close
+-- and the lengths share no simple ratios, so the crests and troughs scatter
+-- instead of falling into diagonal rows. The water shader expects five.
 local SWELLS = {
-  { length = 1, turn = 0, share = 0.55 },
-  { length = 0.63, turn = 0.5, share = 0.28 },
-  { length = 0.41, turn = -0.7, share = 0.17 },
+  { length = 1, turn = 0, share = 0.3 },
+  { length = 0.71, turn = 0.6, share = 0.22 },
+  { length = 0.57, turn = -0.5, share = 0.19 },
+  { length = 0.43, turn = 1.15, share = 0.16 },
+  { length = 0.33, turn = -1.25, share = 0.13 },
 }
 
 -- A grid over the ellipse. Mapping a square grid onto a disc keeps the cells
@@ -492,8 +498,10 @@ local function create(spec, indexedMesh)
     end
   end
   local foamSettings, flow, drift = { 0, 0, 0 }, { 1, 0, 0, 0 }, { 0, 0, 0, 0 }
-  local swellA, swellB, swellAmp = { 1, 0, 1, 0 }, { 1, 0, cx, cz }, { 0, 0, 0, 0 }
-  local swellNumbers, swellPhases = { 0, 0, 0 }, { 0, 0, 0 }
+  local swellWaves, swellLifts, swellCenter = {}, {}, { cx, cz, 0 }
+  for i = 1, #SWELLS do
+    swellWaves[i], swellLifts[i] = { 1, 0, 0 }, { 0, 0 }
+  end
   local pattern, pull
   if shore then
     pattern, pull = waveTextures()
@@ -509,19 +517,17 @@ local function create(spec, indexedMesh)
     target:send("waveDrift", drift)
     target:send("waveNoise", pattern)
     target:send("wavePull", pull)
-    swellA[1], swellA[2], swellA[3], swellA[4] = swellX[1], swellZ[1], swellX[2], swellZ[2]
-    swellB[1], swellB[2] = swellX[3], swellZ[3]
     local peak = 0
     for i = 1, #SWELLS do
-      swellAmp[i], swellNumbers[i], swellPhases[i] = swellLift[i], swellK[i], swellPhase[i]
+      local wave, lift = swellWaves[i], swellLifts[i]
+      wave[1], wave[2], wave[3] = swellX[i], swellZ[i], swellK[i]
+      lift[1], lift[2] = swellLift[i], swellPhase[i]
       peak = peak + swellLift[i]
     end
-    swellAmp[4] = peak
-    target:send("swellA", swellA)
-    target:send("swellB", swellB)
-    target:send("swellAmp", swellAmp)
-    target:send("swellK", swellNumbers)
-    target:send("swellPhase", swellPhases)
+    swellCenter[3] = peak
+    target:send("swellWave", unpack(swellWaves))
+    target:send("swellLiftPhase", unpack(swellLifts))
+    target:send("swellCenter", swellCenter)
   end
   -- Change the shore settings in place. The wash keeps its place in time,
   -- and the surface switches between a flat fan and a wave grid as needed.

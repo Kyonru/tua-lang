@@ -90,7 +90,9 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
   the shore settings while the game runs, and `pond:getShore()` returns
   them. A crest pattern that repeats only every 13 units, a second copy
   crossing it, and calmer and choppier stretches keep open water from
-  showing repeating lines.
+  showing repeating lines. Five swells at angles to either side of the
+  wind scatter the lighter and darker water instead of lining it up in
+  diagonal rows.
 - Add `character:place(feet, filter?)` to Scene3D. It teleports a character's
   capsule, for example out of a vehicle, and refuses a spot where the
   capsule would overlap a solid.

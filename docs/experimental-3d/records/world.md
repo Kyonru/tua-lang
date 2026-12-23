@@ -152,7 +152,7 @@ The water deepens in color away from the ground, carries drifting wave crests an
 
 ## SceneWaterWaves {#scenewaterwaves}
 
-Three swells travel downwind: the longest straight along the wind and two shorter ones across it. See [Roll swells onto a shore](../surfaces.md#roll-swells-onto-a-shore).
+Five swells travel downwind: the longest straight along the wind and four shorter ones at angles to either side. See [Roll swells onto a shore](../surfaces.md#roll-swells-onto-a-shore).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
