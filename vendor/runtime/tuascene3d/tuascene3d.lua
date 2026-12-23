@@ -349,7 +349,27 @@
 ---@field cellsX number
 ---@field cellsZ number
 
+---@class SceneTerrace
+---@field step number world height between shelves
+---@field hardness number 0 keeps the painted slope; 1 makes flat shelves joined by cliffs
+---@field base? number height of the lowest shelf; heights below it stay as painted (default low)
+
+---@class SceneHeightmapSettings
+---@field low number world height of black
+---@field high number world height of white
+---@field spacing? number world distance between neighboring pixels (default 1)
+---@field originX? number world X of the top-left pixel (default centers the map)
+---@field originZ? number world Z of the top-left pixel (default centers the map)
+---@field terrace? SceneTerrace
+
+---@class SceneHeightRaster
+---@field width number
+---@field height number
+---@field maxValue number
+---@field get fun(self: SceneHeightRaster, column: number, row: number): number
+
 ---@class SceneHeightfield
+---@field grid fun(self: SceneHeightfield): SceneHeightGrid a copy of the origin, spacing and cell counts
 ---@field surface fun(self: SceneHeightfield, x: number, z: number): number, number, number
 ---@field corners fun(self: SceneHeightfield, i: number, j: number): number, number, number, number
 ---@field footprintRange fun(self: SceneHeightfield, x0: number, z0: number, x1: number, z1: number): number?, number?
@@ -577,6 +597,13 @@ local terrain = require("tuascene3d_heightfield")
 ---@return SceneHeightfield
 local function heightfield(grid, heights)
   return terrain.create(grid, heights)
+end
+
+---@param image string|ImageData|SceneHeightRaster grayscale PNG path, image data or decoded PGM
+---@param settings SceneHeightmapSettings
+---@return SceneHeightfield
+local function heightmap(image, settings)
+  return terrain.fromImage(image, settings)
 end
 
 local axes = { "x", "y", "z" }
@@ -4277,6 +4304,7 @@ end
 
 return {
   heightfield = heightfield,
+  heightmap = heightmap,
   world = world,
   camera = camera,
   indexedMesh = indexedMesh,

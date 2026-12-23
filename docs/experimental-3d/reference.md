@@ -40,6 +40,7 @@ uses the same world contract as inference.
 | Call | Result | Use |
 | --- | --- | --- |
 | `Scene3D.heightfield(grid: SceneHeightGrid, heights: { number }\|SceneHeightSampler)` | [`SceneHeightfield`](#sceneheightfield) | Copy the corner heights or sample the callback at construction; X advances first. |
+| `Scene3D.heightmap(image: string\|ImageData\|SceneHeightRaster, settings: SceneHeightmapSettings)` | [`SceneHeightfield`](#sceneheightfield) | Read a grayscale height image, one corner per pixel, with optional terraces. |
 | `Scene3D.world(options: SceneWorldOptions?)` | [`SceneWorld`](#sceneworld) | Owns placements, queries and rendering. Enable daylight for retained models and CPU emitters. |
 | `Scene3D.camera(options: SceneOrthoOptions\|ScenePerspectiveOptions)` | [`SceneCamera`](#scenecamera) | Choose vertical span (orthographic) or vertical FOV (perspective). |
 | `Scene3D.indexedMesh(image: Image\|Canvas, vertices: { SceneMeshVertex }, indices: { number }, opaque: boolean?, dynamic: boolean?)` | [`SceneMeshAsset`](#scenemeshasset) | Use one-based triangle indices. The mesh borrows its texture. Opaque ignores texture alpha. Dynamic retains vertices for pose uploads. |
@@ -191,6 +192,7 @@ Cell indices start at zero; each cell spans four grid corners. Water disturbance
 
 | Member | Returns | Behavior |
 | --- | --- | --- |
+| `grid()` | [`SceneHeightGrid`](records.md#sceneheightgrid) | A copy of the origin, spacing and cell counts. |
 | `surface(x: number, z: number)` | `number, number, number` | Elevation, X slope, Z slope. Outside the footprint, extends the edge plane. |
 | `corners(i: number, j: number)` | `number, number, number, number` | Heights at low/low, high/low, low/high, high/high X/Z. |
 | `footprintRange(x0: number, z0: number, x1: number, z1: number)` | `number?, number?` | Lowest and highest elevation over the rectangle; nil for invalid coverage. |

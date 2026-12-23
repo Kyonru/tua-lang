@@ -54,10 +54,6 @@ local COLORS = {
   { 0.99, 0.80, 0.28 },
 }
 
-local CELLS = 44
-local SPACING = 1
-local ORIGIN = -CELLS * SPACING / 2
-
 -- Trail waypoints from the dock to the cabin and up the hill, ending on the
 -- shoulder below the summit crag.
 local TRAIL_POINTS = {
@@ -77,24 +73,17 @@ local HIKER = point(0.6, 0, 7.3)
 local PILLAR = point(-17, 1.5, 7)
 local PILLAR_SIZE = 1.6
 
+-- The island's shape is a 16-bit grayscale PNG. Each pixel is a grid corner
+-- one unit from the next, and the map is centered on the origin. Black is
+-- the seabed and white is the top of the crag.
+local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
+  low = -2.4,
+  high = 10.8,
+})
+
 local function height(x: number, z: number): number
-  local angle = math.atan2(z, x)
-  local radius = math.sqrt(x * x + z * z)
-    / (15.5 + 1.6 * math.sin(3 * angle) + 0.9 * math.cos(5 * angle + 1))
-  local shore = 2.6 * (1 - radius * radius) - 0.9
-  local peak = (x - 2.5) ^ 2 + (z + 4) ^ 2
-  local hill = 4.2 * math.exp(-peak / 24) + 2.6 * math.exp(-peak / 5)
-  local ridge = 1.4 * math.exp(-((x + 6) ^ 2 + (z + 6) ^ 2) / 18)
-  local ripple = 0.28 * math.sin(x * 0.9 + z * 0.4) * math.cos(z * 0.7 - x * 0.3)
-  local land = shore + hill * math.max(0, 1 - radius) * 1.4 + ridge + ripple
-  -- A rocky crag around the summit, too steep to walk up.
-  local fromSummit = math.sqrt((x - 2.5) ^ 2 + (z + 4) ^ 2)
-  local crag = math.max(0, math.min(1, (2.3 - fromSummit) / 1.1))
-  land = land + 2.5 * crag * crag * (3 - 2 * crag)
-  -- Flatten a yard for the cabin.
-  local yard = math.exp(-((x - CABIN.x) ^ 2 + (z - CABIN.z) ^ 2) / 6)
-  land = land + (1.15 - land) * yard
-  return math.max(-2.4, land)
+  local y = ground:surface(x, z)
+  return y
 end
 
 local function trailDistance(x: number, z: number): number
@@ -138,14 +127,15 @@ end
 -- Terrain triangles split each cell like Scene3D.heightfield does, so the
 -- hidden collision field matches the drawn facets exactly.
 local function terrain(mesh: lowpoly.Builder)
-  local function corner(i: number, j: number): ScenePoint
-    local x, z = ORIGIN + i * SPACING, ORIGIN + j * SPACING
-    return point(x, height(x, z), z)
-  end
-  for j = 0, CELLS - 1 do
-    for i = 0, CELLS - 1 do
-      local lowLow, highLow = corner(i, j), corner(i + 1, j)
-      local lowHigh, highHigh = corner(i, j + 1), corner(i + 1, j + 1)
+  local grid = ground:grid()
+  for j = 0, grid.cellsZ - 1 do
+    for i = 0, grid.cellsX - 1 do
+      local x0 = grid.originX + i * grid.spacingX
+      local z0 = grid.originZ + j * grid.spacingZ
+      local x1, z1 = x0 + grid.spacingX, z0 + grid.spacingZ
+      local y00, y10, y01, y11 = ground:corners(i, j)
+      local lowLow, highLow = point(x0, y00, z0), point(x1, y10, z0)
+      local lowHigh, highHigh = point(x0, y01, z1), point(x1, y11, z1)
       lowpoly.triangle(mesh, lowLow, highLow, lowHigh, groundSwatch(lowLow, highLow, lowHigh))
       lowpoly.triangle(mesh, highLow, highHigh, lowHigh, groundSwatch(highLow, highHigh, lowHigh))
     end
@@ -572,15 +562,7 @@ local function create(): Island
       },
     },
   }
-  local field = Scene3D.heightfield({
-    originX = ORIGIN,
-    originZ = ORIGIN,
-    cellsX = CELLS,
-    cellsZ = CELLS,
-    spacingX = SPACING,
-    spacingZ = SPACING,
-  }, height)
-  world:addTerrain(field, { color = { 0.5, 0.7, 0.4 } }, { visible = false, layer = "ground" })
+  world:addTerrain(ground, { color = { 0.5, 0.7, 0.4 } }, { visible = false, layer = "ground" })
   -- Scene3D turns placements the opposite way from lowpoly.box, so the
   -- colliders negate the drawn yaw.
   local cabinFloor = height(CABIN.x, CABIN.z)
@@ -669,7 +651,7 @@ local function create(): Island
       z = 90,
     },
     shape = "ellipse",
-    terrain = field,
+    terrain = ground,
     -- The settings page changes the sea from these starting settings.
     shore = Sea.shore(Sea.defaults()),
   })

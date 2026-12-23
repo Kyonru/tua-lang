@@ -290,6 +290,93 @@ do
     return math.huge
   end))
 end
+do
+  -- A decoded PGM, three samples wide and two tall, read as a height map.
+  local raster = {
+    width = 3,
+    height = 2,
+    maxValue = 10,
+    samples = { 0, 5, 10, 2, 4, 6 },
+  }
+  function raster:get(column, row)
+    return self.samples[row * self.width + column + 1]
+  end
+  local field = scene.heightmap(raster, { low = -1, high = 9, spacing = 2 })
+  -- Centered on the origin: columns along +X, rows along +Z, black at low.
+  local size = field:grid()
+  assert(size.cellsX == 2 and size.cellsZ == 1 and size.spacingX == 2 and size.spacingZ == 2)
+  assert(size.originX == -2 and size.originZ == -1)
+  size.cellsX = 9
+  assert(field:grid().cellsX == 2, "grid returns a copy")
+  assert(field:corners(0, 0) == -1)
+  assert(field:surface(-2, -1) == -1 and field:surface(2, -1) == 9)
+  assert(field:surface(0, -1) == 4 and field:surface(-2, 1) == 1)
+  local placed = scene.heightmap(raster, { low = 0, high = 10, originX = 5, originZ = 7 })
+  assert(placed:surface(5, 7) == 0 and placed:surface(7, 7) == 10 and placed:surface(5, 8) == 2)
+
+  -- Image data reports the red channel from 0 to 1.
+  local image = {}
+  function image:getDimensions()
+    return 2, 2
+  end
+  function image:getPixel(column, row)
+    return (column + 2 * row) / 3, 0, 0, 1
+  end
+  local imaged = scene.heightmap(image, { low = 0, high = 3 })
+  assert(imaged:surface(-0.5, -0.5) == 0 and imaged:surface(0.5, 0.5) == 3)
+  assert(imaged:surface(0.5, -0.5) == 1)
+
+  -- Terraces: shelves every step above base, the rise taking 1 - hardness of it.
+  local ramp = { width = 9, height = 2, maxValue = 8 }
+  function ramp:get(column)
+    return column
+  end
+  local function heights(terrace)
+    local field = scene.heightmap(ramp, { low = 0, high = 8, terrace = terrace })
+    local result = {}
+    for column = 0, 8 do
+      result[column + 1] = field:surface(column - 4, -0.5)
+    end
+    return result
+  end
+  local smooth = heights({ step = 4, hardness = 0 })
+  for column = 0, 8 do
+    assert(smooth[column + 1] == column, "hardness 0 keeps the painted heights")
+  end
+  local hard = heights({ step = 4, hardness = 1 })
+  local shelves = { 0, 0, 4, 4, 4, 4, 8, 8, 8 }
+  for i, expected in ipairs(shelves) do
+    assert(hard[i] == expected, "hardness 1 snaps to shelves")
+  end
+  local half = heights({ step = 4, hardness = 0.5 })
+  local ramped = { 0, 0, 2, 4, 4, 4, 6, 8, 8 }
+  for i, expected in ipairs(ramped) do
+    assert(math.abs(half[i] - expected) < 1e-9, "hardness 0.5 rises over half of each step")
+  end
+  local based = heights({ step = 4, hardness = 1, base = 3 })
+  local fromBase = { 0, 1, 2, 3, 3, 7, 7, 7, 7 }
+  for i, expected in ipairs(fromBase) do
+    assert(based[i] == expected, "heights below base stay as painted")
+  end
+
+  local function rejects(source, settings, text)
+    local ok, message = pcall(scene.heightmap, source, settings)
+    assert(not ok and tostring(message):find(text, 1, true), tostring(message))
+  end
+  rejects(raster, { low = 1, high = 1 }, "high above low")
+  rejects(raster, { low = 0, high = 1, spacing = 0 }, "spacing")
+  rejects(raster, { low = 0, high = 1, terrace = { step = 0, hardness = 0 } }, "step")
+  rejects(raster, { low = 0, high = 1, terrace = { step = 1, hardness = 1.5 } }, "hardness")
+  rejects(
+    { width = 1, height = 1, maxValue = 1, get = raster.get },
+    { low = 0, high = 1 },
+    "2 pixels"
+  )
+  rejects({}, { low = 0, high = 1 }, "image path")
+  if not love then
+    rejects("maps/height.png", { low = 0, high = 1 }, "love.image")
+  end
+end
 local ground = scene.world()
 local handle = ground:addTerrain(field)
 local function terrainHit(x, y, z, dx, dy, dz, limit)

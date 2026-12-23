@@ -282,6 +282,8 @@ results rather than maintaining a second parser.
   `Hex.search` and for square maps in `Grid.search`.
   Target headless, high-performance layout helpers for 1.1 or later, with
   game-owned drawing and interaction. General UI widgets are deferred.
+- Shape Scene3D ground from painted height PNGs and place objects over it in
+  LDtk, following the [terrain plan](docs/plans/scene3d-terrain.md).
 - Evaluate networking, particle authoring, tilemaps, visual scene authoring,
   advanced 3D, skeletal 2D animation, cinematic timelines, navigation meshes,
   turn-order scheduling and the library ecosystem against concrete game

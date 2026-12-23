@@ -173,6 +173,16 @@ local function create(spec, samples)
   end
 
   local field = {}
+  function field:grid()
+    return {
+      originX = ox,
+      originZ = oz,
+      spacingX = sx,
+      spacingZ = sz,
+      cellsX = cellsX,
+      cellsZ = cellsZ,
+    }
+  end
   function field:surface(x, z)
     assert(finite(x) and finite(z), "expected finite surface coordinates")
     return surface(x, z)
@@ -279,4 +289,121 @@ local function sweep(item, feet, delta, radius)
   return sweepTerrain(fields[item.field], item, feet, delta, radius)
 end
 
-return { create = create, geometry = geometry, hit = hit, sweep = sweep }
+-- Shelves every `step` world units above `base`. Each rise takes the middle
+-- `1 - hardness` of its step: hardness 0 keeps the slope as painted, and 1
+-- makes flat shelves that rise between two neighboring samples.
+local function terraced(y, step, hardness, base)
+  if y <= base then
+    return y
+  end
+  local t = (y - base) / step
+  local shelf = math.floor(t)
+  local within = t - shelf
+  local width = 1 - hardness
+  local rise
+  if width <= 0 then
+    rise = within < 0.5 and 0 or 1
+  else
+    rise = math.max(0, math.min(1, (within - 0.5) / width + 0.5))
+  end
+  return base + (shelf + rise) * step
+end
+
+local function isRecord(v)
+  local kind = type(v)
+  return kind == "table" or kind == "userdata"
+end
+
+-- A grayscale height image as a heightfield. The source is a path, LÖVE image
+-- data or a decoded PGM. Each pixel is a grid corner: columns run along +X and
+-- rows along +Z from the top-left corner, and the red channel maps black to
+-- `low` and white to `high`.
+local function fromImage(source, settings)
+  assert(type(settings) == "table", "heightmap expects settings with low and high")
+  local low, high = settings.low, settings.high
+  assert(
+    finite(low) and finite(high) and high > low,
+    "heightmap needs finite low and high, with high above low"
+  )
+  local spacing = settings.spacing
+  if spacing == nil then
+    spacing = 1
+  end
+  assert(finite(spacing) and spacing > 0, "heightmap spacing must be finite and positive")
+  local terrace, step, hardness, base = settings.terrace, nil, 0, low
+  if terrace ~= nil then
+    assert(type(terrace) == "table", "terrace must be a table with step and hardness")
+    step, hardness = terrace.step, terrace.hardness
+    if terrace.base ~= nil then
+      base = terrace.base
+    end
+    assert(finite(step) and step > 0, "terrace step must be finite and positive")
+    assert(
+      finite(hardness) and hardness >= 0 and hardness <= 1,
+      "terrace hardness must be from 0 to 1"
+    )
+    assert(finite(base), "terrace base must be finite")
+  end
+  local owned = false
+  if type(source) == "string" then
+    assert(love and love.image, "heightmap needs love.image to read " .. source)
+    source = love.image.newImageData(source)
+    owned = true
+  end
+  local width, height, read
+  if isRecord(source) and type(source.getPixel) == "function" then
+    width, height = source:getDimensions()
+    read = function(column, row)
+      local red = source:getPixel(column, row)
+      return red
+    end
+  elseif isRecord(source) and type(source.get) == "function" then
+    local top = source.maxValue
+    assert(finite(top) and top > 0, "heightmap expects a PGM with a positive maxValue")
+    width, height = source.width, source.height
+    read = function(column, row)
+      return source:get(column, row) / top
+    end
+  else
+    error("heightmap expects an image path, image data or a decoded PGM")
+  end
+  assert(
+    finite(width)
+      and finite(height)
+      and width % 1 == 0
+      and height % 1 == 0
+      and width >= 2
+      and height >= 2,
+    "heightmap needs an image at least 2 pixels wide and tall"
+  )
+  local originX, originZ = settings.originX, settings.originZ
+  if originX == nil then
+    originX = -(width - 1) * spacing / 2
+  end
+  if originZ == nil then
+    originZ = -(height - 1) * spacing / 2
+  end
+  local samples, range = {}, high - low
+  for row = 0, height - 1 do
+    for column = 0, width - 1 do
+      local y = low + read(column, row) * range
+      if step then
+        y = terraced(y, step, hardness, base)
+      end
+      samples[row * width + column + 1] = y
+    end
+  end
+  if owned then
+    source:release()
+  end
+  return create({
+    originX = originX,
+    originZ = originZ,
+    cellsX = width - 1,
+    cellsZ = height - 1,
+    spacingX = spacing,
+    spacingZ = spacing,
+  }, samples)
+end
+
+return { create = create, fromImage = fromImage, geometry = geometry, hit = hit, sweep = sweep }

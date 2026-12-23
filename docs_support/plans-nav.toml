@@ -18,6 +18,7 @@ nav = [
       { "Bridge session" = "plans/scene3d-bridge-session.md" },
       { "Evaluation" = "plans/scene3d-evaluation.md" },
       { "Lighting" = "plans/scene3d-lighting.md" },
+      { "Terrain" = "plans/scene3d-terrain.md" },
       { "Street rendering" = "plans/street-rendering-comparison.md" },
       { "Precipitation and fog" = "plans/precipitation-and-gradient-fog.md" },
     ] },

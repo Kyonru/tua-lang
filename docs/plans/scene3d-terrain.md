@@ -1,0 +1,131 @@
+---
+icon: lucide/mountain
+---
+
+# Terrain from height textures
+
+**Status: phase 1 implemented on `feature/cozy-3d`.** This plan makes a painted height texture the
+standard way to shape the ground of a Scene3D game. The texture is also the
+backdrop for placing objects in LDtk. The island example is the reference
+game for each phase.
+
+## Goal
+
+A developer paints the island in any image editor, saves, and walks on it.
+They place trees, rocks, buildings and characters over the same island in
+LDtk, save, and see them in the running game. One setting decides how hard
+the ground steps between heights, from smooth slopes to flat shelves joined
+by cliffs. Every number lives in one place, and every mistake comes with the
+fix.
+
+## Decisions
+
+- **The ground is a height grid.** Scene3D already draws and collides with a
+  `SceneHeightfield`, answers `surface` and `footprintRange` queries quickly,
+  and gives the faceted low-poly look. Grids are cheap on the handheld and
+  every terrain tool exports one. They cannot hold overhangs or truly
+  vertical walls. Terraces cover cozy games, and cliff wall meshes can follow
+  if a game needs them. Voxel and sculpted-mesh terrain cost far more on the
+  handheld and complicate collision, for little gain at this scale.
+- **The height texture is a grayscale PNG.** 16-bit keeps smooth slopes, and
+  8-bit gives a deliberately blocky look. Tua reads the red channel. PGM stays
+  supported, and its Lua decoder keeps plain-Lua tests independent of LÖVE.
+- **The game decodes the PNG at load.** Heights are not baked into Lua.
+  Measured on the Mac with a synthetic island:
+
+  | Map | 16-bit PGM | 16-bit PNG | `PGM.decode` | LÖVE PNG decode |
+  | --- | --- | --- | --- | --- |
+  | 257×257 | 132 KB | 99 KB | 2.8 ms | 0.7 ms |
+  | 1025×1025 | 2.1 MB | 0.76 MB | 43 ms | 8.3 ms |
+
+  LÖVE keeps 16-bit precision (`rgba16` image data). A baked Lua module is
+  2.7 times the size of the binary PGM, and the 1 MiB limit on generated Lua
+  stops a 513×513 map from building at all.
+- **Pixels are grid corners.** A W×H image makes (W−1)×(H−1) cells, as the
+  level importer's PGM height maps do. Columns run along +X and rows along +Z,
+  starting at the top-left corner, as in LDtk.
+- **Hardness is a terrace setting.** `terrace = { step, hardness, base }`
+  raises shelves every `step` world units above `base`. With hardness 0 the
+  painted slope is unchanged. At 1 each shelf is flat and the rise happens
+  between two neighboring samples. Between them, the rise takes the middle
+  `1 - hardness` of each step. The terraced heights feed both drawing and
+  collision, so walking, climbing, swimming and boats match what is drawn.
+
+## Phases
+
+Each phase ends with tests, docs, a run on the Mac and the handheld, and its
+own commit.
+
+### 1. Base PNG terrain (implemented)
+
+- `Scene3D.heightmap(image, settings)` returns a `SceneHeightfield`. The image
+  is a path, LÖVE image data or a decoded PGM. The settings give the world
+  heights of black and white (`low`, `high`), the `spacing` between samples,
+  an optional origin (the map is centered by default) and an optional
+  `terrace`. `field:grid()` reports the size that came from the image.
+- The island's shape moved from code to `src/assets/island-height.png`, baked
+  once from the old height function. Props now rest on the drawn facets
+  rather than on the smooth function between them, a difference of a few
+  centimeters except on the crag.
+- Tests: plain-Lua fixtures with a decoded PGM and a stand-in image cover
+  orientation, range mapping, centering, the grid copy, terrace edges and
+  invalid input. The island replay keeps its movement, climbing, swimming and
+  boat checks. `scripts/render-terrain-figures.py` draws the hardness figure
+  with the shipped runtime.
+
+### 2. Ground styling
+
+- A built-in toon ground for `world:addTerrain`: hard-edged color bands by
+  height, a cliff color above a slope limit, flat-shaded facets and an
+  optional painted ground PNG whose palette marks trails and meadows.
+- The island moves its ground rules from code to these settings.
+
+### 3. Live terrain loop
+
+- `tua dev` notices a saved height or ground PNG, as it does Lua modules and
+  shaders, and tells the running game.
+- The game rebuilds its terrain, settles props on the new ground and keeps
+  the player where they stand. Target: under a second from save to screen on
+  the Mac.
+- A settings page on the island tunes the terrace step and hardness live.
+
+### 4. Placement in LDtk
+
+- The level importer accepts a PNG `heightMap` and takes the grid size from
+  the image instead of repeating it in the manifest.
+- It writes a shaded preview of the terrain, water and ground bands at the
+  LDtk level's pixel size, for use as the level background. It checks the LDtk
+  level size and states the exact size to set on a mismatch.
+- Prefab keys become a typed union generated from the manifest and the LDtk
+  entity definitions, so `level:placements("tre")` is a compile error with a
+  suggestion, and the editor completes the names.
+- The island's trees, rocks, cabin, keeper, sea glass, mooring and start point
+  move to `maps/island.ldtk`. Placed objects take their height from the
+  terrain.
+
+### 5. Starter and tutorial
+
+- A scaffold command, for example `tua level new island --terrain`, writes a
+  starter height PNG, the manifest, the `tua.toml` pipeline and an LDtk
+  project with the grid, an Entities layer with common objects and the
+  preview background.
+- A tutorial builds an island from a height map, with the island as the
+  finished example.
+
+## Later, with evidence
+
+- Sculpting brushes inside the running game that write back to the PNG
+  through `tua dev`.
+- Vertical cliff walls placed along terrace edges.
+- An LDtk IntGrid of height levels as a coarse height source, softened by
+  hardness.
+- Larger worlds: chunked terrain and distance detail, measured on the
+  handheld first.
+
+## Open questions
+
+- Whether terraces should leave the seabed smooth by default, or always
+  start at `base`.
+- How the ground bands combine with the toon ramp and daylight shadows.
+- Whether LDtk picks up a regenerated background while it is open, or needs a
+  reload.

@@ -21,6 +21,7 @@ These pages are available in the local documentation preview. Consult the
 - [Game Console and logging](runtime-logging.md)
 - [Shader Graph](shader-graph.md)
 - [Scene3D](3d-support.md)
+- [Terrain from height textures](scene3d-terrain.md)
 - [Prefabs and programmable objects](programmable-objects.md)
 
 ## Learning and compatibility

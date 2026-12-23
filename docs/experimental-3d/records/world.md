@@ -87,6 +87,38 @@ A grid of N by M cells needs (N + 1) × (M + 1) corner heights. Column and row s
 | `cellsX` | `number` | Number of cells along X. |
 | `cellsZ` | `number` | Number of cells along Z. |
 
+## SceneHeightmapSettings {#sceneheightmapsettings}
+
+Each image pixel is one grid corner. The grid size comes from the image.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `low` | `number` | World height of black. |
+| `high` | `number` | World height of white; above `low`. |
+| `spacing?` | `number` | World units between neighboring pixels; defaults to 1. |
+| `originX?` | `number` | World X of the top-left pixel; defaults to centering the map. |
+| `originZ?` | `number` | World Z of the top-left pixel; defaults to centering the map. |
+| `terrace?` | [`SceneTerrace`](#sceneterrace) | Shelves applied before drawing and collision. |
+
+## SceneTerrace {#sceneterrace}
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `step` | `number` | World height between shelves. |
+| `hardness` | `number` | From 0, the painted slope, to 1, flat shelves joined by cliffs. |
+| `base?` | `number` | Height of the lowest shelf; lower ground stays as painted. Defaults to `low`. |
+
+## SceneHeightRaster {#sceneheightraster}
+
+The decoded image returned by `PGM.decode` or a `builtin = "pgm"` pipeline.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `width` | `number` | Pixels across. |
+| `height` | `number` | Pixels down. |
+| `maxValue` | `number` | The sample value of white. |
+| `get(column, row)` | `number` | The sample at a zero-based column and row. |
+
 ## ScenePaintStyle {#scenepaintstyle}
 
 | Field | Type | Meaning |

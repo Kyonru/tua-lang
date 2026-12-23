@@ -96,6 +96,13 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 - Add `character:place(feet, filter?)` to Scene3D. It teleports a character's
   capsule, for example out of a vehicle, and refuses a spot where the
   capsule would overlap a solid.
+- Add `Scene3D.heightmap(image, settings)`, which shapes terrain from a
+  grayscale height PNG, a path or a decoded PGM, one grid corner per pixel.
+  `terrace = { step, hardness, base }` turns slopes into shelves, from the
+  painted slope at hardness 0 to flat shelves joined by cliffs at 1, and
+  collision follows the same shelves. `field:grid()` returns a heightfield's
+  origin, spacing and cell counts. The island example's ground now comes from
+  a 16-bit height PNG.
 - Give a screen its own `controls` player or list of players. `Screens` handles
   event forwarding, polling, overlay input and cleanup on scene changes.
 - Capture quick keyboard, mouse, gamepad and joystick button taps with

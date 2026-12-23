@@ -163,6 +163,58 @@ Provide one world-space Y value per vertex, with X advancing first. A grid of 16
 
 `world:raycast` picks terrain together with boxes and ramps and returns world distance and a unit normal. For collision, the terrain fills the space beneath the triangulated top within its closed footprint. A ray entering under an outer edge hits that boundary; a strictly embedded origin gives distance zero and a zero normal. The renderer draws the top triangles. For a velocity or segment calculation, `field:rayDepth(x,y,z,dx,dy,dz)` returns the parameter in origin + direction × parameter, or infinity on a miss. `field:corners(column,row)` returns the four world heights in X-first order for a zero-based cell, including for custom shaders.
 
+## Shape terrain from a height image
+
+Paint the ground as a grayscale PNG in any image editor, then read it with `Scene3D.heightmap(image, settings)`. Black is the `low` world height and white is `high`. The result is an ordinary `SceneHeightfield`: add it to a world, sample it and use it as a water bed.
+
+```tua
+local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
+  low = -2.4,
+  high = 10.8,
+  spacing = 1,
+})
+world:addTerrain(ground, { color = { 0.48, 0.69, 0.39 } })
+local y = ground:surface(4, -2)
+```
+
+Each pixel is one grid corner, so an image W pixels wide and H tall makes (W − 1) × (H − 1) cells. Columns run along +X and rows along +Z, starting at the top-left pixel, as in LDtk and image editors. `spacing` is the world distance between neighboring pixels. The map is centered on the world origin unless `originX` and `originZ` place its top-left pixel. `field:grid()` returns the resulting origin, spacing and cell counts, for code that builds its own ground mesh from `field:corners`.
+
+Save heights as 16-bit grayscale PNGs. 16 bits keep gentle slopes smooth; 8 bits give 256 levels, which show as steps on long, shallow slopes. Tua reads the red channel, so a gray image in any color mode works. LÖVE keeps all 16 bits when it decodes the image.
+
+The image can be:
+
+- **`imageData "path"`**: Tua completes the path and reports a missing file when it checks the project. Release a large image after construction, or let the garbage collector free it.
+- **A path string**: the constructor reads the file and releases it.
+- **A decoded PGM**: the result of `PGM.decode(bytes)` or a `builtin = "pgm"` pipeline. Plain Lua tests use it without LÖVE.
+
+Ship the PNG rather than baking heights into Lua. On a Mac, LÖVE decodes a 1025 × 1025 16-bit PNG in about 8 ms, five times faster than `PGM.decode`. The same map as a Lua table is several times larger, and a generated Lua source over 1 MiB fails to build.
+
+### Choose how hard the terrain steps
+
+`terrace = { step, hardness, base }` raises shelves every `step` world units above `base`. `hardness` decides how the ground rises from one shelf to the next:
+
+- **0** keeps the painted slope.
+- **1** makes each shelf flat and puts the whole rise between two neighboring pixels, as a cliff.
+- **In between**, the rise takes the middle `1 - hardness` of each step, and the rest of the step is flat.
+
+Ground below `base` stays as painted, which keeps a beach running smoothly into the sea. `base` defaults to `low`.
+
+```tua
+local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
+  low = -2.4,
+  high = 10.8,
+  terrace = {
+    step = 1.2,
+    hardness = 0.6,
+    base = 0.3,
+  },
+})
+```
+
+![The island height map drawn with terraces of hardness 0, 0.6 and 1, each above a cross-section through the summit](../assets/experimental-3d/terrain/terrace-hardness.png)
+
+Terraces change the stored heights, so walking, climbing, `surface` and raycasts all follow the drawn shelves. A cliff can be no narrower than one pixel: where the painted ground climbs more than one step per pixel, the shelves have no room and the slope stays a slope, as on the crag above. Use a finer image, or a wider `step`, for sharper cliffs. `scripts/render-terrain-figures.py` redraws this figure from the island example's height map.
+
 ## Place and style a ramp
 
 The ramp rises along local +X. Its base spans the full X/Z footprint, and its high end is vertical. Both boxes and ramps use the center of their bounds as the pivot. Tua multiplies each size dimension by its positive local scale, applies `roll` (Z), `pitch` (X), and `yaw` (Y) in that order in radians, then places the pivot at `center`. Positive yaw turns local +X toward world −Z. Picking returns world-space normals after scaling and rotation.

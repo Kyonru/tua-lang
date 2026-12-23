@@ -132,7 +132,8 @@ for what each setting costs.
 | File | Contents |
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
-| `src/island.tua` | Shapes the island and its crag, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
+| `src/island.tua` | Reads the island's height map, colors the ground, scatters trees and rocks, and adds the cabin, dock, sea pillar, hiker and glider models, hidden colliders, water and the places of the sea glass |
+| `src/assets/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
 | `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
 | `src/boat.tua` | Drives, steers and floats the boat, and keeps its hull off solids with two swept spheres |
 | `src/wake.tua` | Drops foam marks behind the boat and draws the wake as ribbons on the water |
@@ -147,9 +148,12 @@ for what each setting costs.
 | `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips, the status line, prompts and the conversation panel |
 | `src/main.tua` | Input, the settings pages, talking, boarding and driving, the camera that follows the hiker, and focus easing |
 
-The terrain triangles split each cell the same way as `Scene3D.heightfield`.
-A hidden heightfield with the same heights carries the hiker and answers
-clicks, so a click focuses on the facet under the pointer. Hidden boxes block
+`Scene3D.heightmap` reads the island's shape from
+`src/assets/island-height.png`. Paint over it in an image editor, keep it
+16-bit grayscale, and run the game again to walk on the new ground. The drawn
+terrain triangles come from the same heights and split each cell the same way,
+so the hidden heightfield that carries the hiker and answers clicks matches
+the facets exactly. A click focuses on the facet under the pointer. Hidden boxes block
 the cabin walls, the chimney, the trees, the rocks and the pillar, and two
 hidden ramps form the roof. Each update moves the hiker's capsule once and
 reads the contacts: a face steeper than 50° can be climbed, a floor ends a

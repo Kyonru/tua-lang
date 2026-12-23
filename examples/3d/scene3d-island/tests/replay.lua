@@ -266,14 +266,20 @@ local function verifyHiker()
   local function cabinGround(dx, dz)
     return ground(cabin.x + dx * c - dz * s, cabin.z + dx * s + dz * c)
   end
-  hiker = fresh(cabinGround(-2.6, 0.9))
+  hiker = fresh(cabinGround(-2.6, 1.6))
   local px, pz = math.cos(-0.6), math.sin(-0.6)
   local roof = false
+  local grabbed
   climbed = false
   runFor(Hiker, hiker, sea, 3, heading(px * c - pz * s, px * s + pz * c), function(h)
+    if h.mode == "climb" and not climbed then
+      -- How far along the end wall from its middle, in the cabin's frame.
+      grabbed = -(h.feet.x - cabin.x) * s + (h.feet.z - cabin.z) * c
+    end
     climbed = climbed or h.mode == "climb"
     roof = roof or climbed and h.mode == "ground" and h.feet.y > floor + 2.1
   end)
+  assert(grabbed and grabbed > 0.6, ("the hiker grabs near the corner: %s"):format(grabbed))
   assert(roof, "an angled push climbs the end wall onto the roof")
 
   -- The summit crag needs one pip more than the hiker starts with. A tired
