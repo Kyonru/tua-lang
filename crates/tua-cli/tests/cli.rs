@@ -429,7 +429,8 @@ fn level_new_starts_a_terrain_level_that_builds() {
     assert!(created.status.success(), "{created:?}");
     let stdout = String::from_utf8_lossy(&created.stdout);
     assert!(
-        stdout.contains("created maps/island-height.png"),
+        stdout.contains("created maps/island-height.png")
+            && stdout.contains("created maps/island-path.png"),
         "{stdout}"
     );
     assert!(
@@ -445,11 +446,24 @@ fn level_new_starts_a_terrain_level_that_builds() {
         ldtk["levels"][0]["bgRelPath"],
         "../src/generated/island/preview.png"
     );
-    // Objects sit above an empty Terrain layer for painting terraces.
+    // Objects sit above an empty Terrain layer for painting terraces, and
+    // an empty Ground layer for painting paths with the path tiles.
     let layers = &ldtk["levels"][0]["layerInstances"];
     assert_eq!(layers[0]["__identifier"], "Objects");
     assert_eq!(layers[1]["__identifier"], "Terrain");
     assert_eq!(layers[1]["intGridCsv"].as_array().unwrap().len(), 32 * 32);
+    assert_eq!(layers[2]["__identifier"], "Ground");
+    assert_eq!(layers[2]["autoLayerTiles"], serde_json::json!([]));
+    let tileset = &ldtk["defs"]["tilesets"][0];
+    assert_eq!(tileset["relPath"], "island-path.png");
+    assert_eq!(layers[2]["__tilesetDefUid"], tileset["uid"]);
+    assert_eq!(
+        ldtk["defs"]["layers"][2]["autoRuleGroups"][0]["rules"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
     let values: Vec<&str> = ldtk["defs"]["layers"][1]["intGridValues"]
         .as_array()
         .unwrap()
@@ -460,7 +474,7 @@ fn level_new_starts_a_terrain_level_that_builds() {
 
     fs::write(
         root.join("src/main.tua"),
-        "local island = require(\"generated.island.level\")\nlocal start: island.Placement = island.placed.start[1]\nassert(#island.placed.tree == 4 and #island.placed.rock == 2)\nassert(start.headingDegrees == 270 and start.x == 0.5 and start.z == 7.5)\nassert(island.heightMap.low == -2 and island.heightMap.high == 8 and island.water == 0)\nassert(#island.ground.bands == 5)\nassert(island.terrace.step == 1 and island.terrace.hardnessMap == \"generated/island/hardness.png\")\nprint(\"island ok\")\n",
+        "local island = require(\"generated.island.level\")\nlocal start: island.Placement = island.placed.start[1]\nassert(#island.placed.tree == 4 and #island.placed.rock == 2)\nassert(start.headingDegrees == 270 and start.x == 0.5 and start.z == 7.5)\nassert(island.heightMap.low == -2 and island.heightMap.high == 8 and island.water == 0)\nassert(#island.ground.bands == 5)\nassert(island.terrace.step == 1 and island.terrace.hardnessMap == \"generated/island/hardness.png\")\nassert(island.ground.paint == \"generated/island/ground.png\")\nprint(\"island ok\")\n",
     )
     .unwrap();
     let built = tua().arg("build").current_dir(root).output().unwrap();
@@ -471,7 +485,8 @@ fn level_new_starts_a_terrain_level_that_builds() {
         info.contains("preview: 512 x 512 pixels, 16 per cell")
             && info.contains(
                 "terrace hardness: island.ldtk [Island] Terrain, 0 of 1024 cells painted"
-            ),
+            )
+            && info.contains("ground paint: the LDtk ground layers, 512 x 512 pixels"),
         "{info}"
     );
     let preview = png::Decoder::new(std::io::BufReader::new(

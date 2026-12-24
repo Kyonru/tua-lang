@@ -171,6 +171,8 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
   tiles in LDtk's order, over `ground.paint` when there is one, into the
   `ground.png` the game draws. A drawing from any image editor can be a
   tileset, and LDtk and `tua dev` reload it when it changes.
+  `tua level new --terrain` adds an empty Ground layer whose rules lay path
+  tiles, with edges and corners, where Path cells are painted.
 - Add `pond:setTerrain(field)`, which has a water surface measure its depths,
   foam and ripples over another heightfield. Under `tua dev`, saving the
   island example's height or paint image now reshapes the running island in

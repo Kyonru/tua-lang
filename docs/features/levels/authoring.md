@@ -31,7 +31,8 @@ tua level new island --terrain
 | --- | --- |
 | `maps/island.json` | The manifest: the height map's range, the ground colors, the water height, the terraces, and which LDtk objects become which placements |
 | `maps/island-height.png` | A starter island: a 33 × 33 16-bit grayscale height map, black at −2 and white at 8, with water at 0 |
-| `maps/island.ldtk` | An LDtk 1.5.3 project with one 512 × 512 level on a 16-pixel grid. Its Objects layer holds a Start with a `Heading`, and Trees and Rocks with a `Size`, with a few of each already placed. Its empty Terrain layer is for [painting terraces](#step-the-ground-into-terraces) |
+| `maps/island.ldtk` | An LDtk 1.5.3 project with one 512 × 512 level on a 16-pixel grid. Its Objects layer holds a Start with a `Heading`, and Trees and Rocks with a `Size`, with a few of each already placed. Its empty Terrain layer is for [painting terraces](#step-the-ground-into-terraces), and its empty Ground layer for [painting paths](#paint-the-grounds-texture-in-ldtk) |
+| `maps/island-path.png` | The Ground layer's path tiles: 16-pixel squares in sand colors, with plain tiles, edges and corners for its rules |
 
 It also adds the `island` level pipeline to `tua.toml` and `/src/generated/`
 to `.gitignore`. Run `tua build` once, so that the
@@ -40,8 +41,9 @@ to `.gitignore`. Run `tua build` once, so that the
 `local island = require("generated.island.level")` gives `island.placed.tree`
 and the other placements, and `island.heightMap` gives the image and range for
 [`Scene3D.heightmap`](../experimental-3d/surfaces.md#shape-terrain-from-a-height-image).
-Paint the height map in an image editor to reshape the island, and paint Ramp
-or Wall cells on the Terrain layer to step it into terraces.
+Paint the height map in an image editor to reshape the island, paint Ramp
+or Wall cells on the Terrain layer to step it into terraces, and paint Path
+cells on the Ground layer to lay a path.
 
 Without `--terrain`, the level is flat: 32 × 18 cells of 16 world units, with
 the origin at the map's top-left corner, so a placement's `x` and `z` are its
@@ -377,11 +379,14 @@ layers out, since LDtk draws them over it. `ldtk.paint` needs a `ground`
 block with bands, and `level-info.txt` names the layers and the texture's
 size.
 
-The island example's Drawing layer stamps its trail, drawn in an image
-editor, and its Ground layer paints a path down to the beach with tiles
-from `island-path.png`. Its rules put outer corners first, then edges,
-inner corners and the middle, each stopping at the first match, so every
-Path cell gets one tile. Copy the layer and its tileset to start your own.
+A level from `tua level new --terrain` has an empty Ground layer with
+path tiles. Its rules put outer corners first, then edges, inner corners
+and the middle, each stopping at the first match, so every Path cell gets
+one tile. Each tile has a rim on one side, so paint paths at least two
+cells wide. Draw over the path tiles to change their look, or give the
+layer another tileset and rules. The island example's Drawing layer stamps
+its trail, drawn in an image editor, and its Ground layer paints a path
+down to the beach with the same tiles.
 
 ## Place entities and draw routes in LDtk
 

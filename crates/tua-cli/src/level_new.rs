@@ -1,7 +1,8 @@
 //! `tua level new`: start a level for the level importer. It writes the
-//! manifest, an LDtk project and, for terrain, a height map and a Terrain
-//! layer to paint terraces on, and adds the level pipeline to `tua.toml`. It
-//! never replaces a file.
+//! manifest, an LDtk project and, for terrain, a height map, a Terrain layer
+//! to paint terraces on and a Ground layer to paint paths on, with its path
+//! tiles, and adds the level pipeline to `tua.toml`. It never replaces a
+//! file.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -45,10 +46,12 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
     let manifest = format!("maps/{name}.json");
     let ldtk = format!("maps/{name}.ldtk");
     let height = format!("maps/{name}-height.png");
+    let path_tiles = format!("maps/{name}-path.png");
     let mut files: Vec<(String, Vec<u8>)> =
         vec![(manifest.clone(), manifest_text(name, terrain).into_bytes())];
     if terrain {
         files.push((height.clone(), height_map()?));
+        files.push((path_tiles.clone(), path_tileset()?));
     }
     files.push((ldtk.clone(), ldtk_project(name, terrain, &output)?));
     for (path, _) in &files {
@@ -64,6 +67,7 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
     let mut inputs = vec![manifest.as_str(), ldtk.as_str()];
     if terrain {
         inputs.push(height.as_str());
+        inputs.push(path_tiles.as_str());
     }
     let original_config =
         fs::read_to_string(&config_path).map_err(|error| io_error(&config_path, error))?;
@@ -126,6 +130,9 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
             "  Paint Ramp or Wall cells on its Terrain layer to step the ground into terraces."
                 .to_owned(),
         );
+        lines.push(format!(
+            "  Paint Path cells on its Ground layer, and LDtk lays tiles from {path_tiles}."
+        ));
     } else {
         lines.push(format!(
             "  Open {ldtk} in LDtk to place objects, then save."
@@ -283,13 +290,15 @@ fn manifest_text(name: &str, terrain: bool) -> String {
         )
     };
     // Unpainted ground keeps its painted slope; Ramp cells take the
-    // terrace's own hardness, and Wall cells stand as vertical walls.
+    // terrace's own hardness, and Wall cells stand as vertical walls. The
+    // Ground layer's tiles paint the ground's texture.
     let terrace = if terrain {
         r#",
     "terrace": {
       "layer": "Terrain",
       "values": { "0": "slope", "1": "slope", "2": "ramp", "3": "wall" }
-    }"#
+    },
+    "paint": { "layers": ["Ground"] }"#
     } else {
         ""
     };
@@ -354,6 +363,119 @@ fn height_map() -> Result<Vec<u8>, CliError> {
         .write_header()
         .and_then(|mut writer| writer.write_image_data(&samples))
         .map_err(|error| CliError::usage(format!("cannot encode the height map: {error}")))?;
+    Ok(bytes)
+}
+
+/// The path tiles' shapes. Each is open on the side LDtk's rules flip it
+/// toward: above, on the left, above and on the left with a rounded corner,
+/// or only at the upper-left diagonal.
+#[derive(Clone, Copy)]
+enum PathTile {
+    Plain,
+    Top,
+    Left,
+    Outer,
+    Inner,
+}
+
+/// The path tileset: 16-pixel tiles in a 4 × 3 sheet, in sand colors with a
+/// darker rim, soft blotches and a few pebbles. Row 0 holds four plain
+/// tiles, row 1 two tiles open above and two open on the left, and row 2
+/// two outer and two inner corners, so each rule picks one of two or four.
+fn path_tileset() -> Result<Vec<u8>, CliError> {
+    const TILES: [(PathTile, u64); 12] = [
+        (PathTile::Plain, 1),
+        (PathTile::Plain, 2),
+        (PathTile::Plain, 3),
+        (PathTile::Plain, 4),
+        (PathTile::Top, 5),
+        (PathTile::Top, 9),
+        (PathTile::Left, 6),
+        (PathTile::Left, 10),
+        (PathTile::Outer, 7),
+        (PathTile::Outer, 11),
+        (PathTile::Inner, 8),
+        (PathTile::Inner, 12),
+    ];
+    const RIM: [u8; 3] = [0xB8, 0x9A, 0x6A];
+    const SAND: [u8; 3] = [0xD9, 0xBF, 0x8C];
+    const LIGHT: [u8; 3] = [0xDF, 0xC7, 0x96];
+    const DARK: [u8; 3] = [0xD1, 0xB5, 0x82];
+    const PEBBLE: [u8; 3] = [0x9C, 0x92, 0x88];
+    // How far the path's edge sits in from an open side, and the radius of
+    // an outer corner.
+    const MARGIN: f64 = 3.0;
+    const RADIUS: f64 = 7.0;
+    let noise = |x: u64, y: u64, salt: u64| {
+        let h = ((x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)) & 0xFFFF_FFFF;
+        let h = (h * 2654435761) & 0xFFFF_FFFF;
+        (h >> 8) as f64 / f64::from(1u32 << 24)
+    };
+    // A one-pixel swell in the middle of each open side, so straight edges
+    // are not ruled lines; it is flat where tiles meet.
+    let bump = |t: f64| if (6.0..=9.0).contains(&t) { 1.0 } else { 0.0 };
+    // How far a pixel's center lies inside the path; negative is outside.
+    let inside = |kind: PathTile, x: f64, y: f64| {
+        let (px, py) = (x + 0.5, y + 0.5);
+        match kind {
+            PathTile::Plain => f64::INFINITY,
+            PathTile::Top => py - MARGIN - bump(x),
+            PathTile::Left => px - MARGIN - bump(y),
+            PathTile::Outer => {
+                let center = MARGIN + RADIUS;
+                if px < center && py < center {
+                    RADIUS - (px - center).hypot(py - center)
+                } else {
+                    let top = py - MARGIN - if px >= center { bump(x) } else { 0.0 };
+                    let left = px - MARGIN - if py >= center { bump(y) } else { 0.0 };
+                    top.min(left)
+                }
+            }
+            PathTile::Inner => px.hypot(py) - MARGIN,
+        }
+    };
+    let size = GRID as usize;
+    let (columns, rows) = (4, 3);
+    let width = columns * size;
+    let mut pixels = vec![0u8; width * rows * size * 4];
+    for (index, &(kind, salt)) in TILES.iter().enumerate() {
+        let (left, top) = (index % columns * size, index / columns * size);
+        let pebbles = if matches!(kind, PathTile::Plain) {
+            0.035
+        } else {
+            0.022
+        };
+        for y in 0..size {
+            for x in 0..size {
+                let depth = inside(kind, x as f64, y as f64);
+                if depth < 0.0 {
+                    continue;
+                }
+                let (cx, cy) = (x as u64, y as u64);
+                let color = if depth < 1.0 {
+                    RIM
+                } else if depth >= 2.0 && noise(cx, cy, salt + 101) < pebbles {
+                    PEBBLE
+                } else {
+                    match noise(cx / 2, cy / 2, salt) {
+                        b if b < 0.16 => LIGHT,
+                        b if b > 0.86 => DARK,
+                        _ => SAND,
+                    }
+                };
+                let at = ((top + y) * width + left + x) * 4;
+                pixels[at..at + 4].copy_from_slice(&[color[0], color[1], color[2], 255]);
+            }
+        }
+    }
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width as u32, (rows * size) as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(&pixels))
+        .map_err(|error| CliError::usage(format!("cannot encode the path tiles: {error}")))?;
     Ok(bytes)
 }
 
@@ -551,8 +673,13 @@ fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliE
     });
     let mut layer_defs = vec![layer_def];
     let mut layers = vec![layer];
+    let mut tilesets = Vec::new();
     if terrain {
         let (def, instance) = terrain_layer(name, terrain_uid, level_uid, cells);
+        layer_defs.push(def);
+        layers.push(instance);
+        let (tileset, def, instance) = ground_layer(name, &mut uids, level_uid, cells);
+        tilesets.push(tileset);
         layer_defs.push(def);
         layers.push(instance);
     }
@@ -586,7 +713,7 @@ fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliE
         "backupRelPath": null, "levelNamePattern": "Level_%idx", "tutorialDesc": null,
         "customCommands": [], "flags": [],
         "defs": {
-            "layers": layer_defs, "entities": [start, tree, rock], "tilesets": [],
+            "layers": layer_defs, "entities": [start, tree, rock], "tilesets": tilesets,
             "enums": [], "externalEnums": [], "levelFields": [],
         },
         "levels": [level], "worlds": [], "dummyWorldIid": iid(name, "world"),
@@ -635,6 +762,83 @@ fn terrain_layer(name: &str, uid: u32, level_uid: u32, cells: [u32; 2]) -> (Valu
     (def, instance)
 }
 
+/// The path tileset's definition, and the Ground IntGrid layer's definition
+/// and empty instance: paint Path cells on it, and its rules lay the path
+/// tiles. Outer corners come first, then edges, inner corners and the
+/// middle, and each rule stops at its first match, so every Path cell gets
+/// one tile. The importer draws the tiles into the ground's texture.
+fn ground_layer(
+    name: &str,
+    uids: &mut Uids,
+    level_uid: u32,
+    cells: [u32; 2],
+) -> (Value, Value, Value) {
+    let tileset_uid = uids.next();
+    let tileset = json!({
+        "__cWid": 4, "__cHei": 3, "identifier": "PathTiles", "uid": tileset_uid,
+        "relPath": format!("{name}-path.png"), "embedAtlas": null, "pxWid": 4 * GRID,
+        "pxHei": 3 * GRID, "tileGridSize": GRID, "spacing": 0, "padding": 0, "tags": [],
+        "tagsSourceEnumUid": null, "enumTags": [], "customData": [], "savedSelections": [],
+    });
+    let uid = uids.next();
+    let group_uid = uids.next();
+    let mut rule = |pattern: [i32; 9], tiles: &[u32], flip_x: bool, flip_y: bool| {
+        json!({
+            "uid": uids.next(), "active": true, "size": 3,
+            "tileRectsIds": tiles.iter().map(|&tile| [tile]).collect::<Vec<_>>(),
+            "alpha": 1, "chance": 1, "breakOnMatch": true, "pattern": pattern,
+            "flipX": flip_x, "flipY": flip_y, "xModulo": 1, "yModulo": 1, "xOffset": 0,
+            "yOffset": 0, "tileXOffset": 0, "tileYOffset": 0, "tileRandomXMin": 0,
+            "tileRandomXMax": 0, "tileRandomYMin": 0, "tileRandomYMax": 0,
+            "checker": "None", "tileMode": "Single", "pivotX": 0, "pivotY": 0,
+            "outOfBoundsValue": null, "invalidated": false, "perlinActive": false,
+            "perlinSeed": 2950, "perlinScale": 0.2, "perlinOctaves": 2,
+        })
+    };
+    // 1 is a Path cell, -1 any other, and 0 either, around the cell in the
+    // middle.
+    let rules = [
+        rule([0, -1, 0, -1, 1, 0, 0, 0, 0], &[8, 9], true, true),
+        rule([0, -1, 0, 0, 1, 0, 0, 0, 0], &[4, 5], false, true),
+        rule([0, 0, 0, -1, 1, 0, 0, 0, 0], &[6, 7], true, false),
+        rule([-1, 1, 0, 1, 1, 0, 0, 0, 0], &[10, 11], true, true),
+        rule([0, 0, 0, 0, 1, 0, 0, 0, 0], &[0, 1, 2, 3], false, false),
+    ];
+    let def = json!({
+        "__type": "IntGrid", "identifier": "Ground", "type": "IntGrid", "uid": uid,
+        "doc": "The ground's texture: paint Path cells, and LDtk lays path tiles over them.",
+        "uiColor": null, "gridSize": GRID, "guideGridWid": 0, "guideGridHei": 0,
+        "displayOpacity": 1, "inactiveOpacity": 1, "hideInList": false,
+        "hideFieldsWhenInactive": true, "canSelectWhenInactive": true,
+        "renderInWorldView": true, "pxOffsetX": 0, "pxOffsetY": 0, "parallaxFactorX": 0,
+        "parallaxFactorY": 0, "parallaxScaling": true, "requiredTags": [], "excludedTags": [],
+        "autoTilesKilledByOtherLayerUid": null, "uiFilterTags": [], "useAsyncRender": false,
+        "intGridValues": [{
+            "value": 1, "identifier": "Path", "color": "#C9A66B", "groupUid": 0,
+            "tile": { "tilesetUid": tileset_uid, "x": 0, "y": 0, "w": GRID, "h": GRID },
+        }],
+        "intGridValuesGroups": [],
+        "autoRuleGroups": [{
+            "uid": group_uid, "name": "Path", "color": null, "icon": null, "active": true,
+            "isOptional": false, "rules": rules, "usesWizard": false,
+            "requiredBiomeValues": [], "biomeRequirementMode": 0,
+        }],
+        "autoSourceLayerDefUid": null, "tilesetDefUid": tileset_uid, "tilePivotX": 0,
+        "tilePivotY": 0, "biomeFieldUid": null,
+    });
+    let instance = json!({
+        "__identifier": "Ground", "__type": "IntGrid", "__cWid": cells[0],
+        "__cHei": cells[1], "__gridSize": GRID, "__opacity": 1,
+        "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": tileset_uid,
+        "__tilesetRelPath": format!("{name}-path.png"), "iid": iid(name, "ground"),
+        "levelId": level_uid, "layerDefUid": uid, "pxOffsetX": 0, "pxOffsetY": 0,
+        "visible": true, "optionalRules": [],
+        "intGridCsv": vec![0; (cells[0] * cells[1]) as usize], "autoLayerTiles": [],
+        "seed": 4244, "overrideTilesetUid": null, "gridTiles": [], "entityInstances": [],
+    });
+    (tileset, def, instance)
+}
+
 fn create(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
     let mut file = OpenOptions::new()
         .write(true)
@@ -654,7 +858,7 @@ fn io_error(path: &Path, error: io::Error) -> CliError {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_name, iid, starter_height, HIGH, LOW};
+    use super::{check_name, iid, path_tileset, starter_height, HIGH, LOW};
 
     #[test]
     fn a_late_ignore_failure_restores_the_config_and_removes_only_new_files() {
@@ -704,5 +908,34 @@ mod tests {
         assert_eq!(iid("island", "level"), iid("island", "level"));
         assert_ne!(iid("island", "level"), iid("cave", "level"));
         assert_eq!(iid("island", "level").len(), 36);
+    }
+
+    // Plain tiles cover their square. An edge or outer corner leaves its open
+    // sides clear, and an inner corner only its upper-left corner.
+    #[test]
+    fn each_path_tile_is_open_where_its_rule_expects() {
+        let bytes = path_tileset().unwrap();
+        let mut reader = png::Decoder::new(bytes.as_slice()).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((reader.info().width, reader.info().height), (64, 48));
+        let opaque = |tile: usize, x: usize, y: usize| {
+            pixels[((tile / 4 * 16 + y) * 64 + tile % 4 * 16 + x) * 4 + 3] == 255
+        };
+        for tile in 0..4 {
+            assert!((0..16).all(|y| (0..16).all(|x| opaque(tile, x, y))));
+        }
+        for tile in [4, 5] {
+            assert!(!opaque(tile, 8, 0) && opaque(tile, 8, 15) && opaque(tile, 0, 8));
+        }
+        for tile in [6, 7] {
+            assert!(!opaque(tile, 0, 8) && opaque(tile, 15, 8) && opaque(tile, 8, 0));
+        }
+        for tile in [8, 9] {
+            assert!(!opaque(tile, 8, 0) && !opaque(tile, 0, 8) && opaque(tile, 15, 15));
+        }
+        for tile in [10, 11] {
+            assert!(!opaque(tile, 0, 0) && opaque(tile, 8, 0) && opaque(tile, 0, 8));
+        }
     }
 }
