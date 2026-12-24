@@ -134,11 +134,18 @@ local function rectangle(value)
   return { x = value.x, y = value.y, width = value.width, height = value.height }
 end
 
-local function presentation(node)
+local function viewOf(node)
   local main = package.loaded.main
   local map = type(main) == "table" and rawget(main, "layoutPresentation")
   local view = type(map) == "table" and rawget(map, node)
   if type(view) == "table" then
+    return view
+  end
+end
+
+local function presentation(node)
+  local view = viewOf(node)
+  if view then
     local order = rawget(view, "order")
     return rectangle(rawget(view, "bounds")),
       rectangle(rawget(view, "clip")),
@@ -264,8 +271,11 @@ function M.snapshot()
     end
     seen[node] = true
     local box = node.bounds
+    local view = viewOf(node)
+    local label = view and rawget(view, "label")
     rows[#rows + 1] = {
       id = meta.id,
+      label = type(label) == "string" and #label <= 96 and label or nil,
       parent = node.parent and records[node.parent].id or nil,
       source = meta.source,
       line = meta.line,

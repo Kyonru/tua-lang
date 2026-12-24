@@ -369,15 +369,23 @@ high contrast and a 300 px sidebar. Sampling must leave layout counters intact.
 
 **High · Layout API and editor**
 
-- [ ] Infer names from source first. Try optional debug labels for dynamic
+- [x] Infer names from source first. Try optional debug labels for dynamic
   instances that share a constructor.
-- [ ] Prototype `setWidth`, `setHeight`, `setGap` and `setPadding` in a
+- [x] Prototype `setWidth`, `setHeight`, `setGap` and `setPadding` in a
   responsive HUD. Keep the existing full replacement behavior of
   `setConstraints` and document the distinction.
 
 **Verify** a width-only edit preserves height and unrelated branches.
 Compare allocation and measurement counts with the existing API. Keep
 inspector-only metadata out of ordinary game builds.
+
+**Measurement.** Run `benchmarks/layout-updates.lua` from the root.
+On the development Mac with LÖVE's LuaJIT, 10,000 alternating widths after
+200 warmup edits produced 20,000 measurement visits with either API.
+The unchanged label needed no more callbacks. With garbage collection
+stopped, fresh replacement tables grew the heap by 1,110 KiB and
+`setWidth` by 0.74 KiB in this run. This measures heap growth, not exact
+allocation counts. Reusing a constraints table also avoids a table per edit.
 
 ### F8.17 · Compare responsive layouts and locales {#f8-17}
 

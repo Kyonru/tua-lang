@@ -419,3 +419,5 @@ Drag **Sine** from the palette over the wire into **Cosine**. Check for
 that **Sine** card over the wire into `signalA` and hold **Alt** (**Option**
 on macOS) until you release. **Move only** keeps `cos(sin(y))` and
 `signalA(x)` unchanged.
+
+[Layout](src/layout.tua) also compares editing a single axis with replacing both constraints on a toolbar.

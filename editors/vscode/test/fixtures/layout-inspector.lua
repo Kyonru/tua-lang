@@ -92,8 +92,9 @@ assert(info.availableWidth == expected.width.available and info.minWidth == expe
 assert(info.overflowX == 8 and info.measured == measured)
 assert(info.anchorX == expected.anchorX and info.requestedHeight == expected.height.requested)
 assert(calls == before and stats.measured == measured)
-local view = { bounds = Layout.rect(20, 10, 50, 30), clip = Layout.rect(20, 10, 30, 30), order = 3 }
+local view = { label = "Player 2", bounds = Layout.rect(20, 10, 50, 30), clip = Layout.rect(20, 10, 30, 30), order = 3 }
 package.loaded.main = { layoutPresentation = { [first] = view } }
+assert(layouts.snapshot().rows[2].label == "Player 2")
 local function pick(x)
   layouts.command("pick", 0)
   love.graphics.present()

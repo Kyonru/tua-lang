@@ -39,6 +39,19 @@ assert(name.bounds.width == 556)
 name:invalidate()
 assert(toolbar:arrange(viewport))
 
+-- Partial edits keep the other axis. One full replacement resets both.
+portrait:setHeight(40)
+portrait:setWidth(52)
+toolbar:setGap(8)
+toolbar:setPadding(12)
+assert(toolbar:arrange(viewport))
+assert(portrait.bounds.height == 40 and name.bounds.x == 72)
+portrait:setConstraints({ width = 48 })
+toolbar:setGap(12)
+toolbar:setPadding(16)
+assert(toolbar:arrange(viewport))
+assert(portrait.bounds.height == 64)
+
 -- Inspect instead of arranging when explaining a tight row. The icon,
 -- currency, padding and two gaps leave just 56 units for the name.
 local report = Layout.inspect(toolbar, Layout.rect(0, 0, 300, 96))

@@ -188,7 +188,9 @@ inventory has a grid node and no individual cell nodes.
 If the game already tracks animated rectangles, return a `layoutPresentation`
 table keyed by node from `main.tua`. Each entry can supply `bounds` and
 `clip` as axis-aligned screen rectangles, plus a numeric `order` for overlapping
-boxes. Higher values win. The default order is zero. Reuse the same rectangles
+boxes. Higher values win. For repeated instances, provide a short `label` in the
+entry, for example `{ label = "Player 2" }`. The source variable stays first.
+Labels longer than 96 bytes are ignored. The default order is zero. Reuse the same rectangles
 for drawing and update them as the game moves. See the
 [playground's destination view](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/layout-playground/src/main.tua).
 Arbitrary drawing transforms and shader effects are invisible to the picker.

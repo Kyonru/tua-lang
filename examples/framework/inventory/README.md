@@ -50,3 +50,5 @@ python3 scripts/love_replay.py --project examples/framework/inventory \
   --tua target/debug/tua --love /Applications/love.app/Contents/MacOS/love \
   --capture --output target/mineral-cabinet
 ```
+
+On resize, `detail:setWidth(...)` changes only the sidebar width. Its height still fills the row.

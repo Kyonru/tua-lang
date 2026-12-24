@@ -35,7 +35,7 @@ local function resize()
     local pitch = grid.cellWidth + gap
     local available = w - 2 * margin + gap
     local columns = math.max(1, math.floor((available - 270) / pitch))
-    detail:setConstraints({ width = math.max(0, available - columns * pitch) })
+    detail:setWidth(math.max(0, available - columns * pitch))
     root:arrange(Layout.rect(0, 0, w, h, screen))
     scroll = grid:reveal(selected, scroll)
   end

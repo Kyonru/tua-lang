@@ -81,6 +81,9 @@ export type LayoutNode = {
   read overflowY: number,
   read visible: boolean,
   arrange: (self: LayoutNode, viewport: LayoutRect, stats: LayoutStats?) -> boolean,
+  setWidth: (self: LayoutNode, value: LayoutSize, minimum: number?, maximum: number?) -> (),
+  setHeight: (self: LayoutNode, value: LayoutSize, minimum: number?, maximum: number?) -> (),
+  setPadding: (self: LayoutNode, padding: number | LayoutInsets) -> (),
   setConstraints: (self: LayoutNode, constraints: LayoutConstraints) -> (),
   describe: (self: LayoutNode) -> LayoutEntry?,
   invalidate: (self: LayoutNode) -> (),
@@ -123,6 +126,7 @@ export type LayoutBox = LayoutNode & {
   setContentSize: (self: LayoutNode, width: number, height: number) -> (),
 }
 export type LayoutGroup = LayoutNode & {
+  setGap: (self: LayoutNode, gap: number) -> (),
   insert: (self: LayoutNode, child: LayoutNode, index: number?) -> (),
   remove: (self: LayoutNode, child: LayoutNode) -> (),
 }

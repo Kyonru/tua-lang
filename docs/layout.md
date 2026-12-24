@@ -715,6 +715,14 @@ assert(header:arrange(area, stats))
 assert(text.bounds.x == 40)
 ```
 
+Use `icon:setWidth(32)` to keep the height unchanged. `setWidth(value, minimum?, maximum?)`
+and `setHeight(value, minimum?, maximum?)` replace one axis, including its
+limits. Pass `Layout.fill` to restore fill. `header:setGap(12)` changes
+spacing in a row, column, wrap or grid. For a fan use `spacing` at creation.
+`header:setPadding({ left = 12 })` replaces all four sides, with omitted
+sides returning to zero. Arrange again after edits. Repeating an identical
+value keeps cached measurements.
+
 `setConstraints` replaces the six dimension settings. Omitted dimensions
 return to fill and omitted limits return to their defaults. Padding, anchors,
 visibility and the children stay the same. If the new limits conflict, the

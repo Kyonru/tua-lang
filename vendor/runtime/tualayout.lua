@@ -401,6 +401,45 @@ function Node:setConstraints(options)
   constraints(self, options)
 end
 
+-- A partial edit replaces just that axis, including its optional limits.
+function Node:setWidth(value, minimum, maximum)
+  local low, high, weight = dimension(value, minimum, maximum, "width")
+  if self.minWidth ~= low or self.maxWidth ~= high or self.weightX ~= weight then
+    self.minWidth, self.maxWidth, self.weightX = low, high, weight
+    changed(self, true)
+  end
+end
+
+function Node:setHeight(value, minimum, maximum)
+  local low, high, weight = dimension(value, minimum, maximum, "height")
+  if self.minHeight ~= low or self.maxHeight ~= high or self.weightY ~= weight then
+    self.minHeight, self.maxHeight, self.weightY = low, high, weight
+    changed(self, true)
+  end
+end
+
+function Node:setPadding(padding)
+  local left, right, top, bottom = insets(padding)
+  if self.left ~= left or self.right ~= right or self.top ~= top or self.bottom ~= bottom then
+    self.left, self.right, self.top, self.bottom = left, right, top, bottom
+    changed(self)
+  end
+end
+
+function Node:setGap(gap)
+  if not self.children then
+    error("Layout.setGap requires a group", 2)
+  end
+  gap = size(gap, "gap")
+  if self.gap ~= gap then
+    self.gap = gap
+    if self.kind == "grid" then
+      self.pitchX, self.pitchY = self.cellWidth + gap, self.cellHeight + gap
+    end
+    changed(self)
+  end
+end
+
 local function invalidateSubtree(node)
   node.fits, node.onlyChild, node.measured = nil, nil, nil
   if node.children then

@@ -110,7 +110,8 @@ function layoutGroup(entry, prefix) {
     const parent = nodes.get(row.parent) || group;
     const id = key + "/" + row.id;
     const selected = live && sample.selected === row.id;
-    const name = row.origin?.name || row.kind + " #" + row.id;
+    const label = typeof row.label === "string" ? row.label.replace(/[\x00-\x1f]/g, " ").trim().slice(0, 96) : "";
+    const name = row.origin?.name ? row.origin.name + (label ? " · " + label : "") : label || row.kind + " #" + row.id;
     const warning = row.localOverflow && !row.scrollOnly;
     const status = warning ? " · overflow" : row.fits === false && !row.scrollOnly ? " · check children" : "";
     const virtual = row.virtual == null ? "" : ` · ${number(row.virtual)} items` +
