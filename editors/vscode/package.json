@@ -2753,7 +2753,7 @@
     "ovsx": "1.4.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "vscode-languageclient": "10.1.2",
+    "vscode-languageclient": "12.0.0",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.3.2",
     "yazl": "2.5.1"
