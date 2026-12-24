@@ -173,3 +173,31 @@ test("HUD and weighted boxes resolve while duplicate constructors stay ambiguous
   assert.equal(resolve(2, "box").name, "label");
   assert.equal(resolve(3, "box"), undefined);
 });
+
+test("new layout IDs reuse one binding per revision and constructor, never instance state", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "layout-sites-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, "main.tua");
+  const text = "local a = Layout.row({ children = { Layout.box() } })\nlocal b = Layout.box()";
+  fs.writeFileSync(sourcePath, text);
+  const revision = writeGenerated(root, text);
+  let lookups = 0;
+  const origins = new RuntimeOrigins(() => ({ sourcePath, sourceHash: revision, generatedHash: revision,
+    get lineMappings() {
+      lookups++;
+      return [1, 2].map(n => ({ generatedLine: n, sourceLine: n }));
+    } }));
+  const entry = { outputDirectory: root, session: { cwd: root }, connectionGeneration: 1 };
+  origins.capture(entry);
+  const row = { kind: "layouts", constructor: "row", source: "@main.lua", revision, line: 1 };
+  const first = origins.describe(entry, { ...row, id: 1 });
+  assert.equal(first.name, "a");
+  assert.equal(first.character, 6);
+  for (let id = 2; id <= 1000; id++) assert.equal(origins.describe(entry, { ...row, id }), first);
+  assert.equal(lookups, 1);
+  assert.equal(origins.describe(entry, { ...row, constructor: "box", id: 1 }).name, undefined);
+  assert.equal(origins.describe(entry, { ...row, constructor: "box", line: 2, id: 2 }).name, "b");
+  entry.connectionGeneration++;
+  assert.notEqual(origins.describe(entry, { ...row, id: 1 }), first);
+  assert.equal(lookups, 4);
+});

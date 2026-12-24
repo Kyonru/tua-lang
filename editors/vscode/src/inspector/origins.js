@@ -17,20 +17,40 @@ function maskSource(source) {
   return source.replace(/--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, blank);
 }
 
-function bindingAtLine(source, line, kind, constructor) {
+function sourceIndex(source) {
   const masked = maskSource(source);
   const starts = [0];
   for (let i = 0; i < masked.length; i++) if (masked[i] === "\n") starts.push(i + 1);
-  if (line < 1 || line > starts.length) return undefined;
-  const targetEnd = starts[line] ?? masked.length;
-  const helpers = new Set([...(HELPERS[kind] || []), ...(typeof constructor === "string" ? [constructor] : [])]);
+  const assignments = [];
   const assignment = /(?:^|\n)[ \t]*(?:local[ \t]+)?([A-Za-z_]\w*(?:[ \t]*\.[ \t]*[A-Za-z_]\w*)*)[ \t]*(?::[^=\n]+)?=[ \t\r\n]*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)[ \t\r\n]*([({])/g;
-  let match, result;
+  let match;
   while ((match = assignment.exec(masked))) {
-    if (match.index >= targetEnd) break;
-    const callee = match[2].split(".").at(-1);
-    if (!helpers.has(callee) && !helpers.has(match[2])) continue;
-    const opening = assignment.lastIndex - 1;
+    const prefix = /^\s*(?:local[ \t]+)?/.exec(match[0])[0];
+    assignments.push({ opening: assignment.lastIndex - 1, callee: match[2],
+      name: match[1].replace(/\s/g, ""), offset: match.index + prefix.length });
+  }
+  return { masked, starts, assignments };
+}
+
+function lineAt(starts, offset) {
+  let lo = 0, hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (starts[mid] <= offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function bindingAtLine(source, line, kind, constructor, index = sourceIndex(source)) {
+  const { masked, starts, assignments } = index;
+  if (line < 1 || line > starts.length) return undefined;
+  const targetStart = starts[line - 1], targetEnd = starts[line] ?? masked.length;
+  const helpers = new Set([...(HELPERS[kind] || []), ...(typeof constructor === "string" ? [constructor] : [])]);
+  let result;
+  for (const { opening, callee, name, offset } of assignments) {
+    if (opening >= targetEnd) break;
+    if (opening + 65536 < targetStart || (!helpers.has(callee) && !helpers.has(callee.split(".").at(-1)))) continue;
     const stack = [masked[opening]], pairs = { ")": "(", "}": "{", "]": "[" };
     let end = opening + 1;
     for (; end < masked.length && stack.length && end - opening < 65536; end++) {
@@ -39,17 +59,13 @@ function bindingAtLine(source, line, kind, constructor) {
       else if (pairs[char]) { if (stack.pop() !== pairs[char]) break; }
     }
     if (stack.length) continue;
-    const startLine = masked.slice(0, opening).split("\n").length;
-    const endLine = masked.slice(0, end).split("\n").length;
-    if (line < startLine || line > endLine) continue;
+    if (end < targetStart) continue;
     // Nested calls to the same constructor or multiple calls on one line do
     // not establish which result owns a binding. Keep only the source link.
     const nested = masked.slice(opening + 1, end - 1).match(/[A-Za-z_]\w*(?=\s*\()/g) || [];
     if (nested.some(name => helpers.has(name))) continue;
-    const name = match[1].replace(/\s/g, "");
-    const nameOffset = match.index + match[0].indexOf(match[1]);
-    const nameLine = masked.slice(0, nameOffset).split("\n").length;
-    const candidate = { name, line: nameLine, character: nameOffset - starts[nameLine - 1] };
+    const nameLine = lineAt(starts, offset);
+    const candidate = { name, line: nameLine, character: offset - starts[nameLine - 1] };
     if (result) return undefined;
     result = candidate;
   }
@@ -154,7 +170,11 @@ class RuntimeOrigins {
     if (!cache || cache.generation !== entry.connectionGeneration) {
       cache = { generation: entry.connectionGeneration, objects: new Map() }; this.cache.set(entry, cache);
     }
-    const key = `${object.id}:${object.kind}:${object.source}:${object.line}:${object.revision || ""}`;
+    // One factory can produce many IDs. Only its source location is shared.
+    // Measurements, uniqueness and trial state stay on the sampled instance.
+    const layout = object.kind === "layouts";
+    const key = JSON.stringify([object.kind, layout ? object.constructor : object.id,
+      object.source, object.line, object.revision]);
     if (cache.objects.has(key)) return cache.objects.get(key);
     if (cache.objects.size >= 512) cache.objects.clear();
     let result;
@@ -166,7 +186,6 @@ class RuntimeOrigins {
       }
       if (!inside(entry.outputDirectory, generated) || !generated.endsWith(".lua")) return undefined;
       let file = generated, line = object.line, mapped = false;
-      const layout = object.kind === "layouts";
       const hotReload = layout && /^tua-rev-[a-f0-9]{32}\.lua$/.test(source);
       const tagged = hotReload && entry.devSourceMaps?.mapsFor(source, [])[0];
       if (hotReload && !tagged) return; // The console packet may still be in flight.
@@ -179,17 +198,20 @@ class RuntimeOrigins {
         file = map.sourcePath; line = mapping.sourceLine; mapped = true;
       }
       if (!Number.isSafeInteger(line) || line < 1 || fs.statSync(file).size > 2 * 1024 * 1024) return undefined;
-      const original = mapped && captured && captured.map.sourceHash === map.sourceHash && captured?.map.sourcePath === file;
+      const original = mapped && captured && captured.map.sourceHash === map.sourceHash && captured.map.sourcePath === file;
       const text = original ? captured.text : fs.readFileSync(file, "utf8");
       if (tagged && (!mapped || digest(text) !== tagged.sourceHash)) return;
-      if (line > text.split("\n").length) return undefined;
-      const binding = bindingAtLine(text, line, object.kind, object.constructor);
+      // The immutable launch snapshot already has a per-session byte budget.
+      // Build its index only when a constructor in that file is first seen.
+      const index = original ? (captured.index ??= sourceIndex(text)) : sourceIndex(text);
+      if (line > index.starts.length) return undefined;
+      const binding = bindingAtLine(text, line, object.kind, object.constructor, index);
       result = { path: file, line: binding?.line || line, character: binding?.character || 0,
         name: binding?.name, generated: !mapped, file: path.relative(entry.session.cwd || entry.outputDirectory, file) };
       if (layout) {
         // Only another constructor of this kind can own the same runtime
         // row. Layout.fill and a nested box in a row are distinct calls.
-        const calls = maskSource(text).split("\n")[line - 1].matchAll(/\bLayout\s*\.\s*(\w+)\s*[({]/g);
+        const calls = index.masked.slice(index.starts[line - 1], index.starts[line]).matchAll(/\bLayout\s*\.\s*(\w+)\s*[({]/g);
         result.constructorName = object.constructor;
         result.ambiguous = [...calls].filter(match => match[1] === object.constructor).length > 1;
         if (tagged) result.hotReload = true;
