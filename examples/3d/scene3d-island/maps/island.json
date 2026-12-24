@@ -11,8 +11,7 @@
       { "top": 7, "color": "#8FC966", "cliff": "#94858F", "speckle": { "color": "#73B35C", "share": 0.35 } },
       { "color": "#F7F7FF" }
     ],
-    "cliffAngle": 52,
-    "paint": "island-ground.png"
+    "cliffAngle": 52
   },
   "terrace": { "step": 1.2, "hardness": 0.6, "base": 0.3 },
   "preview": {},
@@ -38,6 +37,7 @@
     "terrace": {
       "layer": "Terrain",
       "values": { "0": "slope", "1": "slope", "2": "ramp", "3": "wall" }
-    }
+    },
+    "paint": { "layers": ["Drawing", "Ground"] }
   }
 }

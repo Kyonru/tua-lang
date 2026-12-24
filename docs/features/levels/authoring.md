@@ -321,7 +321,8 @@ The [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/sc
 keeps its height map, ground colors, terraces and water in
 `maps/island.json`, and its trees, rocks, buildings and characters in
 `maps/island.ldtk`, over this preview. The same LDtk level's Terrain layer
-steps the island's west side into ramps and its east side into walls.
+steps the island's west side into ramps and its east side into walls, and
+its Drawing and Ground layers [paint the trail and a path](#paint-the-grounds-texture-in-ldtk).
 
 ## Paint the ground's texture in LDtk
 
@@ -375,6 +376,12 @@ Krita updates in LDtk and in the running game. The preview leaves these
 layers out, since LDtk draws them over it. `ldtk.paint` needs a `ground`
 block with bands, and `level-info.txt` names the layers and the texture's
 size.
+
+The island example's Drawing layer stamps its trail, drawn in an image
+editor, and its Ground layer paints a path down to the beach with tiles
+from `island-path.png`. Its rules put outer corners first, then edges,
+inner corners and the middle, each stopping at the first match, so every
+Path cell gets one tile. Copy the layer and its tileset to start your own.
 
 ## Place entities and draw routes in LDtk
 

@@ -5,7 +5,7 @@ local lowpoly = require("lowpoly")
 local Sea = require("sea")
 local SeaGlass = require("seaglass")
 -- The island's shape, colors, water and placed objects: maps/island.json
--- names the height and paint images and the objects placed in
+-- names the height image, and the objects and ground paint in
 -- maps/island.ldtk, and the level importer bakes them into this module.
 local level = require("generated.island.level")
 
@@ -48,7 +48,7 @@ local COLORS = {
   { 0.97, 0.89, 0.75 },
   { 0.84, 0.38, 0.32 },
   { 0.70, 0.50, 0.33 },
-  { 0.84, 0.72, 0.52 }, -- the trail, now painted in maps/island-ground.png
+  { 0.84, 0.72, 0.52 }, -- the trail, now painted in maps/island.ldtk
   { 0.98, 0.52, 0.38 },
   { 0.99, 0.82, 0.66 },
   { 0.28, 0.25, 0.33 },
@@ -186,8 +186,10 @@ end
 
 -- The ground's colors by height, lowest first, from maps/island.json. Facets
 -- steeper than its cliff angle show their band's cliff color, and the paint
--- draws the trail over the gentle ground, pixel by pixel. The paint loads
--- through the asset manager, so saving it recolors the running island.
+-- draws the trail over the gentle ground, pixel by pixel. The importer draws
+-- the paint from the Drawing and Ground layers of maps/island.ldtk, and it
+-- loads through the asset manager, so saving either recolors the running
+-- island.
 local GROUND: SceneGroundStyle = {
   bands = level.ground.bands,
   cliffAngle = level.ground.cliffAngle,

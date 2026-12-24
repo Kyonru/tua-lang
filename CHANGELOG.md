@@ -220,6 +220,9 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
   climbs the middle on its painted slope. The trail is painted at 16 pixels
   to a world unit. The Terrain page switches between the painted terraces,
   even ones and none, and draws the paint by pixel or by facet.
+- The island example paints its ground in LDtk: a Drawing layer stamps the
+  trail drawn in an image editor, and a Ground layer's rules lay path tiles
+  where Path cells are painted, as on a new path down to the south beach.
 - Moving, adding or removing a Scene3D model that casts no shadow no longer
   redraws the shadow map.
 - Scene3D capsule and sphere queries skip solids whose bounds lie outside

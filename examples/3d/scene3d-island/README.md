@@ -138,9 +138,10 @@ for what each setting costs.
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
 | `src/island.tua` | Builds the island from its level: the ground from the height map and colors, the trees, rocks, cabin, dock and sea pillar where they are placed, the hiker and glider models, hidden colliders, water and the places of the sea glass. Reshapes the island when the level or its images are saved, or the terraces change |
 | `maps/island.json` | The level manifest: the height map and its range, the ground colors by height, the terraces, the water height, and which LDtk objects become which placements |
-| `maps/island.ldtk` | For [LDtk](https://ldtk.io) 1.5.3. Its Objects layer places 46 trees, 8 rocks, the cabin, dock, sea pillar, keeper, mooring, the hiker's start and the 5 pieces of sea glass. Its Terrain layer paints where the hillsides keep their slope, step into ramps, or step into walls |
+| `maps/island.ldtk` | For [LDtk](https://ldtk.io) 1.5.3. Its Objects layer places 46 trees, 8 rocks, the cabin, dock, sea pillar, keeper, mooring, the hiker's start and the 5 pieces of sea glass. Its Terrain layer paints where the hillsides keep their slope, step into ramps, or step into walls. Its Drawing and Ground layers paint the ground's texture |
 | `maps/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
-| `maps/island-ground.png` | The trail, painted in its own colors on a transparent 704 × 704 image, 16 pixels to a world unit |
+| `maps/island-ground.png` | The trail, painted in its own colors on a transparent 704 × 704 image, 16 pixels to a world unit. The Drawing layer uses it as a tileset |
+| `maps/island-path.png` | The Ground layer's path tiles, 16 pixels square in the trail's colors: four plain tiles, then two of each edge, outer corner and inner corner |
 | `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
 | `src/boat.tua` | Drives, steers and floats the boat, and keeps its hull off solids with two swept spheres |
 | `src/wake.tua` | Drops foam marks behind the boat and draws the wake as ribbons on the water |
@@ -162,8 +163,8 @@ images beside it and `preview.png`, the island seen from above.
 Paint over it in an image editor and keep it 16-bit grayscale.
 `Scene3D.groundMesh` colors it with the manifest's bands: wet sand, sand,
 grass speckled with meadow, and snow by height, rock and cliff colors on
-facets steeper than 52°, and the trail from `maps/island-ground.png`, drawn
-pixel by pixel over the gentle ground.
+facets steeper than 52°, and the ground's texture, drawn pixel by pixel over
+the gentle ground.
 
 The manifest's `terrace` block steps the ground above the beach into
 shelves 1.2 units apart. The Terrain layer of `maps/island.ldtk` says how
@@ -173,8 +174,20 @@ Paint the layer's Slope, Ramp and Wall cells in LDtk; the
 [terraces guide](../../../docs/features/levels/authoring.md#step-the-ground-into-terraces)
 explains how they meet.
 
+The ground's texture comes from two more layers of `maps/island.ldtk`,
+which the manifest names in `ldtk.paint`. The Drawing layer stamps
+`maps/island-ground.png`, the trail drawn in an image editor, one tile per
+cell. Redraw it in Krita or any editor that keeps transparency, and LDtk
+and the running game reload it. On the Ground layer, paint Path cells and
+LDtk lays tiles from `maps/island-path.png`, with a rim where the path meets
+the grass and rounded corners at its ends and turns. A short path leads from
+the trail down to the south beach. Paint paths at least two cells wide,
+because each tile has a rim on one side only. The
+[texture guide](../../../docs/features/levels/authoring.md#paint-the-grounds-texture-in-ldtk)
+explains the layers.
+
 Open `maps/island.ldtk` in LDtk to move, add or remove trees, rocks and the
-other objects, or to paint terraces. Its level shows `preview.png` as the
+other objects, or to paint terraces and paths. Its level shows `preview.png` as the
 background, so build the game once before opening it. Each object's fields set its size, turn or lump
 seed. A heading is in degrees clockwise from the map's right edge. Trees,
 rocks, the cabin and the hiker's start stand on the ground. The sea glass
