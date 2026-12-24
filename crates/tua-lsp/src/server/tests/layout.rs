@@ -227,3 +227,48 @@ fn layout_options_show_shared_diagnostics_fixes_and_sizing_help() {
     let actions = response_with_id(server.output(), 4);
     assert!(actions.to_string().contains("Use `width`"), "{actions}");
 }
+
+#[test]
+fn layout_only_suggests_gap_for_groups_that_use_it() {
+    let project = TempProject::new("layout-gaps");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
+    );
+    let source = r#"local a = Layout.row({ spacing = 4 })
+local b = Layout.stack({ spacing = 4 })
+local c = Layout.arc({ spacing = 4, sweep = 8 })
+local d = Layout.fan({ itemWidth = 20, itemHeight = 32, spacing = -1 })
+a:setConstraints({ width = 80, minWidth = 100 })
+return a, b, c, d
+"#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    let report = response_with_id(server.output(), 2).to_string();
+    for expected in [
+        "sweep exceeds one turn",
+        "spacing cannot be negative",
+        "fixed width 80 is below minWidth 100",
+    ] {
+        assert!(report.contains(expected), "{report}");
+    }
+    for (line, text) in source.lines().take(3).enumerate() {
+        let column = text.find("spacing").unwrap();
+        let id = 3 + line as u64;
+        server.send(code_action_request(
+            id,
+            &uri,
+            line,
+            column,
+            line,
+            column + 7,
+            vec![],
+        ));
+        let actions = response_with_id(server.output(), id).to_string();
+        assert_eq!(actions.contains("Use `gap`"), line == 0, "{actions}");
+    }
+}

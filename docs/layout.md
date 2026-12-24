@@ -116,7 +116,10 @@ Tab through the suggested values and connect them to your game.
 `tua check` and the language server report `TL5013` for unsupported fields in
 direct built-in constructors and contradictions such as a fixed width below
 its minimum. Use Quick Fix for common misspellings like `widht` or `spacing`
-on a row. A fan really does use `spacing`. Use `anchor` on a box and `align`
+on a row. Only rows, columns, wraps and grids use `gap`. A fan uses
+`spacing` and allows a signed tilt. Literal negative fan spacing, sweeps
+beyond one turn in either direction and conflicting limits in
+`setConstraints` are also checked. Use `anchor` on a box and `align`
 on its group. A grid takes a virtual count or retained children.
 
 Shared tables and computed values keep their normal Luau types and runtime

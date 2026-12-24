@@ -194,6 +194,15 @@ fn layout_direct_options_preserve_open_records_and_shadowing() {
 local actual = Layout.box()
 actual:setWidth(80, 100)
 actual:setHeight(90, 20, 60)
+actual:setConstraints({ width = 80, minWidth = 100 })
+actual:setConstraints({ minHeight = 40, maxHeight = 20 })
+actual:setPadding(-3)
+local group = Layout.row()
+group:setGap(-2)
+local wheel = Layout.arc({ count = 2, sweep = -8 })
+local hand = Layout.fan({ count = 2, itemWidth = 20, itemHeight = 30, spacing = -1, lift = -2 })
+local layers = Layout.stack({ spacing = 4 })
+local arc = Layout.arc({ spacing = 4 })
 local a = Layout.box({ widht = 160 })
 local b = Layout.row({ spacing = 16 })
 local c = Layout.box({ align = "left" })
@@ -218,9 +227,19 @@ return a,b,c,d,e,f
         "retained children",
         "setWidth fixed value is below the minimum",
         "setHeight fixed value exceeds the maximum",
+        "setConstraints fixed width 80 is below minWidth 100",
+        "setConstraints minHeight 40 exceeds maxHeight 20",
+        "setPadding must be nonnegative",
+        "setGap must be nonnegative",
+        "Layout.arc sweep exceeds one turn",
+        "Layout.fan spacing cannot be negative",
+        "Layout.fan lift cannot be negative",
+        "Layout.stack does not support `spacing`",
+        "Layout.arc does not support `spacing`",
     ] {
         assert!(report.contains(needle), "{report}");
     }
+    assert_eq!(report.matches("Use `gap`").count(), 1, "{report}");
     let result = check(
         r#"
 local opts = { width = 20, extra = 4 }
@@ -228,6 +247,11 @@ local hud = Layout.box(opts)
 hud:setWidth(Layout.fill, 80)
 local custom = { setWidth = function(self: any, a: number, b: number) return a + b end }
 custom:setWidth(80, 100)
+local other = { setConstraints = function(self: any, opts: any) return opts end }
+other:setConstraints({ width = 80, minWidth = 100 })
+hud:setConstraints({ width = 100, minWidth = 100 })
+local wheel = Layout.arc({ count = 2, sweep = -6.283185307179586 })
+local hand = Layout.fan({ count = 2, itemWidth = 20, itemHeight = 30, spacing = 0, tilt = -1 })
 local Layout = { box = function(options: any) return options end }
 return hud, Layout.box({ widht = 1 })
 "#,

@@ -1052,7 +1052,7 @@ struct Preflight : AstVisitor
             if (!stockLuaSource && preferredModules.count("Layout") && (!replacements || !replacements->contains("Layout")))
             {
                 tua_layout::check(*node, layoutFindings);
-                checkLayoutSetters |= tua_layout::invalidSetter(*node) != nullptr;
+                checkLayoutSetters |= tua_layout::invalidSetter(*node).has_value();
             }
             if (auto call = tua_stock_string::capture(*node))
                 stockStringCalls.push_back(std::move(*call));
@@ -3644,9 +3644,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     const auto member = call->func->as<AstExprIndexName>();
                     const auto receiver = module->astTypes.find(member->expr);
                     const auto owner = receiver ? tua_editor::layoutFieldOwner(frontend.globals, *receiver, member->index.value) : nullptr;
-                    if (owner && std::string_view(owner) == "LayoutNode")
+                    if (owner && (std::string_view(owner) == "LayoutNode" || std::string_view(owner) == "LayoutGroup"))
                     {
-                        auto item = diagnostic(entry, "domain", call->location, std::string(member->index.value) + " " + reason);
+                        auto item = diagnostic(entry, "domain", reason->location, std::string(member->index.value) + " " + reason->message);
                         item["code"] = "TL5013";
                         item["severity"] = "error";
                         diagnostics.push_back(std::move(item));
