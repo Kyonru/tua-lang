@@ -95,6 +95,9 @@ node editors/vscode/scripts/layout-regression.js examples/framework/moonpost bui
 node editors/vscode/scripts/layout-regression.js examples/framework/moonpost build target/moonpost-after target/moonpost-base
 ```
 
+Each preview starts with the pointer offscreen, no keys pressed and no
+controller attached. These settings apply only to the isolated preview.
+
 Open `index.html` to inspect the captures. `bounds.json` retains node paths,
 positions, shortfalls and raw pixel hashes alongside the PNGs. `changes.json`
 records previous and new bounds and whether rendered pixels changed.

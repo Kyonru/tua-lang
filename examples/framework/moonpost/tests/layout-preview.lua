@@ -1,5 +1,19 @@
 -- This test lives outside src. One fresh LÖVE process per variant.
 return function(case, loadGame)
+  -- The first update polls physical input even in a hidden window. Keep
+  -- hover, shortcuts and controller focus out of the reference frame.
+  local function released()
+    return false
+  end
+  love.mouse.getPosition = function()
+    return -1, -1
+  end
+  love.mouse.isDown = released
+  love.keyboard.isDown = released
+  love.keyboard.isScancodeDown = released
+  love.joystick.getJoysticks = function()
+    return {}
+  end
   local letters = require("letters")
   if case.locale == "fr" then
     letters.language()
