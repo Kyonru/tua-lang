@@ -144,7 +144,7 @@ function love.keypressed(key: string, scancode: string, repeated: boolean)
       manualYaw = yaw
     end
   elseif key == "q" or key == "e" then
-    local turn = key == "q" and -ORBIT_STEP or ORBIT_STEP
+    local turn = key == "q" and ORBIT_STEP or -ORBIT_STEP
     if autoAim then
       orbitOffset = (orbitOffset + turn) % (2 * math.pi)
     else
@@ -208,8 +208,9 @@ function love.update(dt: number)
   local retries = run.state.retries
   local right = controls:get("right") - controls:get("left")
   local forward = controls:get("forward") - controls:get("back")
+  -- The camera looks along (sin yaw, cos yaw); its right is (-cos yaw, sin yaw).
   local sine, cosine = math.sin(yaw), math.cos(yaw)
-  local x, z = right * cosine + forward * sine, forward * cosine - right * sine
+  local x, z = forward * sine - right * cosine, forward * cosine + right * sine
   local holdJump = controls:down("jump")
   simulation:update(dt, step, x, z, holdJump)
   updateView(elapsed, retries ~= run.state.retries)

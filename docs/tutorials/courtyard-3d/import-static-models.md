@@ -100,7 +100,7 @@ shared mesh and texture are released after their final draw.
 ## 4. Try it in the courtyard
 
 Run `tua check`, `tua build`, and `tua dev`. Use **WASD** and the **mouse** to
-approach the crate on the left of the ramp as seen from spawn. Push into its
+approach the crate on the right of the ramp as seen from spawn. Push into its
 face and then walk around it. The player stops at the visible crate and can
 still cross the ramp seam. **G** and **R** still let you reroute and restart
 the enemy. **Esc** quits.

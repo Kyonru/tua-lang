@@ -1,4 +1,13 @@
 local scene = require("tuascene3d")
+
+-- These checks place their scenes in front of a camera that looks toward +Z,
+-- so +X lies to the left of each view. A new camera looks toward -Z.
+local function facingPlusZ(options)
+  local view = scene.camera(options)
+  view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  return view
+end
+
 local g = love.graphics
 local near =
   { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
@@ -6,7 +15,7 @@ local far =
   { center = { x = 0, y = 0, z = 7 }, size = { x = 4, y = 4, z = 1 }, color = { 0, 1, 0 } }
 
 local function verify(options, first, second)
-  local view = scene.camera(options)
+  local view = facingPlusZ(options)
   view:setViewport(10, 5, 80, 80)
   view:setProjectionOffset(12, -7)
   local world = scene.world()
@@ -31,11 +40,12 @@ local function verify(options, first, second)
 end
 
 local function verifySprite(options)
-  local view = scene.camera(options)
+  local view = facingPlusZ(options)
   view:setViewport(0, 0, 100, 100)
   local world = scene.world()
+  -- The view looks toward +Z, so this box at +X covers the left of the view.
   world:addBox({
-    center = { x = -1, y = 0, z = 3 },
+    center = { x = 1, y = 0, z = 3 },
     size = { x = 1.5, y = 3, z = 1 },
     color = { 1, 0, 0 },
   })
@@ -96,7 +106,7 @@ local function verifyStack(options)
   assert(not pcall(scene.spriteStack, sheet, { columns = 3, rows = 1, slices = 2 }))
   assert(not pcall(scene.spriteStack, sheet, { columns = 2, rows = 2, slices = 5 }))
   local stack = scene.spriteStack(sheet, { columns = 2, rows = 2, slices = 3 })
-  local view = scene.camera(options)
+  local view = facingPlusZ(options)
   view:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
   view:setViewport(0, 0, 160, 160)
   local canvas = g.newCanvas(160, 160)
@@ -141,7 +151,7 @@ local function verifyStack(options)
 end
 
 local function verifyRampMaterial(yaw)
-  local view = scene.camera({ projection = "orthographic", span = 5 })
+  local view = facingPlusZ({ projection = "orthographic", span = 5 })
   view:setViewport(0, 0, 100, 100)
   local world = scene.world()
   world:addRamp({
@@ -157,8 +167,9 @@ local function verifyRampMaterial(yaw)
   world:draw(view, "solid")
   g.setCanvas()
   local pixels = target:newImageData()
+  -- The view looks toward +Z, so the unturned ramp rises toward the left.
   local function pixel(x, y)
-    if yaw == math.pi then
+    if yaw == 0 then
       x = 99 - x
     end
     local r, _, b = pixels:getPixel(x, y)
@@ -193,7 +204,7 @@ local function verifyTilt()
     roll = math.pi / 4,
     color = { 1, 0, 0 },
   })
-  local view = scene.camera({ projection = "orthographic", span = 5 })
+  local view = facingPlusZ({ projection = "orthographic", span = 5 })
   view:setViewport(0, 0, 100, 100)
   local target = g.newCanvas(100, 100)
   g.setCanvas(target)
@@ -201,7 +212,8 @@ local function verifyTilt()
   world:draw(view, "solid")
   g.setCanvas()
   local pixels = target:newImageData()
-  for _, sample in ipairs({ { 70, 30, true }, { 70, 70, false } }) do
+  -- The view looks toward +Z, so the raised +X end appears at the upper left.
+  for _, sample in ipairs({ { 29, 30, true }, { 29, 70, false } }) do
     local x, y, expected = sample[1], sample[2], sample[3]
     local hit = world:raycast(view:screenRay(x + 0.5, y + 0.5), 10)
     local red = pixels:getPixel(x, y)
@@ -213,7 +225,7 @@ local function verifyTilt()
 end
 
 local function verifyTexturedMaterial(stackMode)
-  local view = scene.camera({ projection = "orthographic", span = 5 })
+  local view = facingPlusZ({ projection = "orthographic", span = 5 })
   view:setViewport(0, 0, 100, 100)
   local at = { x = 0, y = 0, z = 5 }
   if stackMode then
@@ -242,7 +254,10 @@ local function verifyTexturedMaterial(stackMode)
     else
       frame:billboard(image, at, { height = 4, anchor = "center", material = material })
     end
-    frame:billboard(image, { x = -2, y = 0, z = 5 }, { height = 0.5, anchor = "center" })
+    -- Keep this marker at the left of the view. Looking straight down, +X is
+    -- on the right; looking toward +Z, it is on the left.
+    local left = stackMode and -2 or 2
+    frame:billboard(image, { x = left, y = 0, z = 5 }, { height = 0.5, anchor = "center" })
   end)
   g.setCanvas()
   local pixels = target:newImageData()
@@ -268,7 +283,7 @@ end
 
 local function verifyBillboardBatches()
   local world = scene.world()
-  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local view = facingPlusZ({ projection = "orthographic", span = 4 })
   view:setViewport(0, 0, 80, 80)
   local target = g.newCanvas(80, 80)
   local data = love.image.newImageData(2, 2)
@@ -283,8 +298,9 @@ local function verifyBillboardBatches()
   local stack = scene.spriteStack(greenImage, { columns = 1, rows = 1, slices = 1 })
   local red = { height = 0.5, anchor = "center", material = { color = { 1, 0, 0 } } }
   local plain = { height = 0.5, anchor = "center" }
+  -- The view looks toward +Z, so +X lies to its left.
   local center = { x = 0, y = 0, z = 4 }
-  local side = { x = -1, y = 0, z = 4 }
+  local side = { x = 1, y = 0, z = 4 }
   local function render(expectedCalls, submit)
     g.setCanvas(target)
     g.clear(0, 0, 1, 1)
@@ -303,9 +319,10 @@ local function verifyBillboardBatches()
       end
     end)
   end
-  local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local perspective = facingPlusZ({ projection = "perspective", fovY = math.pi / 2 })
   perspective:setViewport(0, 0, 80, 80)
-  local edge = { x = 4.2, y = 0, z = 4 }
+  -- Looking toward +Z, -X lies to the right: this point is just past the right edge.
+  local edge = { x = -4.2, y = 0, z = 4 }
   assert(not perspective:sphereVisible(edge, 0.05))
   assert(perspective:sphereVisible(edge, 0.2))
   perspective:setProjectionOffset(-10, 0)
@@ -344,7 +361,7 @@ local function verifyBillboardBatches()
   render(2, function(frame)
     frame:billboardBatch(retained, 3.9)
   end)
-  local sway = { x = 1, z = 0, phase = -math.pi / 2, waveX = 0, waveZ = 0 }
+  local sway = { x = -1, z = 0, phase = -math.pi / 2, waveX = 0, waveZ = 0 }
   local function verifyRootedTip(expected)
     local image = target:newImageData()
     assert(math.abs(select(2, image:getPixel(57, 23)) - expected) < 0.02)
@@ -360,7 +377,7 @@ local function verifyBillboardBatches()
   end)
   verifyRootedTip(0)
   render(2, function(frame)
-    frame:billboard(greenImage, center, { height = 1, tipOffset = { x = 1, y = 0, z = 0 } })
+    frame:billboard(greenImage, center, { height = 1, tipOffset = { x = -1, y = 0, z = 0 } })
   end)
   verifyRootedTip(1)
   view:setProjectionOffset(400, 0)
@@ -464,7 +481,7 @@ local function verifyTerrain()
     size = { x = 4, y = 0.2, z = 2 },
     color = { 0, 1, 0 },
   })
-  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local view = facingPlusZ({ projection = "orthographic", span = 4 })
   view:setViewport(0, 0, 80, 80)
   view:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
   local output = g.newCanvas(80, 80)
@@ -497,7 +514,7 @@ local function verifyPlane()
     depth = 2,
     material = { color = { 1, 0, 0 }, outlineWidth = 0.1 },
   })
-  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local view = facingPlusZ({ projection = "orthographic", span = 4 })
   view:setViewport(0, 0, 64, 64)
   local output = g.newCanvas(64, 64)
   for _, sign in ipairs({ -1, 1 }) do
@@ -555,12 +572,13 @@ end
 
 local function verifyPaint()
   local world = scene.world()
+  -- The camera looks toward +Z, so +X lies to the left of the view.
   world:addBox({
-    center = { x = -1, y = 0, z = 2 },
+    center = { x = 1, y = 0, z = 2 },
     size = { x = 2, y = 4, z = 0.2 },
     color = { 0, 1, 0 },
   })
-  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 4 })
   camera:setViewport(0, 0, 80, 80)
   local ring = scene.billboardArt(function(p)
     p:setColor(1, 0, 0)
@@ -572,7 +590,7 @@ local function verifyPaint()
   g.clear(0, 0, 0, 1)
   world:draw(camera, "solid", function(frame)
     frame:billboardAt({ x = 0, y = 0, z = 4 }, { opacity = 0.5 }, ring)
-    frame:billboardAt({ x = 1.4, y = -0.7, z = 4 }, { opacity = 0.25, scale = 0.5 }, ring)
+    frame:billboardAt({ x = -1.4, y = -0.7, z = 4 }, { opacity = 0.25, scale = 0.5 }, ring)
     assert(not pcall(frame.billboardAt, frame, { x = 0, y = 0, z = 1 }, {}, function(p)
       p:rectangle("fill", -1, -1, 2, 2)
       error("discard partial paint")
@@ -603,7 +621,7 @@ end
 
 local function verifyLiveGeometry()
   local world = scene.world()
-  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 4 })
   camera:setViewport(0, 0, 64, 64)
   local spec =
     { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
@@ -682,8 +700,8 @@ local function verifyDirectional()
     },
   }))
   local world = scene.world()
-  local view = scene.camera({ projection = "orthographic", span = 4 })
-  local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local view = facingPlusZ({ projection = "orthographic", span = 4 })
+  local perspective = facingPlusZ({ projection = "perspective", fovY = math.pi / 2 })
   local target = g.newCanvas(80, 80)
   local origin = { x = 0, y = 0, z = 0 }
   local function sample(camera, eye, yaw, sx, sy)
@@ -708,13 +726,12 @@ local function verifyDirectional()
   g.setCanvas(target)
   g.clear(0, 0, 0, 1)
   world:draw(perspective, "solid", function(frame)
-    -- Optical-axis selection would choose column one (red). The true
+    -- Optical-axis selection would choose column three (blue). The true
     -- sprite-to-eye azimuth selects column two (green).
-    frame:directional(
-      sprite,
-      { position = placement, yaw = 2.6 },
-      { height = 1, anchor = "center" }
-    )
+    frame:directional(sprite, { position = placement, yaw = -0.45 }, {
+      height = 1,
+      anchor = "center",
+    })
   end)
   g.setCanvas()
   local offAxis = target:newImageData()
@@ -723,7 +740,8 @@ local function verifyDirectional()
   offAxis:release()
   local front = { x = 0, y = -1, z = 4 }
   assert(sample(view, front, 0))
-  assert(select(2, sample(view, front, -math.pi / 2)))
+  -- Facing +X, the character turns its right side toward a viewer at +Z.
+  assert(select(2, sample(view, front, math.pi / 2)))
   assert(select(3, sample(perspective, front, math.pi)))
   local r, green, b = sample(view, { x = 0, y = 2, z = 4 }, 0)
   assert(not r and green and b)
@@ -778,7 +796,7 @@ local function verifyIndexedMesh(useCanvas)
     { projection = "orthographic", span = 4 },
     { projection = "perspective", fovY = math.pi / 2 },
   }) do
-    local view = scene.camera(projection)
+    local view = facingPlusZ(projection)
     view:setViewport(0, 0, 80, 80)
     for _, meshFirst in ipairs({ true, false }) do
       g.setCanvas(out)
@@ -815,7 +833,7 @@ local function verifyIndexedMesh(useCanvas)
 end
 
 local function verifyFoliage(options)
-  local view = scene.camera(options)
+  local view = facingPlusZ(options)
   view:setViewport(0, 0, 80, 80)
   local data = love.image.newImageData(2, 1)
   data:setPixel(0, 0, 1, 1, 1, 1)
@@ -857,8 +875,9 @@ local function verifyFoliage(options)
       frame:foliage(mesh, { position = { x = 0, y = 0, z = 2 } }, material)
     end, out)
     local pixels = out:newImageData()
-    local r, _, blue = pixels:getPixel(34, 40)
-    local _, green = pixels:getPixel(46, 40)
+    -- The opaque half lies at x < 0, which a view toward +Z shows on the right.
+    local r, _, blue = pixels:getPixel(46, 40)
+    local _, green = pixels:getPixel(34, 40)
     assert(fog and blue > 0.9 or not fog and r > 0.9 and green > 0.4, "foliage ramp, cutout or fog")
     pixels:release()
   end
@@ -908,7 +927,7 @@ local function verifyLineBatch()
       { projection = "perspective", fovY = math.pi / 2 },
       { projection = "orthographic", span = 4 },
     }) do
-      local camera = scene.camera(options)
+      local camera = facingPlusZ(options)
       camera:setViewport(0, 0, 80, 80)
       assert(
         render(camera, count, false) == render(camera, count, true),
@@ -975,8 +994,8 @@ local function verifyGradientFog()
     { projection = "perspective", fovY = math.pi / 2 },
     { projection = "orthographic", span = 4 },
   }) do
-    local view = scene.camera(options)
-    local clear = scene.camera(options)
+    local view = facingPlusZ(options)
+    local clear = facingPlusZ(options)
     view:setViewport(0, 0, 64, 64)
     clear:setViewport(0, 0, 64, 64)
     assert(view:sphereVisible({ x = 0, y = 0, z = 40 }, 8, 32))
@@ -1017,7 +1036,7 @@ local function verifyGradientFog()
     view:setFog()
     sample(view, 8, { 1, 0, 0 })
   end
-  local view = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local view = facingPlusZ({ projection = "perspective", fovY = math.pi / 2 })
   view:setViewport(0, 0, 64, 64)
   profile.distanceMode = "ground"
   profile.visibilityRange = 8
@@ -1071,7 +1090,7 @@ local function verifyReadableDepth()
   ]])
   shader:send("depths", depth)
   for _, projection in ipairs({ "perspective", "orthographic" }) do
-    local cam = scene.camera({ projection = projection, span = 4, fovY = math.pi / 2 })
+    local cam = facingPlusZ({ projection = projection, span = 4, fovY = math.pi / 2 })
     cam:setViewport(0, 0, 64, 64)
     local factor = world:draw(cam, "solid", nil, target, depth)
     g.push("all")
@@ -1087,7 +1106,7 @@ local function verifyReadableDepth()
     data:release()
   end
   world:remove(box)
-  local cam = scene.camera({ projection = "orthographic", span = 4 })
+  local cam = facingPlusZ({ projection = "orthographic", span = 4 })
   cam:setViewport(0, 0, 64, 64)
   assert(world:draw(cam, "solid", nil, target, depth) == 1, "empty draw refreshes depth")
   world:release()
@@ -1100,7 +1119,7 @@ end
 local function verifyDirectCanvas()
   local world = scene.world()
   world:addBox(near)
-  local camera = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local camera = facingPlusZ({ projection = "perspective", fovY = math.pi / 2 })
   camera:setViewport(0, 0, 64, 64)
   local target = g.newCanvas(64, 64)
   local function draw(direct)
@@ -1123,7 +1142,7 @@ end
 
 local function verifyBackground()
   local world = scene.world()
-  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 4 })
   camera:setViewport(0, 0, 64, 64)
   local target = g.newCanvas(64, 64)
   local shader = g.newShader([[
@@ -1172,7 +1191,8 @@ local function verifyBackground()
     local pixels = target:newImageData()
     local r, green, b = pixels:getPixel(32, 32)
     assert(r > 0.4 and b == 0, "opaque box occludes sky")
-    r, green, b = pixels:getPixel(48, 32)
+    -- The camera looks toward +Z, so the paint at x = 1 lands left of center.
+    r, green, b = pixels:getPixel(16, 32)
     assert(green > 0.48 and b > 0.48, "paint composites over sky")
     pixels:release()
   end
@@ -1225,7 +1245,7 @@ local function verifyWater()
   end
   assert(north and south, "expected independent crossing wakes on both paths")
   local world = scene.world()
-  local camera = scene.camera({ projection = "perspective", fovY = math.rad(60) })
+  local camera = facingPlusZ({ projection = "perspective", fovY = math.rad(60) })
   camera:setViewport(0, 0, 80, 80)
   for _, position in ipairs({ eye, other }) do
     camera:lookAt(position, center)
@@ -1272,7 +1292,7 @@ local function verifyDaylightTerrain()
     spacingZ = 4,
   }, { 0, 0, 0, 0 })
   world:addTerrain(heights, { color = { 1, 1, 1 } })
-  local camera = scene.camera({ projection = "orthographic", span = 5 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 5 })
   camera:setViewport(0, 0, 64, 64)
   camera:lookAt({ x = 0, y = 5, z = 0 }, { x = 0, y = 0, z = 0 })
   local target = g.newCanvas(64, 64)
@@ -1320,7 +1340,7 @@ local function verifyShoreWater()
     },
   }
   local pond = scene.waterSurface(spec)
-  local camera = scene.camera({ projection = "orthographic", span = 10 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 10 })
   camera:setViewport(0, 0, 128, 128)
   camera:lookAt({ x = 0, y = 5, z = 0.001 }, { x = 0, y = 0, z = 0 })
   local target = g.newCanvas(128, 128)
@@ -1477,7 +1497,7 @@ local function verifyShoreWater()
   assert(math.abs(stored - surface) < math.abs(stored - bed), "the depth holds the water surface")
   depths:release()
   -- From an angle, a post standing in deep water gets a ring of foam.
-  local view = scene.camera({ projection = "perspective", fovY = math.rad(50) })
+  local view = facingPlusZ({ projection = "perspective", fovY = math.rad(50) })
   view:setViewport(0, 0, 128, 128)
   view:lookAt({ x = -3, y = 3, z = 4 }, { x = -3, y = 0, z = 0 })
   local function foamNearPost()
@@ -1561,7 +1581,7 @@ local function verifyShadowSettings()
     position = { x = 0, y = 2, z = 0 },
   })
   world.sun:setDirection({ x = 1, y = -1, z = 0 })
-  local camera = scene.camera({ projection = "orthographic", span = 10 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 10 })
   camera:setViewport(0, 0, 128, 128)
   camera:lookAt({ x = 0, y = 5, z = 0.001 }, { x = 0, y = 0, z = 0 })
   local target = g.newCanvas(128, 128)
@@ -1666,7 +1686,7 @@ local function verifyShoreWaves()
   local before = pond:level(-2, 0)
   pond:update(0.4, wind)
   assert(math.abs(pond:level(-2, 0) - before) > 0.01, "the swells move")
-  local camera = scene.camera({ projection = "orthographic", span = 10 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 10 })
   camera:setViewport(0, 0, 128, 128)
   camera:lookAt({ x = 0, y = 5, z = 0.001 }, { x = 0, y = 0, z = 0 })
   local target = g.newCanvas(128, 128)

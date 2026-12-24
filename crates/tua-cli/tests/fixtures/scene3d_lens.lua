@@ -2,6 +2,15 @@
 -- depth of field. Stripes are four pixels wide; a sharp row keeps pure red
 -- and green, and a blurred row mixes them.
 local scene = require("tuascene3d")
+
+-- These checks place their scenes in front of a camera that looks toward +Z,
+-- so +X lies to the left of each view. A new camera looks toward -Z.
+local function facingPlusZ(options)
+  local view = scene.camera(options)
+  view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  return view
+end
+
 local g = love.graphics
 
 local RED = { 1, 0, 0 }
@@ -51,7 +60,7 @@ end
 local function verifyPixelView()
   local world = scene.world()
   world:addBox({ center = { x = 0, y = 0, z = 5 }, size = { x = 2, y = 2, z = 1 }, color = RED })
-  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  local camera = facingPlusZ({ projection = "orthographic", span = 4 })
   camera:setViewport(0, 0, 120, 80)
   camera:setResolution(20)
   local pixels = render(world, camera, 120, 80)
@@ -87,7 +96,7 @@ local function verifyTiltShift(width, height, msaa)
   local unitsPerPixel = span / height
   local halfWidth = width / 2 * unitsPerPixel
   stripes(world, 5, -halfWidth, halfWidth, 4 * unitsPerPixel, -span, span)
-  local camera = scene.camera({ projection = "orthographic", span = span })
+  local camera = facingPlusZ({ projection = "orthographic", span = span })
   camera:setViewport(0, 0, width, height)
   local plain = render(world, camera, width, height)
   assert(contrast(plain, 2, 8, width - 8) > 1.2, "an unblurred top row is sharp")
@@ -119,7 +128,7 @@ local function verifySmallTilt()
   local span = 4
   local unitsPerPixel = span / 80
   stripes(world, 5, -3, 3, 2 * unitsPerPixel, -span, span)
-  local camera = scene.camera({ projection = "orthographic", span = span })
+  local camera = facingPlusZ({ projection = "orthographic", span = span })
   camera:setViewport(0, 0, 120, 80)
   camera:setTiltShift({ center = 0.5, width = 0.2, falloff = 0.2, blur = 0.018 })
   local pixels = render(world, camera, 120, 80)
@@ -129,8 +138,9 @@ local function verifySmallTilt()
   world:release()
 end
 
+-- This view looks toward +Z, so +X lies to its left.
 local function depthView(width, height)
-  local camera = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local camera = facingPlusZ({ projection = "perspective", fovY = math.pi / 2 })
   camera:setViewport(0, 0, width, height)
   camera:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
   return camera
@@ -142,8 +152,8 @@ local function verifyDepthOfField()
   -- Near stripes fill the left half at depth 4 and far stripes the right
   -- half at depth 16. Both are four pixels wide on screen. The top rows
   -- stay uncovered.
-  stripes(world, 4, -6, 0, 0.4, -4, 3)
-  stripes(world, 16, 0, 24, 1.6, -16, 12)
+  stripes(world, 4, 0, 6, 0.4, -4, 3)
+  stripes(world, 16, -24, 0, 1.6, -16, 12)
   local camera = depthView(width, height)
   camera:setDepthOfField({ focus = 4, range = 1, falloff = 2, blur = 0.05 })
   local pixels = render(world, camera, width, height)
@@ -178,7 +188,7 @@ local function verifyForegroundSpread()
   })
   world:addBox({ center = { x = 0, y = 0, z = 4 }, size = { x = 1, y = 1, z = 0.1 }, color = RED })
   local camera = depthView(width, height)
-  local edge = camera:project({ x = 0.5, y = 0, z = 3.95 }).x
+  local edge = camera:project({ x = -0.5, y = 0, z = 3.95 }).x
   local outside = math.floor(edge) + 2
   camera:setDepthOfField({ focus = 16.5, range = 1, falloff = 1, blur = 0.05 })
   local pixels = render(world, camera, width, height)
@@ -195,8 +205,8 @@ end
 
 local function verifyCombined()
   local world = scene.world({ msaa = 4 })
-  stripes(world, 4, -6, 0, 0.4, -4, 4)
-  stripes(world, 16, 0, 24, 1.6, -16, 16)
+  stripes(world, 4, 0, 6, 0.4, -4, 4)
+  stripes(world, 16, -24, 0, 1.6, -16, 16)
   local camera = depthView(240, 160)
   camera:setResolution(80)
   camera:setTiltShift({ center = 0.5, width = 0.3, falloff = 0.2, blur = 0.05 })
@@ -223,7 +233,7 @@ local function verifyCombined()
 end
 
 local function verifySettings()
-  local camera = scene.camera({ projection = "perspective", fovY = 1 })
+  local camera = facingPlusZ({ projection = "perspective", fovY = 1 })
   for _, case in ipairs({
     { "setResolution", 3, "8 to 4096" },
     { "setResolution", 270.5, "whole number" },

@@ -160,6 +160,15 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
 
 ### Changed
 
+- Scene3D views are right-handed, like glTF models and LDtk maps. A camera
+  that looks along −Z has +X on its right, and a straight-down view keeps
+  north (−Z) at the top. A new camera looks along −Z. Earlier views mirrored
+  the world, so levels, imported models and ground paint appeared flipped
+  left to right. Directional sprite sheets keep their front, right, back and
+  left column order. A controller that derives a camera's right vector by
+  hand needs that vector's sign flipped. The 3D examples and the Courtyard
+  tutorial are updated, and the island starts south of the hiker, so it
+  appears as its map shows it.
 - The island example's trees, rocks, cabin, dock, sea pillar, keeper,
   mooring, start and sea glass are placed in `maps/island.ldtk`, and its
   height map, ground colors and water height live in `maps/island.json`.

@@ -19,8 +19,10 @@ end
 local function create(width: number, height: number)
   local camera = makeCamera(width, height)
   local target: ScenePoint = { x = 0, y = 0.48, z = 0 }
-  local goalStep = 1
-  local yaw = TURN_ANGLE
+  -- Start south-west of the player looking north-east, so the view is the
+  -- minimap turned an eighth of a turn.
+  local goalStep = 3
+  local yaw = goalStep * TURN_ANGLE
   local startYaw = yaw
   local duration = TURN_TIME
   local elapsed = TURN_TIME
@@ -81,7 +83,7 @@ local function create(width: number, height: number)
   end
 
   local function movement(right: number, up: number): (number, number)
-    return right * forwardZ + up * forwardX, up * forwardZ - right * forwardX
+    return up * forwardX - right * forwardZ, up * forwardZ + right * forwardX
   end
 
   aim()

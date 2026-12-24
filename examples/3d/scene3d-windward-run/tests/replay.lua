@@ -84,7 +84,7 @@ local function steer(route, run, capture)
   local sine, cosine = bearing(run)
   if route.phase == "center" then
     local x, z = deck.center.x - feet.x, deck.center.z - feet.z
-    local right, forward = direction(x * cosine - z * sine), direction(x * sine + z * cosine)
+    local right, forward = direction(z * sine - x * cosine), direction(x * sine + z * cosine)
     if target and right == 0 and forward == 0 then
       route.phase = "approach"
     end
@@ -322,7 +322,7 @@ local function verifyRide()
       for _ = 1, 700 do
         local sine, cosine = bearing(run)
         local right, forward, jump, hold = steer(route, run, ignoreCapture)
-        local x, z = right * cosine + forward * sine, forward * cosine - right * sine
+        local x, z = forward * sine - right * cosine, forward * cosine + right * sine
         run.step({ x = x, z = z, jump = jump, holdJump = hold }, 1 / 120)
         run.step({ x = x, z = z, jump = false, holdJump = hold }, 1 / 120)
         if run.state.progress == 2 then
@@ -605,7 +605,7 @@ if not love then
       end
       local sine, cosine = bearing(run)
       local right, forward, jump, hold = steer(route, run, ignoreCapture)
-      local x, z = right * cosine + forward * sine, forward * cosine - right * sine
+      local x, z = forward * sine - right * cosine, forward * cosine + right * sine
       run.step({ x = x, z = z, jump = jump, holdJump = hold }, 1 / 120)
       run.step({ x = x, z = z, jump = false, holdJump = hold }, 1 / 120)
       if run.state.finished then
@@ -836,7 +836,7 @@ local function beforeFrame(context)
     context.key("w", true)
   elseif context.frame == 70 then
     context.key("w", false)
-    assertViewMovement(run, expected + math.pi / 8)
+    assertViewMovement(run, expected - math.pi / 8)
     tap(context, "q")
   elseif context.frame == 130 then
     cameraOrigin = run.feet()
@@ -938,7 +938,8 @@ local function beforeFrame(context)
       end
       lastHeight = current
     elseif advanced and jetpackPhase == "verified" and not shuffled then
-      heldHeading = expected + math.pi / 8
+      -- E turns the view right, which lowers the camera's yaw by an orbit step.
+      heldHeading = expected - math.pi / 8
       tap(context, "tab")
       tap(context, "e")
       tap(context, "n")

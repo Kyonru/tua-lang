@@ -66,12 +66,13 @@ local function step(dt: number)
   savePose()
   previousYaw = yaw
   local bounces = ball.bounces
+  -- The camera looks along (sin yaw, cos yaw); its right is (-cos yaw, sin yaw).
   local turn = controls:get("turnRight") - controls:get("turnLeft")
-  yaw = yaw + turn * 1.6 * dt
+  yaw = yaw - turn * 1.6 * dt
   local forward = controls:get("forward") - controls:get("back")
   local right = controls:get("right") - controls:get("left")
-  local x = math.cos(yaw) * right + math.sin(yaw) * forward
-  local z = math.cos(yaw) * forward - math.sin(yaw) * right
+  local x = math.sin(yaw) * forward - math.cos(yaw) * right
+  local z = math.cos(yaw) * forward + math.sin(yaw) * right
   yard.step(ball, point(x, 0, z), controls:down("boost"), dt)
   if ball.radius ~= previous.radius or ball.bounces ~= bounces then
     -- Collider changes and rebounds are discontinuous. Draw the resolved position.

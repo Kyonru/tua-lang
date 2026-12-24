@@ -60,8 +60,10 @@ local passes = {
   counted = 0,
   elapsed = 0,
 }
+-- At yaw 0 the camera stands south of the hiker (+Z) and looks north, so the
+-- island appears as it does on its map, with north at the top.
 local orbit = {
-  yaw = 2.75,
+  yaw = 0.39,
   pitch = 0.6,
   distance = 28,
 }
@@ -661,7 +663,7 @@ local function aim()
   camera:setViewport(0, 0, width, height)
   local flat = math.cos(orbit.pitch) * orbit.distance
   local x = target.x + math.sin(orbit.yaw) * flat
-  local z = target.z - math.cos(orbit.yaw) * flat
+  local z = target.z + math.cos(orbit.yaw) * flat
   -- A low view stays above the hill and the sea, which rests at zero.
   local lowest = math.max(island.height(x, z), 0) + 1
   camera:lookAt({
@@ -903,7 +905,7 @@ function love.update(dt: number)
       focusPoint = nil
     end
     if turning == 0 and underway > 1 then
-      local behind = -boat.heading - orbit.yaw
+      local behind = boat.heading + math.pi - orbit.yaw
       behind = (behind + math.pi) % (2 * math.pi) - math.pi
       orbit.yaw = orbit.yaw + behind * (1 - math.exp(-1.5 * dt))
     end
@@ -914,7 +916,7 @@ function love.update(dt: number)
   local c, s = math.cos(orbit.yaw), math.sin(orbit.yaw)
   local intent: Hiker.Intent = {
     x = c * x + s * y,
-    z = s * x - c * y,
+    z = c * y - s * x,
     jump = playing and not acted and not talk.active and controls:pressed("jump"),
     hold = playing and controls:down("jump"),
   }

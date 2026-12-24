@@ -96,16 +96,17 @@ doesn't trigger a fresh jump at every landing.
 
 ## Connect input and drawing
 
-Replace `src/main.tua`. Keep the fixed camera for this stage. Bind movement
-to named [controls](../../features/input.md) and map them to world axes. Forward
-keyboard events so a quick tap of Space still jumps. The update caps
-large frame steps for this example.
+Replace `src/main.tua`. Keep the fixed camera for this stage. It looks along +X
+from behind the spawn, so +Z is on its right. Bind movement to named
+[controls](../../features/input.md) and map them to world axes: **W** walks along +X,
+**A** along −Z and **D** along +Z. Forward keyboard events so a quick tap of
+Space still jumps. The update caps large frame steps for this example.
 
 ```tua title="src/main.tua"
 local yard = require("yard").create()
 local actor = require("player").create(yard.world)
 local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
-camera:lookAt({ x = 11, y = 12, z = -16 }, { x = 1, y = 0, z = -1 })
+camera:lookAt({ x = -8, y = 9, z = -2 }, { x = 4, y = 0, z = -2 })
 local controls = input({
   controls = {
     left = { "key:a" },
@@ -140,7 +141,7 @@ function love.update(dt: number)
   end
   controls:update()
   local x = controls:get("forward") - controls:get("back")
-  local z = controls:get("left") - controls:get("right")
+  local z = controls:get("right") - controls:get("left")
   actor.move(x, z, controls:pressed("jump"), step)
 end
 
@@ -160,8 +161,8 @@ end
 
 ## Test movement and collision
 
-Run `tua check`, `tua build` and `tua dev`. Hold **D** from spawn to stop at the blue
-wall. Use **A** to return to the ramp's centerline, then hold **W** to climb and
+Run `tua check`, `tua build` and `tua dev`. Hold **A** from spawn to stop at the blue
+wall. Use **D** to return to the ramp's centerline, then hold **W** to climb and
 cross onto the platform. Keep going just past the edge and release **W** to watch
 the player fall back to the yard. Press **Space** on a flat surface to see the
 marker rise and land. **S** walks back along −X, **G** toggles the gate, and

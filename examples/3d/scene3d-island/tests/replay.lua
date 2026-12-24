@@ -601,7 +601,8 @@ local function verifyBoat()
     throttle = 1,
     steer = 1,
   }, 1.5, calm)
-  local turned = (boat.heading - heading) % (2 * math.pi)
+  -- Steering right turns the bow clockwise seen from above, lowering the heading.
+  local turned = (heading - boat.heading) % (2 * math.pi)
   assert(turned > 0.4 and turned < math.pi, ("the rudder turns the boat: %f"):format(turned))
   -- Running at the south beach, the hull stops in water, off the sand.
   moveTo(0, -30, 0)

@@ -25,8 +25,9 @@ local function capture(name, assertFrame)
   end)
 end
 
+-- The view looks north-east, so screen right is south-east and up is north-east.
 local function drive(context, x, z, crouch)
-  local right, up = x - z, x + z
+  local right, up = x + z, x - z
   context.key("d", right > 0)
   context.key("a", right < 0)
   context.key("w", up > 0)

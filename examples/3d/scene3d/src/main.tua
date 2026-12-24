@@ -106,11 +106,12 @@ local function activeCamera()
     camera = overhead
     camera:lookAt({ x = target.x, y = target.y + distance, z = target.z }, target)
   else
+    -- At yaw 0 the camera stands south of the target (+Z) and looks north.
     local horizontal = distance * math.cos(pitch)
     camera:lookAt({
       x = target.x + horizontal * math.sin(yaw),
       y = target.y + distance * math.sin(pitch),
-      z = target.z - horizontal * math.cos(yaw),
+      z = target.z + horizontal * math.cos(yaw),
     }, target)
   end
   camera:setViewport(0, 0, love.graphics.getWidth(), love.graphics.getHeight())
@@ -135,7 +136,7 @@ function love.update(dt)
   local heading = overheadHeld() and 0 or yaw
   local step = distance * 0.6 * dt
   target.x = target.x + (right * math.cos(heading) - forward * math.sin(heading)) * step
-  target.z = target.z + (forward * math.cos(heading) + right * math.sin(heading)) * step
+  target.z = target.z - (forward * math.cos(heading) + right * math.sin(heading)) * step
 end
 
 function love.draw()

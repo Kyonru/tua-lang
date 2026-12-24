@@ -9,8 +9,8 @@ Continue from the project you built in [chapter 3](switch-camera-views.md).
 ## Define waypoints and the enemy controller
 
 Create `src/enemy.tua`. Start with a directed graph of feet positions. Waypoint 1
-is the enemy's current feet, 4 is the goal, and 2 and 3 take it around the left
-side. Waypoint 5 lets it retreat to the spawn side to find the detour when the
+is the enemy's current feet, 4 is the goal, and 2 and 3 take it around the gate
+at x = -3. Waypoint 5 lets it retreat to the spawn side to find the detour when the
 gate closes during an approach.
 
 ```tua title="src/enemy.tua"
@@ -217,7 +217,7 @@ set off. After each gate or barricade change, press **R** to repeat the run.
 | Try it | What to look for |
 | --- | --- |
 | Leave the gate open and press **R** | The red enemy goes through the gate, and the HUD shows **Direct route complete**. |
-| Press **G** to close the gate, then press **R** | The enemy goes left around the gate and returns to the same goal. The HUD shows **Detour complete**. |
+| Press **G** to close the gate, then press **R** | The enemy walks around the gate's far end and reaches the same goal. The HUD shows **Detour complete**. |
 | Keep the gate closed, press **B** to lower the barricade, then press **R** | The HUD shows **No route** and the enemy stays at spawn. Press **B** again and it takes the detour. |
 
 Tua supplies retained geometry, collision resolution, spatial queries and

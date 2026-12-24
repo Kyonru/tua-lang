@@ -38,9 +38,10 @@ local function setup(context)
   context.key("return", true)
 end
 
+-- The replay never turns, so the camera keeps looking toward +Z and D steers toward -X.
 local function steer(context, x, z)
-  context.key("d", x > 0.075)
-  context.key("a", x < -0.075)
+  context.key("d", x < -0.075)
+  context.key("a", x > 0.075)
   context.key("w", z > 0.075)
   context.key("s", z < -0.075)
 end

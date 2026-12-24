@@ -32,9 +32,9 @@ local TAPS = {
 
 -- Pull focus from the dock to the peak and then to the cabin.
 local CLICKS = {
-  [104] = { 150, 600 },
-  [164] = { 440, 60 },
-  [224] = { 850, 330 },
+  [104] = { 1130, 600 },
+  [164] = { 840, 60 },
+  [224] = { 430, 330 },
 }
 
 local function setup()

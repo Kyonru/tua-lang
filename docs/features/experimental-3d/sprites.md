@@ -47,7 +47,7 @@ local scout = Scene3D.directionalSprite(sheet, {
 frame:directional(scout, { position = feet, yaw = heading }, { height = 1.4 })
 ```
 
-All cells have the same pixel dimensions. Rows run top to bottom in increasing elevation. In each row, column one shows the character viewed from the front. Subsequent columns move the viewer from local +Z toward +X. A four-view row uses front, right, back and left. Place shorter rows against the left edge. The column count defaults to the longest row.
+All cells have the same pixel dimensions. Rows run top to bottom in increasing elevation. In each row, column one shows the character viewed from the front. Subsequent columns move the viewer from local +Z toward −X, around to the character's right. A four-view row uses front, right, back and left. Place shorter rows against the left edge. The column count defaults to the longest row.
 
 Selection uses the current draw camera. Orthographic cameras use their view direction, and perspective cameras use the direction from the placement to the eye. Elevation is measured from the horizontal in radians. The closest authored row wins, with a midpoint selecting the lower row. Horizontal sectors wrap. At a vertical view with no horizontal azimuth the orthographic camera uses world +Z as its reference. A single view at either pole rotates its image around the quad center to follow the projected heading. Author the top of that image as forward. Set `rotate = false` to keep it fixed, or `rotate = true` to request this behavior on another single-view row.
 

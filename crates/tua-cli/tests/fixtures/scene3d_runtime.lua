@@ -1,7 +1,16 @@
 local scene = require("tuascene3d")
+
+-- These checks place their scenes in front of a camera that looks toward +Z,
+-- so +X lies to the left of each view. A new camera looks toward -Z.
+local function facingPlusZ(options)
+  local view = scene.camera(options)
+  view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  return view
+end
+
 local world = scene.world()
 local bridge = world:addBox({ center = { x = 0, y = 3, z = 0 }, size = { x = 8, y = 1, z = 4 } })
-local camera = scene.camera({ projection = "orthographic", span = 10 })
+local camera = facingPlusZ({ projection = "orthographic", span = 10 })
 camera:setViewport(20, 40, 200, 100)
 camera:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
 local ray = camera:screenRay(120, 90)
@@ -146,11 +155,12 @@ for _, invalid in ipairs({
   assert(not ok and message:find(invalid.message, 1, true))
 end
 
-local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+local perspective = facingPlusZ({ projection = "perspective", fovY = math.pi / 2 })
 perspective:setViewport(20, 40, 200, 100)
 local projected = perspective:project({ x = 4, y = 2, z = 10 })
 assert(projected.visible and projected.depth == 10)
-assert(math.abs(projected.x - 140) < 1e-9 and math.abs(projected.y - 80) < 1e-9)
+-- The default camera looks toward +Z, so +X lies to its left.
+assert(math.abs(projected.x - 100) < 1e-9 and math.abs(projected.y - 80) < 1e-9)
 local pick = perspective:screenRay(projected.x, projected.y)
 assert(pick.origin.x == 0 and pick.origin.z == 0)
 assert(math.abs(pick.direction.x / pick.direction.z - 0.4) < 1e-9)
@@ -158,6 +168,19 @@ assert(math.abs(pick.direction.y / pick.direction.z - 0.2) < 1e-9)
 assert(not perspective:project({ x = 0, y = 0, z = 0.005 }).visible)
 assert(perspective:project({ x = 0, y = 0, z = -1 }).x == nil)
 assert(not pcall(scene.camera, { projection = "perspective", fovY = math.pi }))
+
+-- A new camera looks toward -Z with +X on its right and +Y up.
+local fresh = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+fresh:setViewport(0, 0, 200, 100)
+local ahead = fresh:project({ x = 1, y = 1, z = -5 })
+assert(ahead.visible and ahead.x > 100 and ahead.y < 50)
+-- Seen from the south or from straight above, north (-Z) is at the top and
+-- east (+X) on the right, as in a map image.
+for _, eye in ipairs({ { x = 0, y = 10, z = 10 }, { x = 0, y = 10, z = 0 } }) do
+  fresh:lookAt(eye, { x = 0, y = 0, z = 0 })
+  local northEast = fresh:project({ x = 1, y = 0, z = -1 })
+  assert(northEast.visible and northEast.x > 100 and northEast.y < 50)
+end
 local top = camera:project(deck.point)
 assert(top.visible and top.x == 120 and top.y == 90 and top.depth == 4.5)
 
@@ -1135,7 +1158,7 @@ for _, options in ipairs({
   { projection = "orthographic", span = 8 },
   { projection = "perspective", fovY = 1 },
 }) do
-  local view = scene.camera(options)
+  local view = facingPlusZ(options)
   view:setViewport(10, 20, 800, 600)
   view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
   view:setProjectionOffset(30, -50)
@@ -1186,13 +1209,14 @@ assert(not panelHit(2.001, 3, 1, 0, 1))
 assert(panelHit(-4, 1, 5, 1, 0).distance == 2)
 assert(not panelHit(0, 1, 5, 1, 0).inside)
 
-local lens = scene.camera({ projection = "perspective", fovY = math.rad(55) })
+local lens = facingPlusZ({ projection = "perspective", fovY = math.rad(55) })
 lens:setViewport(0, 0, 100, 100)
 local target = { x = 1, y = 0, z = 2 }
 local before = lens:project(target)
 lens:setFovY(math.rad(75))
 local after = lens:project(target)
-assert(after.x < before.x and after.x > 50)
+-- The target lies left of center, and a wider view draws it closer to the middle.
+assert(after.x > before.x and after.x < 50)
 local sight = lens:screenRay(after.x, after.y).direction
 assert(math.abs(sight.x / sight.z - 0.5) < 1e-8)
 assert(not pcall(lens.setFovY, lens, math.pi))
@@ -1414,7 +1438,7 @@ local function verifyIndexedSubmission()
   assert(not pcall(scene.indexedMesh, texture, vertices, { 1, 2, 4 }))
   local asset = scene.indexedMesh(texture, vertices, { 1, 2, 3 })
   local world = scene.world()
-  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local view = facingPlusZ({ projection = "orthographic", span = 4 })
   local pose =
     { position = { x = 1, y = 0, z = 5 }, yaw = math.pi / 2, scale = { x = 2, y = 1, z = 3 } }
   world:draw(view, "solid", function(frame)
@@ -1441,7 +1465,7 @@ local function verifyWorldStroke()
   local alongRay = { x = 0, y = 0, z = 5 }
   local style = { width = 0.5, color = { 0.2, 0.3, 0.4 } }
   for _, projection in ipairs({ "perspective", "orthographic" }) do
-    local camera = scene.camera({ projection = projection, span = 8, fovY = 1 })
+    local camera = facingPlusZ({ projection = projection, span = 8, fovY = 1 })
     camera:lookAt({ x = 0, y = 0, z = 0 }, alongRay)
     local retained
     world:draw(camera, "solid", function(frame)

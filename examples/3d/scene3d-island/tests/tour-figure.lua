@@ -12,16 +12,16 @@ local TAPS = {
 
 local HOLDS = {
   { key = "down", from = 0.35, to = 2.5 },
-  { key = "left", from = 2.2, to = 7 },
+  { key = "right", from = 2.2, to = 7 },
 }
 
--- A drag turns the camera 0.006 radians per pixel. Moving the pointer left
+-- A drag turns the camera 0.006 radians per pixel. Moving the pointer right
 -- the same fraction of a pixel every frame swings it smoothly at 0.18 radians
 -- a second, about 80 degrees over the tour, and keeps the hiker's walk along
 -- the shore. The first move passes the game's 4-pixel click threshold before
 -- recording starts.
 local DRAG_FROM, DRAG_TO = 0.5, 9.5
-local DRAG_SPEED = -30
+local DRAG_SPEED = 30
 local CENTER_X, CENTER_Y = 640, 360
 
 local pointerX = CENTER_X
@@ -51,7 +51,7 @@ local function beforeFrame(context)
   if frame == start then
     context.pointer(pointerX, CENTER_Y, true)
   elseif frame == start + 1 then
-    pointerX = pointerX - 5
+    pointerX = pointerX + 5
     context.pointer(pointerX, CENTER_Y, true)
   elseif frame > start + 1 and frame < stop then
     pointerX = pointerX + DRAG_SPEED * context.dt

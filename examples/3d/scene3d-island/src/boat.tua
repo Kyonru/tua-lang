@@ -299,7 +299,9 @@ local function update(
   local flow = math.min(1, math.abs(ahead) / RUDDER_SPEED + math.abs(boat.power) * 0.4)
   local direction = if ahead < -0.1 then -1 else 1
   local rudder = if intent.aboard then math.max(-1, math.min(1, intent.steer)) else 0
-  local target = rudder * RUDDER * flow * direction
+  -- A positive rudder turns the bow clockwise seen from above, which lowers
+  -- the heading.
+  local target = -rudder * RUDDER * flow * direction
   boat.turn = boat.turn + (target - boat.turn) * (1 - math.exp(-5 * dt))
   settle(boat)
   steer(boat, dt)

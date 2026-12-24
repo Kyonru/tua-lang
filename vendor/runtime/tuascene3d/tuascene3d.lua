@@ -745,16 +745,20 @@ end
 
 local atan2 = math.atan2 or math.atan
 
+-- The view is right-handed, as in glTF and OpenGL: a new camera looks toward
+-- -Z with +Y up and +X on its right. Seen from above with north (-Z) at the
+-- top, +X is right and +Z is down, the way an image or an LDtk map lays out
+-- its columns and rows. A camera looking straight down keeps north at the top.
 function Camera:lookAt(eye, target)
   local forward = unit(offset(checkPoint(target), checkPoint(eye), -1))
-  local up = math.abs(forward.y) > 0.9999 and point(0, 0, 1) or point(0, 1, 0)
+  local up = math.abs(forward.y) > 0.9999 and point(0, 0, -1) or point(0, 1, 0)
   self.eye = point(eye.x, eye.y, eye.z)
   self.forward = forward
   self.viewElevation = math.asin(math.max(-1, math.min(1, -forward.y)))
   self.viewAzimuth = (forward.x == 0 and forward.z == 0) and 0 or atan2(-forward.x, -forward.z)
-  self.right = unit(cross(up, forward))
-  self.up = cross(forward, self.right)
-  local horizontal = point(forward.z, 0, -forward.x)
+  self.right = unit(cross(forward, up))
+  self.up = cross(self.right, forward)
+  local horizontal = point(-forward.z, 0, forward.x)
   self.uprightRight = dot(horizontal, horizontal) > 1e-10 and unit(horizontal) or self.right
 end
 
@@ -2765,7 +2769,9 @@ function Frame:directional(asset, pose, style)
     end
     band = nextBand
   end
-  local column = math.floor((azimuth - yaw) * band.count / (2 * math.pi) + 0.5) % band.count + 1
+  -- Columns step the viewer from the front around to the character's right,
+  -- which faces local -X when the character faces +Z.
+  local column = math.floor((yaw - azimuth) * band.count / (2 * math.pi) + 0.5) % band.count + 1
   local turn
   if band.rotate then
     local x, z = math.sin(yaw), math.cos(yaw)
@@ -3836,7 +3842,7 @@ local function camera(options)
   }, Camera)
   view:setProjectionOffset(0, 0)
   view:setViewport(0, 0, 1, 1)
-  view:lookAt(point(0, 0, 0), point(0, 0, 1))
+  view:lookAt(point(0, 0, 0), point(0, 0, -1))
   return view
 end
 

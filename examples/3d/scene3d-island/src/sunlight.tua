@@ -1,5 +1,6 @@
--- The sun's place in the sky. Azimuth circles the light around the island
--- and elevation raises it from the horizon. A low sun is warmer and dimmer.
+-- The sun's place in the sky. Azimuth is its compass bearing, clockwise from
+-- north (-Z), and elevation raises it from the horizon. A low sun is warmer
+-- and dimmer.
 export type Sunlight = {
   azimuth: number,
   elevation: number,
@@ -12,7 +13,7 @@ local MIDDAY = math.rad(45)
 
 local function defaults(): Sunlight
   return {
-    azimuth = 1.04,
+    azimuth = math.rad(300),
     elevation = math.rad(43),
   }
 end
@@ -25,7 +26,7 @@ end
 local function apply(world: SceneWorld, sun: Sunlight)
   local flat = math.cos(sun.elevation)
   world.sun:setDirection({
-    x = flat * math.sin(sun.azimuth),
+    x = -flat * math.sin(sun.azimuth),
     y = -math.sin(sun.elevation),
     z = flat * math.cos(sun.azimuth),
   })

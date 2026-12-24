@@ -28,13 +28,13 @@ local function create()
   }
 
   local function turn(dx: number, dy: number)
-    view.yaw = view.yaw - dx * 0.003
+    view.yaw = view.yaw + dx * 0.003
     view.pitch = math.max(-1, math.min(1, view.pitch - dy * 0.003))
   end
 
   local function direction(forward: number, right: number): (number, number)
     local x, z = math.cos(view.yaw), math.sin(view.yaw)
-    return x * forward + z * right, z * forward - x * right
+    return x * forward - z * right, z * forward + x * right
   end
 
   local function toggle()

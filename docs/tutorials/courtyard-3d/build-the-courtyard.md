@@ -90,7 +90,7 @@ Replace the setup probe in `src/main.tua` with a fixed camera.
 ```tua title="src/main.tua"
 local yard = require("yard").create()
 local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
-camera:lookAt({ x = 11, y = 12, z = -16 }, { x = 1, y = 0, z = -1 })
+camera:lookAt({ x = -8, y = 9, z = -2 }, { x = 4, y = 0, z = -2 })
 
 function love.load()
   love.window.setTitle("Scene3D Courtyard")

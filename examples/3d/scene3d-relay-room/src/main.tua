@@ -54,7 +54,7 @@ end
 function love.keypressed(key: string, scancode: string, repeated: boolean)
   controls:keypressed(key, scancode, repeated)
   if key == "z" or key == "x" then
-    orbit.turn(key == "z" and -1 or 1)
+    orbit.turn(key == "z" and 1 or -1)
   elseif key == "r" or key == "n" then
     if key == "n" then
       session.newRoom()
