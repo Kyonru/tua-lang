@@ -116,10 +116,15 @@ function layoutGroup(entry, prefix) {
     const status = warning ? " · overflow" : row.fits === false && !row.scrollOnly ? " · check children" : "";
     const virtual = row.virtual == null ? "" : ` · ${number(row.virtual)} items` +
       (row.scroll > 0 ? ` · ${number(row.scroll)} px scroll range` : "");
+    const issues = selected && sample.detail ? [
+      sample.detail.overflowX > 0 && "W +" + number(sample.detail.overflowX),
+      !row.scrollOnly && sample.detail.overflowY > 0 && "H +" + number(sample.detail.overflowY),
+    ].filter(Boolean) : [];
+    const summary = issues.length ? issues.join(" · ") + " px" : "";
     const item = {
       id, label: name, origin: row.origin, layoutId: row.id, layoutKey: key,
-      description: size(row) + virtual + status,
-      tooltip: `${name} · ${row.kind} · ${size(row)}\nArranged at frame ${number(row.frame ?? sample.frame)}`,
+      description: summary ? summary + " · " + size(row) + virtual : size(row) + virtual + status,
+      tooltip: `${summary ? summary + " short · " : ""}${name} · ${row.kind} · ${size(row)}\nArranged at frame ${number(row.frame ?? sample.frame)}`,
       icon: selected ? "target" : warning ? "warning" : row.count ? "layers" : "symbol-field",
       children: selected ? details(id, sample.detail, row.origin) : [],
       expandable: live && row.count > 0, loaded: row.loaded === true,

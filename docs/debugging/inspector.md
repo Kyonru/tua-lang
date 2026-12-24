@@ -152,7 +152,9 @@ Press **D** to hide its guides and pick **Pine Ridge**. The selected
 `destination` box needs at least 260 px. The card leaves 196 px after
 padding, the image and the gap. **Width +64 px** shows the shortfall.
 Press **Right** eight times to widen the card from 368 to 432 px and
-watch the warning disappear.
+watch the warning disappear. If only a few rows fit, look for **W +64 px**
+on the selected row. Scroll down to see the cause and source action, or
+drag the inspector's top edge up to make more room.
 
 [![VS Code showing the destination box, 260 px minimum, 196 px available and a 64 px shortfall](../assets/examples/layout-inspector.png){ width="300" }](../assets/examples/layout-inspector.png)
 
@@ -231,8 +233,10 @@ or requesting completion never runs this code.
 ### Check for regressions
 
 Repeat **Compare Layouts** in the same project to see changes from the
-first capture in this editor session. Switching comparison projects or
-reloading the editor resets the baseline. For persistent evidence, use
+first capture in this editor session. The same panel updates in place.
+Follow a changed case to see each affected box’s path, bounds and overflow
+before and after the change. Switching comparison projects or reloading
+the editor resets the baseline. For persistent evidence, use
 the [Moonpost regression workflow](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/README.md#check-layout-regressions).
 Compare on the same host, LÖVE version, fonts and renderer. Pixel changes
 can come from rendering differences even when all bounds match.

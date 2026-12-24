@@ -34,3 +34,26 @@ test("regressions keep original bounds and distinguish pixel-only changes and re
   assert.equal(moved[0].bounds[0].after.y, 18);
   assert.deepEqual(compareLayouts([view], [structuredClone(view)]), []);
 });
+
+test("comparison links changes to paths without trusting baseline names", () => {
+  const nodes = parseBounds("root/1-note\t10\t20\t350\t90\t0\t0");
+  const changes = [{ id: "wide", bounds: [
+    { name: "root/1-note", before: { ...nodes[0], width: 360 }, after: nodes[0] },
+    { name: "<img onerror=bad>" },
+  ] }];
+  const html = captureHtml([{ ...cases[0], nodes, frame: Buffer.alloc(0) }], changes);
+  assert.match(html, /href="#view-wide"/);
+  assert.match(html, /id="view-wide"/);
+  assert.match(html, /360, 90 → 10, 20, 350, 90/);
+  assert.doesNotMatch(html, /<img onerror/);
+});
+
+test("changed overflow is visible even if the rectangle stays put", () => {
+  const { compareLayouts } = require("../../src/inspector/layout-captures");
+  const nodes = parseBounds("root/1-note\t10\t20\t350\t90\t0\t0");
+  const current = { ...cases[0], nodes, frame: Buffer.alloc(0) };
+  const prior = { ...current, nodes: [{ ...nodes[0], dy: 12 }] };
+  const html = captureHtml([current], compareLayouts([prior], [current]));
+  assert.match(html, /1 box<\/li>/);
+  assert.match(html, /350, 90 \(height \+12 px\) → 10, 20, 350, 90/);
+});

@@ -119,6 +119,7 @@ end
   assert.deepEqual([data.minWidth, data.availableWidth, data.overflowX], [260, 196, 64]);
   assert.equal(data.presented.width, 260);
   const selection = findLayout(layoutGroup(entry, "test"), destination.id);
+  assert.match(selection.description, /^W \+64 px/);
   assert.equal(selection.children[0].label, "Width +64 px");
   assert.equal(selection.children[0].description, "260 min · 196 free");
   assert(selection.origin.path.endsWith("src/main.tua"));

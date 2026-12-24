@@ -43,7 +43,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
   let lastRun = {};
   let currentCapture;
   let lastReplay;
-  let lastCpuProfile, layoutBaseline;
+  let lastCpuProfile, layoutBaseline, comparisonPanel, comparing = false;
   const disposables = [
     vscode.commands.registerCommand("tua.compareLayouts", async () => {
       if (!vscode.workspace.isTrusted) return vscode.window.showWarningMessage("Trust the workspace to run a layout scenario.");
@@ -53,8 +53,10 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       if (!["lua", "json"].every(ext => fs.existsSync(path.join(cwd, "tests", "layout-preview." + ext)))) {
         return vscode.window.showInformationMessage("Add tests/layout-preview.json and tests/layout-preview.lua. The Moonpost example includes both.");
       }
+      if (comparing || shuttingDown) return;
       const { captureLayouts, captureHtml, compareLayouts } = require("../inspector/layout-captures");
       try {
+        comparing = true;
         const captures = await vscode.window.withProgress({
           location: vscode.ProgressLocation.Notification, title: "Comparing layouts", cancellable: true,
         }, async (progress, token) => {
@@ -66,14 +68,20 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
               signal: controller.signal, progress: message => progress.report({ message }) });
           } finally { cancel.dispose(); }
         });
-        const panel = vscode.window.createWebviewPanel("tua.layoutComparison", "Layout comparison", vscode.ViewColumn.Beside,
-          { enableScripts: false, localResourceRoots: [] });
+        if (shuttingDown) return;
+        if (!comparisonPanel) {
+          comparisonPanel = vscode.window.createWebviewPanel("tua.layoutComparison", "Layout comparison", vscode.ViewColumn.Beside,
+            { enableScripts: false, localResourceRoots: [] });
+          comparisonPanel.onDidDispose(() => { comparisonPanel = undefined; });
+        } else {
+          comparisonPanel.reveal(comparisonPanel.viewColumn);
+        }
         const changes = layoutBaseline?.cwd === cwd ? compareLayouts(layoutBaseline.views, captures) : undefined;
-        panel.webview.html = captureHtml(captures, changes);
+        comparisonPanel.webview.html = captureHtml(captures, changes);
         if (!changes) layoutBaseline = { cwd, views: captures.map(({ frame, ...facts }) => facts) };
       } catch (error) {
         if (error.name !== "AbortError") await vscode.window.showErrorMessage("Layout comparison failed. " + error.message.slice(0, 500));
-      }
+      } finally { comparing = false; }
     }),
     vscode.commands.registerCommand("tua.runLayoutInspector", () =>
       runLoveProject({ getClient, getServerCommand, layouts: true }),
@@ -310,6 +318,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
 
   async function shutdown() {
     shuttingDown = true;
+    comparisonPanel?.dispose();
     await stopActiveRuns();
   }
 

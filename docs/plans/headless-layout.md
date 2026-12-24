@@ -436,6 +436,25 @@ regression and confirm restoring the original clears the comparison.
 changing the note cap from 460 to 370 changed bounds and pixels only in
 the wide case. Restoring 460 cleared the comparison in all four cases.
 
+### First-use checks
+
+Two agents independently tried the workflows below. These automated
+simulations identify obstacles that can be reproduced. They do not
+measure how quickly people learn the tools.
+
+- **Build a HUD from scratch.** In a fresh project, a label needed 20 px
+  more than a 144 px row could give it. The learner switched to a flexible
+  width with an 80 px minimum, invalidated the text and checked that it
+  wrapped. A contradictory fixed width and minimum only failed at runtime.
+  The checker now flags that literal combination before launch. The guide
+  includes a headless run command and explains how to read sizing details.
+- **Find and fix a layout problem.** In a fresh VS Code profile, the
+  learner picked Pine Ridge, widened the card, followed its creation site
+  after moving the declaration, then tried, applied and undid an image
+  width change. In a short sidebar the cause fell below the visible rows.
+  The selected row now shows the shortfall. Repeated Moonpost comparisons
+  reuse one panel and link changed cases to the affected boxes.
+
 ## Performance checks {#performance}
 
 Repeat measurements as each milestone lands. Use identical content, viewport

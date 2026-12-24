@@ -110,31 +110,45 @@ function compareLayouts(before, after) {
   return changes;
 }
 
+function describeBox(node) {
+  if (!node) return "absent";
+  const bounds = [node.x, node.y, node.width, node.height].map(Number).join(", ");
+  const overflow = [node.dx > 0 && "width +" + Number(node.dx), node.dy > 0 && "height +" + Number(node.dy)].filter(Boolean);
+  return bounds + (overflow.length ? " (" + overflow.join(", ") + " px)" : "");
+}
+
 function captureHtml(captures, changes) {
   const views = captures.map(c => {
+    const delta = changes?.find(change => change.id === c.id);
+    const affected = (delta?.bounds || []).map(item => {
+      const name = String(item.name).replace(/[^a-zA-Z0-9_/-]/g, "?");
+      return "<li><code>" + name + "</code><br>" + describeBox(item.before) + " → " + describeBox(item.after) + "</li>";
+    }).join("");
     const warnings = c.nodes.filter(node => node.dx > 0 || node.dy > 0);
     const description = `${c.width} × ${c.height} · ${c.locale} · ${c.fontScale}×`;
     const markers = warnings.map((n, i) => `<a href="#${c.id}-${i}" aria-label="Inspect ${n.name}" style="left:${n.x / c.width * 100}%;top:${n.y / c.height * 100}%;width:${n.width / c.width * 100}%;height:${n.height / c.height * 100}%"></a>`).join("");
     const messages = warnings.map((n, i) => `<li tabindex="-1" id="${c.id}-${i}"><code>${n.name}</code> · ${[n.dx && "width +" + n.dx, n.dy && "height +" + n.dy].filter(Boolean).join(", ")} px</li>`).join("");
     const rows = c.nodes.map(n => `<tr><td>${n.name}</td><td>${n.x}, ${n.y}</td><td>${n.width} × ${n.height}</td></tr>`).join("");
-    return `<section><h2>${description}</h2><figure><img src="data:image/png;base64,${c.frame.toString("base64")}" alt="${c.id} · ${description}">${markers}</figure>
+    return `<section id="view-${c.id}" tabindex="-1"><h2>${description}</h2><figure><img src="data:image/png;base64,${c.frame.toString("base64")}" alt="${c.id} · ${description}">${markers}</figure>
       ${messages ? "<ul>" + messages + "</ul>" : "<p>No local overflow</p>"}
+      ${affected ? '<details open><summary>Changed boxes · x, y, width, height</summary><ul>' + affected + '</ul></details>' : ''}
       <details><summary>${c.nodes.length} boxes · ${c.id}</summary><table><tr><th>Path</th><th>Position</th><th>Size</th></tr>${rows}</table></details></section>`;
   });
   const summary = changes == null ? "" : changes.length === 0 ? "<p>Matches the baseline.</p>" :
     "<p>Changed since baseline</p><ul>" + changes.map(change => {
       const info = change.added ? "added" : change.removed ? "removed" : [
         change.settings && "settings", change.pixels && "pixels",
-        change.bounds.length && change.bounds.length + " boxes",
+        change.bounds.length && change.bounds.length + (change.bounds.length === 1 ? " box" : " boxes"),
       ].filter(Boolean).join(" · ");
-      return "<li>" + change.id + " · " + info + "</li>";
+      const name = change.removed ? change.id : '<a href="#view-' + change.id + '">' + change.id + '</a>';
+      return "<li>" + name + " · " + info + "</li>";
     }).join("") + "</ul>";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <style>body{padding:16px;color:var(--vscode-foreground)}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:24px}
 h2{font-size:1.1em}figure{position:relative;margin:0;overflow:hidden}img{display:block;width:100%}
-a{position:absolute;outline:3px dashed #ff8f30;outline-offset:-4px;box-shadow:inset 0 0 0 5px #20180e}
-:focus,:target{outline:2px solid var(--vscode-focusBorder)}summary{cursor:pointer}ul{padding-left:16px}li,td{overflow-wrap:anywhere}
+section{min-width:0;scroll-margin-top:12px}a{color:var(--vscode-textLink-foreground,inherit)}figure a{position:absolute;outline:3px dashed #ff8f30;outline-offset:-4px;box-shadow:inset 0 0 0 5px #20180e}
+:focus,:target{outline:2px solid var(--vscode-focusBorder,currentColor)}summary{cursor:pointer}ul{padding-left:16px}li,td{overflow-wrap:anywhere}
 table{width:100%;text-align:left}td,th{padding:4px;border-bottom:1px solid var(--vscode-panel-border)}td+td{white-space:nowrap}</style></head>
 <body>${summary}<main>${views.join("")}</main></body></html>`;
 }
