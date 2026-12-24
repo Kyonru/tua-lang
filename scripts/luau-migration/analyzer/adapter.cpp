@@ -31,6 +31,7 @@
 #include "stock_require.hpp"
 #include "runtime_globals.hpp"
 #include "stock_numeric_strings.hpp"
+#include "layout_options.hpp"
 #include "stock_string_lints.hpp"
 #include "table_operations_lints.hpp"
 #include "optional_source_lints.hpp"
@@ -556,6 +557,7 @@ struct Preflight : AstVisitor
     std::vector<PreferredModuleShadow> preferredShadows;
     std::vector<tua_editor::AuthoredSelfAssignment> selfAssignments;
     size_t functionDepth = 0;
+    std::vector<tua_layout::Finding> layoutFindings;
     std::vector<tua_stock_string::Call> stockStringCalls;
     bool runtimeTypeCalls = false;
     std::vector<Location> absentRuntimeAlternatives;
@@ -1046,6 +1048,8 @@ struct Preflight : AstVisitor
                             (library(node->args.data[0]).count("_G") || writesToPackage(*node->args.data[0]))))
                         runtimeGlobals->unknownGlobalWrite = true;
                 }
+            if (!stockLuaSource && preferredModules.count("Layout") && (!replacements || !replacements->contains("Layout")))
+                tua_layout::check(*node, layoutFindings);
             if (auto call = tua_stock_string::capture(*node))
                 stockStringCalls.push_back(std::move(*call));
             runtimeTypeCalls |= tua_runtime_type::mayInvoke(*node);
@@ -1093,6 +1097,7 @@ struct ValidatedSource
     std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
     std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
     std::shared_ptr<const std::vector<tua_editor::AuthoredSelfAssignment>> selfAssignments;
+    std::vector<tua_layout::Finding> layoutFindings;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
     tua_optional_lints::Options optionalLintOptions;
@@ -1155,6 +1160,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         runtimeGlobals->collectTopLevel(*result.root);
         validated.runtimeGlobals = std::move(runtimeGlobals);
     }
+    validated.layoutFindings = std::move(visitor.layoutFindings);
     validated.replacementUses = std::move(visitor.replacementUses);
     validated.globalWrites = std::move(visitor.globalWrites);
     validated.globalDefinitions = std::move(visitor.globalDefinitions);
@@ -3908,7 +3914,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     }
                 }
             }
-            if (nativeGame && hoverSelection && expr && query.value("operation", "") == "definition" &&
+            if (nativeGame && hoverSelection && expr && !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition") &&
                 roles.value(entry, "authored") == "authored" && result.contains("type"))
             {
                 if (const auto field = expr->as<AstExprIndexName>())
@@ -4402,6 +4409,15 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 item["severity"] = "warning";
                 response.at("diagnostics").push_back(std::move(item));
             };
+            if (!validated->second.layoutFindings.empty() &&
+                !tua_stock_string::hasWrite(response.at("projectGlobalWrites"), "Layout"))
+                for (const auto& finding : validated->second.layoutFindings)
+                {
+                    auto item = diagnostic(entry, "domain", finding.location, finding.message);
+                    item["code"] = "TL5013";
+                    item["severity"] = "error";
+                    response.at("diagnostics").push_back(std::move(item));
+                }
             if (validated->second.optionalLints)
                 for (const auto& finding : *validated->second.optionalLints)
                     add(finding.location, finding.code, finding.message);

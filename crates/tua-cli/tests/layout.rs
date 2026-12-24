@@ -170,3 +170,66 @@ return Layout.measureText(font, "hello", 100)
         );
     }
 }
+
+#[test]
+fn layout_direct_options_preserve_open_records_and_shadowing() {
+    let project = support::TempDir::new("layout-options");
+    fs::create_dir(project.path().join("src")).unwrap();
+    fs::write(
+        project.path().join("tua.toml"),
+        "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
+    )
+    .unwrap();
+    let main = project.path().join("src/main.tua");
+    let check = |source: &str| {
+        fs::write(&main, source).unwrap();
+        support::tua()
+            .arg("check")
+            .current_dir(project.path())
+            .output()
+            .unwrap()
+    };
+    let result = check(
+        r#"
+local a = Layout.box({ widht = 160 })
+local b = Layout.row({ spacing = 16 })
+local c = Layout.box({ align = "left" })
+local d = Layout.fill(0)
+local e = Layout.box({ width = 160, minWidth = 240 })
+local f = Layout.grid({ count = 2, children = {}, cellWidth = 40, cellHeight = 40 })
+return a,b,c,d,e,f
+"#,
+    );
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    for needle in [
+        "TL5013",
+        "Use `width`",
+        "Use `gap`",
+        "anchor on a box",
+        "positive weight",
+        "minWidth 240",
+        "retained children",
+    ] {
+        assert!(report.contains(needle), "{report}");
+    }
+    let result = check(
+        r#"
+local opts = { width = 20, extra = 4 }
+local hud = Layout.box(opts)
+local Layout = { box = function(options: any) return options end }
+return hud, Layout.box({ widht = 1 })
+"#,
+    );
+    assert!(result.status.success(), "{result:?}");
+    fs::write(
+        project.path().join("src/tualayout.tua"),
+        "return { box = function(options: any) return options end }\n",
+    )
+    .unwrap();
+    let result = check("return Layout.box({ widht = 1 })\n");
+    assert!(result.status.success(), "{result:?}");
+}

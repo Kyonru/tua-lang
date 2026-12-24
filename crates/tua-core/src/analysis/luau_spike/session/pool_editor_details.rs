@@ -15,6 +15,16 @@ pub struct LuauSchemaField {
 }
 
 impl LuauSchemaField {
+    pub fn hover_help(&self) -> &'static str {
+        match (self.owner.as_str(), self.field.as_str()) {
+            ("Layout", "fit") => "\n\nSize to content plus padding. Wrapped height follows the assigned width. `Layout.box({ height = Layout.fit })`",
+            ("Layout", "fill") => "\n\nShare remaining space after minimums. Omitted axes fill with weight 1. `Layout.box({ width = Layout.fill(2) })` gets two shares.",
+            ("Layout", "box") => "\n\nNumbers fix an axis. `Layout.box({ width = 120, height = Layout.fit })` fixes width and fits content height.",
+            ("LayoutNode", "setConstraints") => "\n\nReplace both axes and their limits. `box:setConstraints({ width = 125 })` resets height to fill, even if it was fixed at 40.",
+            _ => "",
+        }
+    }
+
     /// Exact generated standard Luau catalog page, not an inferred legacy type.
     pub fn document(&self) -> Option<(String, String, SourceSpan)> {
         let (source, span) = if self.owner == "ObjectPoolOptions" {

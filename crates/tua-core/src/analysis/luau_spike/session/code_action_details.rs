@@ -745,6 +745,26 @@ pub fn adopted_editor_code_actions(
             }),
         ));
         for diagnostic in selected {
+            if diagnostic.code == Some(DiagnosticCode::DOMAIN_LAYOUT) {
+                for replacement in ["width", "height", "padding", "gap"] {
+                    if diagnostic
+                        .message
+                        .ends_with(&format!(". Use `{replacement}`"))
+                    {
+                        result.push(action(
+                            format!("Use `{replacement}`"),
+                            AssistKind::QuickFix,
+                            path,
+                            vec![TextEdit {
+                                path: path.to_path_buf(),
+                                span: diagnostic_range(diagnostic),
+                                new_text: replacement.to_owned(),
+                            }],
+                        ));
+                    }
+                }
+                continue;
+            }
             let action = match diagnostic.code {
                 Some(DiagnosticCode::DOMAIN_LOVE_CALLBACK) => {
                     crate::code_action::rename_love_callback_action

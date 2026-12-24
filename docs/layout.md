@@ -101,6 +101,21 @@ and [Beacon Run's HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/gam
 Beacon Run anchors two rows on its fixed canvas and arranges them once per
 level visit. For a resizable game, arrange again when the logical area changes.
 
+## Check layout options
+
+In VS Code, type `layout` and open completion for `layouthud`, `layoutpanel`,
+`layouttext`, `layoutgrid`, `layoutchoices`, `layouthand` or `layoutoverlay`.
+Tab through the suggested values and connect them to your game.
+
+`tua check` and the language server report `TL5013` for unsupported fields in
+direct built-in constructors and contradictions such as a fixed width below
+its minimum. Use Quick Fix for common misspellings like `widht` or `spacing`
+on a row. A fan really does use `spacing`. Use `anchor` on a box and `align`
+on its group. A grid takes a virtual count or retained children.
+
+Shared tables and computed values keep their normal Luau types and runtime
+validation. Project replacements and local helpers own their own options.
+
 ## Measure wrapped text
 
 For a dialogue choice, let the number keep its width and the reply fill the

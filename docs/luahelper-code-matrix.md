@@ -212,6 +212,7 @@ writes through `TL1100`.
 | `TL5007` | A directly visible object-pool acquisition has no later release or pool clear in the same file. | Object-pool analysis; conservative warning. |
 | `TL5008` | An `input({...})` declaration has an invalid Baton source, pair, control reference, duplicate name, or deadzone. | Baton input analysis. |
 | `TL5009` | An `audioSystem({...})` declaration has an invalid bus graph or unknown bus reference. | Audio-system analysis. |
+| `TL5013` | A direct Layout call has an unsupported option or conflicting literal dimensions. | [Layout authoring](layout.md#check-layout-options). |
 | `TL5099` | A trusted Tua domain extension reports a diagnostic without a dedicated code. | Applicable game-domain analysis. |
 
 ## Enable Optional Diagnostics

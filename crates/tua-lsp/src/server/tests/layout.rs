@@ -203,3 +203,25 @@ fn layout_completion_tracks_replacement_edits() {
         "{labels:?}"
     );
 }
+
+#[test]
+fn layout_options_show_shared_diagnostics_fixes_and_sizing_help() {
+    let project = TempProject::new("layout-options");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
+    );
+    let source = "local hud = Layout.box({ widht = 16, height = Layout.fit })\nhud:setConstraints({ width = 125 })\nreturn hud\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "fit"));
+    assert_hover_contains(server.output(), 2, "Wrapped height");
+    server.send(hover_request(3, &uri, source, "setConstraints"));
+    assert_hover_contains(server.output(), 3, "resets height");
+    server.send(code_action_request(4, &uri, 0, 25, 0, 30, vec![]));
+    let actions = response_with_id(server.output(), 4);
+    assert!(actions.to_string().contains("Use `width`"), "{actions}");
+}

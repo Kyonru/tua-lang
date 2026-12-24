@@ -342,10 +342,10 @@ local, an unavailable player and a disconnected session.
 
 **Essential · Shared analysis, language server and editor**
 
-- [ ] Diagnose misspelled and unsupported keys and contradictory literal
+- [x] Diagnose misspelled and unsupported keys and contradictory literal
   options on confirmed built-ins. Offer targeted fixes such as `widht`
   to `width` and `spacing` to `gap`.
-- [ ] Explain fit, fill, fixed dimensions and the reset behavior of
+- [x] Explain fit, fill, fixed dimensions and the reset behavior of
   `setConstraints` in hover examples. Add optional snippets for the
   [common layout tasks](headless-layout-audit.md#show-the-consequences-of-an-edit).
 

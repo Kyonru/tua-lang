@@ -1,4 +1,71 @@
 {
+  "Layout · Responsive HUD": {
+    "prefix": "layouthud",
+    "body": [
+      "local ${1:score} = Layout.box({ width = Layout.fit })",
+      "$1:setContentSize(${2:80}, 24)",
+      "local hud = Layout.row({ gap = 12, children = { Layout.box(), $1 } })",
+      "hud:arrange(Layout.rect(0, 0, ${3:800}, 48))"
+    ],
+    "description": "Responsive HUD with Layout"
+  },
+  "Layout · Centered panel": {
+    "prefix": "layoutpanel",
+    "body": [
+      "local screen = Layout.rect(0, 0, ${1:800}, ${2:480})",
+      "local panel = screen:inset(24):align(${3:320}, ${4:180}, \"center\")"
+    ],
+    "description": "Centered panel with Layout"
+  },
+  "Layout · Measured text": {
+    "prefix": "layouttext",
+    "body": [
+      "local ${1:label} = Layout.box({",
+      "  height = Layout.fit,",
+      "  measure = function(width: number?, _height: number?)",
+      "    return Layout.measureText(${2:font}, ${3:message}, width)",
+      "  end,",
+      "})"
+    ],
+    "description": "Measured text with Layout"
+  },
+  "Layout · Scrollable grid": {
+    "prefix": "layoutgrid",
+    "body": [
+      "local grid = Layout.grid({ count = ${1:10000}, cellWidth = 40, cellHeight = 40, gap = 4 })",
+      "grid:arrange(${2:viewport})",
+      "local first, last = grid:visibleRange(${3:scroll})"
+    ],
+    "description": "Scrollable grid with Layout"
+  },
+  "Layout · Dialogue choices": {
+    "prefix": "layoutchoices",
+    "body": [
+      "local choices = Layout.column({",
+      "  gap = 8,",
+      "  children = { ${1:firstChoice}, ${2:secondChoice} },",
+      "})"
+    ],
+    "description": "Dialogue choices with Layout"
+  },
+  "Layout · Card hand": {
+    "prefix": "layouthand",
+    "body": [
+      "local hand = Layout.fan({ count = ${1:5}, itemWidth = 60, itemHeight = 90, lift = 12 })",
+      "hand:setFocus(1)",
+      "hand:arrange(${2:viewport})"
+    ],
+    "description": "Card hand with Layout"
+  },
+  "Layout · Conditional overlay": {
+    "prefix": "layoutoverlay",
+    "body": [
+      "local overlay = Layout.box({ visible = false, anchor = \"center\", width = 240, height = 160 })",
+      "local layers = Layout.stack({ children = { ${1:content}, overlay } })",
+      "overlay:setVisible(${2:paused})"
+    ],
+    "description": "Conditional overlay with Layout"
+  },
   "Local Function": {
     "prefix": "lfn",
     "body": [
