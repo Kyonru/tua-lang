@@ -191,7 +191,8 @@ restores the mode and both limits. Width trials accept whole numbers from
 
 One trial is active per player. Selecting a different box, clearing the
 selection, hiding the inspector, disconnecting or reloading discards it.
-A game change to the width takes precedence. A trial never writes source.
+A successful game call to `setWidth` or `setConstraints` takes precedence,
+even if it assigns the trial width. Changing padding or height keeps the trial. A trial never writes source.
 Try a single width first. Adjusting a gap changes many children, and hiding
 the inspected box would remove the very control needed to reset it.
 

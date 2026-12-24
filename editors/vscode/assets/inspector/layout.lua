@@ -135,6 +135,21 @@ if love and love.filesystem and love.data and debug and debug.getinfo and loadst
   end
 end
 
+-- A successful game write owns the axis, even when it happens to assign
+-- the trial width. Inspector writes call the recorded setter directly.
+local function gameSetter(method)
+  return function(node, ...)
+    local record = records[node]
+    record[method](node, ...)
+    if override and override.id == record.id then
+      override = nil
+      M.changed = true
+    end
+  end
+end
+local setWidth = gameSetter("setWidth")
+local setConstraints = gameSetter("setConstraints")
+
 local function constructor(fn, kind)
   return function(...)
     local node = fn(...)
@@ -155,10 +170,18 @@ local function constructor(fn, kind)
         site = trackSite(info),
         line = info.currentline,
         arrange = node.arrange,
+        setWidth = node.setWidth,
+        setConstraints = node.setConstraints,
         stats = {},
       }
       nodes[serial] = node
       node.arrange = arrange
+      if node.setWidth then
+        node.setWidth = setWidth
+      end
+      if node.setConstraints then
+        node.setConstraints = setConstraints
+      end
     end
     return node
   end
@@ -216,7 +239,7 @@ local function presentation(node)
   return nil, nil, 0
 end
 
-local function pathTo(node)
+local function pathTo(node, allowDirty)
   if not node then
     return
   end
@@ -224,7 +247,8 @@ local function pathTo(node)
   while node and records[node] and node.visible and #path < maxDepth do
     path[#path + 1] = node
     if not node.parent then
-      if roots[records[node].slot] == node and type(node.fits) == "boolean" then
+      if roots[records[node].slot] == node
+        and (type(node.fits) == "boolean" or (allowDirty and node.fits == nil)) then
         return path
       end
       break
@@ -265,7 +289,7 @@ local function restore()
   local old = override
   override = nil
   if node then
-    node:setWidth(old.size, old.minimum, old.maximum)
+    records[node].setWidth(node, old.size, old.minimum, old.maximum)
     pcall(rearrange, node)
   end
 end
@@ -293,7 +317,7 @@ local function tryWidth(node, id, value)
     }
   end
   override.value = value
-  node:setWidth(value)
+  records[node].setWidth(node, value)
   if not pcall(rearrange, node) then
     restore()
     M.editError = true
@@ -404,7 +428,9 @@ end
 function M.snapshot()
   M.changed = false
   local path = pathTo(nodes[selected])
-  if not path then
+  -- A parent may be invalidated between frames. Wait for the next
+  -- arrangement without exposing stale geometry or losing the selection.
+  if not path and selected and not pathTo(nodes[selected], true) then
     selected = nil
   end
   local rows, seen, visits, limited = {}, {}, 0, refreshRoots()
@@ -514,7 +540,7 @@ function M.snapshot()
     state = serial > 0 and "unarranged" or next(modules) and "rectangles" or "unused",
     rows = rows,
     frame = frame,
-    selected = selected,
+    selected = path and selected,
     picking = picking,
     picked = picked,
     limited = limited,
@@ -738,7 +764,7 @@ end
 
 function M.frame()
   frame = frame + 1
-  if override and (not activeChange() or not pathTo(nodes[override.id])
+  if override and (not activeChange() or not pathTo(nodes[override.id], true)
     or package.loaded.main ~= override.main or reloadStamp() ~= override.stamp) then
     restore()
     M.changed = true
