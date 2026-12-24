@@ -71,9 +71,10 @@ keyboard, the lens, light and view settings also have their own keys:
 | Sea | Shore wash | — | How far the whole sea washes up and down the beach |
 | Sea | Foam band | — | How deep the foam along the shore reaches |
 | Sea | Clear depth | — | How deep the water gets before it shows its full color |
-| Terrain | Terraces | — | Off for the painted slopes, or on to cut the ground into shelves |
+| Terrain | Terraces | — | Painted in LDtk, Even, or Off for the painted slopes |
 | Terrain | Step | — | Height between shelves, from 0.4 to 3 units |
-| Terrain | Hardness | — | From 0, the painted slope, to 1, flat shelves joined by cliffs |
+| Terrain | Ramp hardness | — | How the ramps join shelves, from 0, the painted slope, to 1, flat shelves joined by walls. Even terraces have ramps everywhere |
+| Terrain | Paint | — | By pixel, or by facet for the trail colored a whole triangle at a time |
 | View | Distance | Mouse wheel | Hold to zoom |
 | View | Camera height | Q + E + arrows | Hold to tilt the camera |
 | View | HUD in play | Tab | Shown or hidden. Settings pages always show |
@@ -136,10 +137,10 @@ for what each setting costs.
 | --- | --- |
 | `src/lowpoly.tua` | Builds faceted meshes: triangles, cones, boxes, roofs and lumpy blobs colored from a palette image |
 | `src/island.tua` | Builds the island from its level: the ground from the height map and colors, the trees, rocks, cabin, dock and sea pillar where they are placed, the hiker and glider models, hidden colliders, water and the places of the sea glass. Reshapes the island when the level or its images are saved, or the terraces change |
-| `maps/island.json` | The level manifest: the height map and its range, the ground colors by height, the water height, and which LDtk objects become which placements |
-| `maps/island.ldtk` | The placed objects, for [LDtk](https://ldtk.io) 1.5.3: 46 trees, 8 rocks, the cabin, dock, sea pillar, keeper, mooring, the hiker's start and the 5 pieces of sea glass |
+| `maps/island.json` | The level manifest: the height map and its range, the ground colors by height, the terraces, the water height, and which LDtk objects become which placements |
+| `maps/island.ldtk` | For [LDtk](https://ldtk.io) 1.5.3. Its Objects layer places 46 trees, 8 rocks, the cabin, dock, sea pillar, keeper, mooring, the hiker's start and the 5 pieces of sea glass. Its Terrain layer paints where the hillsides keep their slope, step into ramps, or step into walls |
 | `maps/island-height.png` | The island's shape: a 45 × 45 16-bit grayscale height map, one pixel per grid corner, black at −2.4 and white at 10.8 |
-| `maps/island-ground.png` | The trail, painted in its own color on a transparent 176 × 176 image, four pixels to a world unit |
+| `maps/island-ground.png` | The trail, painted in its own colors on a transparent 704 × 704 image, 16 pixels to a world unit |
 | `src/hiker.tua` | Moves the hiker's character capsule: walking, jumping, gliding, climbing with stamina and swimming. Poses the model on land or aboard and swaps its shadow for a disc |
 | `src/boat.tua` | Drives, steers and floats the boat, and keeps its hull off solids with two swept spheres |
 | `src/wake.tua` | Drops foam marks behind the boat and draws the wake as ribbons on the water |
@@ -161,11 +162,20 @@ images beside it and `preview.png`, the island seen from above.
 Paint over it in an image editor and keep it 16-bit grayscale.
 `Scene3D.groundMesh` colors it with the manifest's bands: wet sand, sand,
 grass speckled with meadow, and snow by height, rock and cliff colors on
-facets steeper than 52°, and the trail from `maps/island-ground.png`.
+facets steeper than 52°, and the trail from `maps/island-ground.png`, drawn
+pixel by pixel over the gentle ground.
+
+The manifest's `terrace` block steps the ground above the beach into
+shelves 1.2 units apart. The Terrain layer of `maps/island.ldtk` says how
+each place steps: the west side rises in ramps, the east side and the crag
+in walls, and the middle, where the trail climbs, keeps its painted slope.
+Paint the layer's Slope, Ramp and Wall cells in LDtk; the
+[terraces guide](../../../docs/features/levels/authoring.md#step-the-ground-into-terraces)
+explains how they meet.
 
 Open `maps/island.ldtk` in LDtk to move, add or remove trees, rocks and the
-other objects. Its level shows `preview.png` as the background, so build the
-game once before opening it. Each object's fields set its size, turn or lump
+other objects, or to paint terraces. Its level shows `preview.png` as the
+background, so build the game once before opening it. Each object's fields set its size, turn or lump
 seed. A heading is in degrees clockwise from the map's right edge. Trees,
 rocks, the cabin and the hiker's start stand on the ground. The sea glass
 and the keeper rest on whatever is under them: the cabin roof, the pillar,
@@ -203,10 +213,12 @@ and the hiker's moves: the height of a jump, a glide lasting longer
 than a fall, a swim out to sea and back, walking off the dock, climbing onto
 the cabin roof and up the pillar, the crag needing one pip more than the
 hiker starts with, and finding sea glass. Through the Terrain page, it
-checks that terraces reshape the ground, its collider, the water depths and
-the sea glass, that the hiker stands on the new ground and a swimmer stays
-put, that rejected settings keep the old ground, and that turning terraces
-off restores the painted slopes exactly. It walks the hiker under each
+checks that the island starts with the terraces painted in LDtk, that even
+terraces reshape the ground, its collider, the water depths and the sea
+glass, that the hiker stands on the new ground and a swimmer stays put,
+that rejected settings keep the old ground, that turning terraces off
+restores the painted slopes exactly, that the paint draws in its own layer
+by pixel, and that the painted terraces come back exactly. It walks the hiker under each
 lighting profile and counts the shadow passes: one per frame for Dynamic,
 none for the others. `python3 scripts/render-island-figures.py` renders the
 figures in the lens guide from `tests/figures.lua`, the shore figure in the

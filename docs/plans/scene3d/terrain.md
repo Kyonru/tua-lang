@@ -196,6 +196,12 @@ own commit.
 - Measured on the Mac from the island's 45 × 45 map: the terraced collider
   builds in about 9 ms, and the ground mesh with its paint layer in about
   19 ms with hardness 0.6.
+- The island paints its terraces on a Terrain layer in `maps/island.ldtk`:
+  ramps on the west side, walls on the east side and the crag, and the
+  painted slope where the trail climbs. Its trail is a 704 × 704 image, 16
+  pixels to a world unit, with a soft rim and pebbles. The Terrain page
+  switches between the painted terraces, even ones and none, and between
+  paint by pixel and by facet.
 
 ## Later, with evidence
 

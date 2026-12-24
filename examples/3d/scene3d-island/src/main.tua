@@ -45,13 +45,16 @@ local hiker = Hiker.create(island.world, island.hikerAssets, island.start, islan
 local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
 local boat = Boat.create(island.world, island.boatAsset, island.mooring, island.mooringYaw)
 local talk = Talk.create()
--- The terrain page's terraces: off for the painted slopes, or shelves every
--- `step` units above the beach with the chosen hardness.
-local terrain = {
-  terraced = false,
-  step = 1.2,
-  hardness = 0.6,
+-- The terrain page's terraces, as painted in LDtk, even or off, and how the
+-- trail paint meets the ground.
+local terrain = Island.terraces()
+local TERRACE_MODES: { Island.TerraceMode } = { "painted", "even", "off" }
+local TERRACE_NAMES: { [string]: string } = {
+  painted = "Painted in LDtk",
+  even = "Even",
+  off = "Off, painted slopes",
 }
+local paintEdges: "pixel" | "facet" = "pixel"
 -- Seconds left to announce the last piece of sea glass found.
 local announce = 0
 -- Shadow passes per second, sampled twice a second for the HUD.
@@ -284,21 +287,16 @@ local function settle()
 end
 
 local function terraced(): boolean
-  return terrain.terraced
+  return terrain.mode ~= "off"
 end
 
 -- Hand the island the terrain page's terraces and settle on the result.
 local function reterrace()
-  Island.setTerrace(
-    island,
-    if terrain.terraced
-      then {
-        step = terrain.step,
-        hardness = terrain.hardness,
-        base = 0.3,
-      }
-      else nil
-  )
+  Island.setTerraces(island, {
+    mode = terrain.mode,
+    step = terrain.step,
+    hardness = terrain.hardness,
+  })
   settle()
 end
 
@@ -563,11 +561,17 @@ local menu = Menu.create({
         label = "Terraces",
         key = "",
         value = function()
-          return terrain.terraced and "On" or "Off, painted slopes"
+          return TERRACE_NAMES[terrain.mode]
         end,
         active = terraced,
-        change = function()
-          terrain.terraced = not terrain.terraced
+        change = function(step: number)
+          local index = 1
+          for position, mode in ipairs(TERRACE_MODES) do
+            if mode == terrain.mode then
+              index = position
+            end
+          end
+          terrain.mode = TERRACE_MODES[(index - 1 + step) % #TERRACE_MODES + 1]
           reterrace()
         end,
       },
@@ -580,13 +584,13 @@ local menu = Menu.create({
         active = terraced,
         change = function(step: number)
           terrain.step = nudge(terrain.step, step * 0.2, 0.4, 3)
-          if terrain.terraced then
+          if terraced() then
             reterrace()
           end
         end,
       },
       {
-        label = "Hardness",
+        label = "Ramp hardness",
         key = "",
         value = function()
           return ("%.1f"):format(terrain.hardness)
@@ -594,9 +598,24 @@ local menu = Menu.create({
         active = terraced,
         change = function(step: number)
           terrain.hardness = nudge(terrain.hardness, step * 0.1, 0, 1)
-          if terrain.terraced then
+          if terraced() then
             reterrace()
           end
+        end,
+      },
+      {
+        label = "Paint",
+        key = "",
+        value = function()
+          return paintEdges == "pixel" and "By pixel" or "By facet"
+        end,
+        active = function()
+          return paintEdges == "pixel"
+        end,
+        change = function()
+          paintEdges = if paintEdges == "pixel" then "facet" else "pixel"
+          Island.setPaintEdges(island, paintEdges)
+          settle()
         end,
       },
     },

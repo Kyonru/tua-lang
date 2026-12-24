@@ -295,7 +295,7 @@ The `paint` image draws over every facet that is not a cliff, pixel by pixel, in
 
 ![The island's ground colored by height bands, then with cliff colors and a speckle, then with a painted trail](../../assets/experimental-3d/terrain/ground-colors.png)
 
-Paint trails, fields and plazas on a transparent PNG in the exact colors to draw. The image stretches over the whole map, whatever its size, so it can hold as much detail as you paint into it. Paint much finer than the camera shows can shimmer as the camera moves: from its usual distance, the island's camera shows about four pixels of paint to a world unit. Paint skips steep facets, so a trail can cross a crag without coloring its walls. `paint` is image data or a path; the constructor reads a path and releases it.
+Paint trails, fields and plazas on a transparent PNG in the exact colors to draw. The image stretches over the whole map, whatever its size, so it can hold as much detail as you paint into it. Paint much finer than the camera shows can shimmer as the camera moves: from its usual distance, the island's camera shows about four pixels of paint to a world unit. The island paints its trail at 16 pixels to a unit, so the soft rim and pebbles keep their shape when the camera comes close, and the pebbles stay sparse so they do not crowd into noise from afar. Paint skips steep facets, so a trail can cross a crag without coloring its walls. `paint` is image data or a path; the constructor reads a path and releases it.
 
 A [level manifest](../levels/authoring.md#color-the-ground-and-preview-it-in-ldtk) can hold the same style as JSON, hand it to the game as `level.ground`, and draw it into a top-down preview to place objects over in LDtk.
 

@@ -695,10 +695,11 @@ local function standOnDock(along)
   running.hiker.feet = running.hiker.body:shape().feet
 end
 
--- The terrain page reshapes the running island. The drawn ground, its
--- collider, the water's depths and the sea glass follow the terraces, the
--- hiker stands on the new ground, and turning terraces off restores the
--- painted slopes exactly.
+-- The terrain page reshapes the running island. It starts with the terraces
+-- painted in LDtk; even terraces and then none reshape it, and the drawn
+-- ground, its collider, the water's depths and the sea glass follow, with
+-- the hiker standing on the new ground. Turning terraces off restores the
+-- painted slopes exactly, and the paint can color whole facets.
 local function verifyReshape()
   local Menu = require("menu")
   local Hiker = require("hiker")
@@ -793,7 +794,7 @@ local function verifyReshape()
     }, false),
     "the hiker walks back to the start"
   )
-  local slopes = island.layer
+  local painted = island.layer
   local page
   for index, candidate in ipairs(menu.pages) do
     if candidate.title == "Terrain" then
@@ -802,22 +803,31 @@ local function verifyReshape()
   end
   assert(page, "the menu has a terrain page")
   menu.page = page
-  assert(Menu.current(menu).label == "Terraces")
+  local function select(label)
+    for _ = 1, #menu.pages[page].items do
+      if Menu.current(menu).label == label then
+        return
+      end
+      Menu.move(menu, 1)
+    end
+    error("the terrain page has no " .. label .. " row")
+  end
+  select("Terraces")
+  assert(Menu.current(menu).value() == "Painted in LDtk", "the painted terraces come first")
+  follows("painted terraces")
   Menu.accept(menu)
-  assert(Menu.current(menu).value():find("^On"), "terraces turned on")
-  assert(changed() > 20, "terraces reshape the hillsides")
-  assert(island.layer ~= slopes, "the ground was placed again")
-  assert(not pcall(world.remove, world, slopes.placed[1]), "the old ground model is gone")
-  assert(not pcall(world.remove, world, slopes.placed[2]), "the old collider is gone")
+  assert(Menu.current(menu).value() == "Even", "even terraces")
+  assert(changed() > 20, "even terraces reshape the hillsides")
+  assert(island.layer ~= painted, "the ground was placed again")
+  assert(not pcall(world.remove, world, painted.placed[1]), "the old ground model is gone")
+  assert(not pcall(world.remove, world, painted.placed[2]), "the old collider is gone")
   follows("terraces")
   standing("terraces")
 
   -- Hardness 1 sets every corner above the beach on a shelf. The 45 by 45
   -- map puts its corners on whole units.
   local shelves = island.layer
-  Menu.move(menu, 1)
-  Menu.move(menu, 1)
-  assert(Menu.current(menu).label == "Hardness")
+  select("Ramp hardness")
   for _ = 1, 4 do
     Menu.change(menu, 1)
   end
@@ -837,7 +847,8 @@ local function verifyReshape()
 
   -- Settings the heightmap rejects leave the island as it was.
   local kept = island.layer
-  local ok = pcall(Island.setTerrace, island, {
+  local ok = pcall(Island.setTerraces, island, {
+    mode = "even",
     step = -1,
     hardness = 0.5,
   })
@@ -862,20 +873,44 @@ local function verifyReshape()
     "the hiker swims out"
   )
   local swimmer = hiker.feet
-  Menu.move(menu, 1)
-  assert(Menu.current(menu).label == "Terraces")
+  select("Terraces")
   Menu.accept(menu)
   assert(Menu.current(menu).value():find("^Off"), "terraces turned off")
   assert(hiker.mode == "swim" and hiker.feet == swimmer, "the swimmer stays in place")
-  assert(changed() == 0, "the painted slopes come back")
+  local level = require("generated.island.level")
+  local slopes = require("tuascene3d").heightmap(level.heightMap.image, {
+    low = level.heightMap.low,
+    high = level.heightMap.high,
+  })
   for _, p in ipairs(samples) do
-    assert(Island.height(p.x, p.z) == p.y, "the slopes match exactly")
+    assert(Island.height(p.x, p.z) == slopes:surface(p.x, p.z), "the slopes match exactly")
   end
   follows("slopes")
+
+  -- By pixel, the ground model draws the paint as a third part after the
+  -- ground and the props; by facet, the ground's facets take the paint.
+  select("Paint")
+  assert(Menu.current(menu).value() == "By pixel")
+  assert(#island.layer.placed[1].parts == 3, "the paint draws in its own layer")
+  Menu.accept(menu)
+  assert(Menu.current(menu).value() == "By facet")
+  assert(#island.layer.placed[1].parts == 2, "the facets take the paint")
+  Menu.accept(menu)
+  assert(#island.layer.placed[1].parts == 3)
+  follows("paint by pixel")
+
   -- Reproduce a disappearing floor by starting high above the deep bed.
   local high = { x = deep.x, y = water:level() + 2, z = deep.z }
   assert(Hiker.leave(hiker, high, false))
+  select("Ramp hardness")
+  for _ = 1, 4 do
+    Menu.change(menu, -1)
+  end
+  assert(Menu.current(menu).value() == "0.6", "the ramps' hardness from maps/island.json")
+  select("Terraces")
   Menu.accept(menu)
+  assert(Menu.current(menu).value() == "Painted in LDtk")
+  assert(changed() == 0, "the painted terraces come back exactly")
   assert(hiker.mode == "air", "a reshape cannot leave the hiker grounded in midair")
   local idle = { x = 0, z = 0, jump = false, hold = false }
   for _ = 1, 120 do

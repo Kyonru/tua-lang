@@ -69,14 +69,43 @@ local function decode(path: string): ImageData
   return love.image.newImageData(path)
 end
 
--- Terraces chosen on the terrain page, or nil for the painted slopes.
-local terrace: SceneTerrace? = nil
+-- The terraces: shelves every `step` units above the beach, joined by
+-- ramps of `hardness`. "painted" follows the Terrain layer of
+-- maps/island.ldtk, where slopes, ramps and walls are painted cell by cell;
+-- "even" puts ramps everywhere, and "off" keeps the painted slopes. They
+-- start as maps/island.json sets them, and the terrain page changes them.
+export type TerraceMode = "painted" | "even" | "off"
+export type Terraces = {
+  mode: TerraceMode,
+  step: number,
+  hardness: number,
+}
+local terraces: Terraces = {
+  mode = "painted",
+  step = level.terrace.step,
+  hardness = level.terrace.hardness,
+}
+
+-- The heightmap's terrace settings. The painted hardness loads through the
+-- asset manager, so saving maps/island.ldtk restyles the running island.
+local function terraceSettings(): SceneTerrace?
+  if terraces.mode == "off" then
+    return nil
+  end
+  return {
+    step = terraces.step,
+    hardness = terraces.hardness,
+    base = level.terrace.base,
+    detail = level.terrace.detail,
+    hardnessMap = if terraces.mode == "painted" then assets:load("hardness.png", decode) else nil,
+  }
+end
 
 local function shape(): SceneHeightfield
   return Scene3D.heightmap(assets:load("height.png", decode), {
     low = level.heightMap.low,
     high = level.heightMap.high,
-    terrace = terrace,
+    terrace = terraceSettings(),
   })
 end
 
@@ -156,13 +185,14 @@ local function glassSpots(world: SceneWorld): { SeaGlass.Spot }
 end
 
 -- The ground's colors by height, lowest first, from maps/island.json. Facets
--- steeper than its cliff angle show their band's cliff color, and painted
--- pixels color the gentle facets under them. The paint loads through the
--- asset manager, so saving it recolors the running island.
+-- steeper than its cliff angle show their band's cliff color, and the paint
+-- draws the trail over the gentle ground, pixel by pixel. The paint loads
+-- through the asset manager, so saving it recolors the running island.
 local GROUND: SceneGroundStyle = {
   bands = level.ground.bands,
   cliffAngle = level.ground.cliffAngle,
   paint = assets:load("ground.png", decode),
+  paintEdges = "pixel",
 }
 
 local function pine(mesh: lowpoly.Builder, base: ScenePoint, size: number, turn: number)
@@ -801,13 +831,34 @@ local function refresh(island: Island): boolean
   return ok
 end
 
--- Change the terraces, or pass nil for the painted slopes, and reshape.
-local function setTerrace(island: Island, settings: SceneTerrace?)
-  local previous = terrace
-  terrace = settings
+-- The terraces in use, as a copy to change and hand back.
+local function currentTerraces(): Terraces
+  return {
+    mode = terraces.mode,
+    step = terraces.step,
+    hardness = terraces.hardness,
+  }
+end
+
+-- Change the terraces and reshape. Settings the heightmap rejects leave
+-- the island as it was.
+local function setTerraces(island: Island, settings: Terraces)
+  local previous = terraces
+  terraces = settings
   local ok, message = pcall(reshape, island)
   if not ok then
-    terrace = previous
+    terraces = previous
+    error(message, 0)
+  end
+end
+
+-- Draw the paint pixel by pixel, or color whole facets with it.
+local function setPaintEdges(island: Island, edges: "pixel" | "facet")
+  local previous = GROUND.paintEdges
+  GROUND.paintEdges = edges
+  local ok, message = pcall(reshape, island)
+  if not ok then
+    GROUND.paintEdges = previous
     error(message, 0)
   end
 end
@@ -816,5 +867,7 @@ return {
   create = create,
   height = height,
   refresh = refresh,
-  setTerrace = setTerrace,
+  terraces = currentTerraces,
+  setTerraces = setTerraces,
+  setPaintEdges = setPaintEdges,
 }

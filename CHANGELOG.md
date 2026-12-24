@@ -201,6 +201,11 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
   Placed objects stand on the ground or rest on what is under them, and
   under `tua dev`, saving the LDtk file reshapes the running island. Each
   tree and rock shapes its lumps from its own seed.
+- The island example starts terraced: its LDtk Terrain layer steps the west
+  side into ramps and the east side and crag into walls, and the trail
+  climbs the middle on its painted slope. The trail is painted at 16 pixels
+  to a world unit. The Terrain page switches between the painted terraces,
+  even ones and none, and draws the paint by pixel or by facet.
 - Moving, adding or removing a Scene3D model that casts no shadow no longer
   redraws the shadow map.
 - Scene3D capsule and sphere queries skip solids whose bounds lie outside

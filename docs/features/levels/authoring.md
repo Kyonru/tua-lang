@@ -317,9 +317,10 @@ The preview is copied into the build with the rest of the generated folder.
 The island's 704 × 704 preview takes about 160 KB.
 
 The [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island)
-keeps its height map, ground colors and water in `maps/island.json` and its
-trees, rocks, buildings and characters in `maps/island.ldtk`, over this
-preview.
+keeps its height map, ground colors, terraces and water in
+`maps/island.json`, and its trees, rocks, buildings and characters in
+`maps/island.ldtk`, over this preview. The same LDtk level's Terrain layer
+steps the island's west side into ramps and its east side into walls.
 
 ## Place entities and draw routes in LDtk
 
