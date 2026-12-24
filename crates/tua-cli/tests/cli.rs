@@ -11208,6 +11208,159 @@ fn an_ldtk_terrain_layer_bakes_terrace_hardness() {
     }
 }
 
+// LDtk layers that hold tiles draw the ground's texture: a Tiles layer's
+// tiles and the tiles an IntGrid layer's rules laid, in LDtk's layer order,
+// over the base paint. The game gets the result as ground.png.
+#[test]
+fn ldtk_tile_layers_paint_the_ground() {
+    let dir = TempDir::new("ldtk-ground-paint");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='isle'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/isle'\n")).unwrap();
+    let manifest = |ground: &str, layers: &str| {
+        format!(
+            r#"{{"version":1,"unitsPerCell":1,"heightMap":{{"source":"height.png","min":-2,"max":6}},{ground}
+            "ldtk":{{"source":"isle.ldtk","level":"Isle","paint":{{"layers":[{layers}]}}}}}}"#
+        )
+    };
+    let ground = r##""ground":{"bands":[{"color":"#88CC66"}],"paint":"base.png"},"##;
+    fs::write(
+        root.join("maps/isle.json"),
+        manifest(ground, r#""Ground","Drawing""#),
+    )
+    .unwrap();
+    let png = |name: &str, width: u32, height: u32, rgba: &[u8]| {
+        let file = fs::File::create(root.join("maps").join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(rgba)
+            .unwrap();
+    };
+    let file = fs::File::create(root.join("maps/height.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 5, 3);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Sixteen);
+    let samples: Vec<u8> = (0..15u16).flat_map(|i| (i * 4369).to_be_bytes()).collect();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&samples)
+        .unwrap();
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const CLEAR: [u8; 4] = [0, 0, 0, 0];
+    // Two 2-pixel tiles: red with a clear upper right pixel, then blue.
+    png(
+        "tiles.png",
+        4,
+        2,
+        &[[RED, CLEAR, BLUE, BLUE], [RED, RED, BLUE, BLUE]]
+            .concat()
+            .concat(),
+    );
+    // Half the level's size: each base pixel covers 2 x 2 level pixels.
+    png("base.png", 4, 2, &GREEN.repeat(8));
+    // LDtk lists the top layer first: Drawing covers Ground. Its second
+    // tile is mirrored across X. Terrain has no tileset.
+    let ldtk = |ground_tiles: &str| {
+        format!(
+            r#"{{"jsonVersion":"1.5.3",
+              "defs":{{"tilesets":[{{"uid":7,"identifier":"Tiles","relPath":"tiles.png","embedAtlas":null,"tileGridSize":2}}]}},
+              "levels":[{{"identifier":"Isle","iid":"level","pxWid":8,"pxHei":4,"layerInstances":[
+                {{"__identifier":"Drawing","__type":"Tiles","__gridSize":2,"__tilesetDefUid":7,
+                  "__pxTotalOffsetX":0,"__pxTotalOffsetY":0,"gridTiles":[
+                  {{"px":[0,0],"src":[0,0],"f":0,"t":0,"d":[0],"a":1}},
+                  {{"px":[2,0],"src":[0,0],"f":1,"t":0,"d":[1],"a":1}}]}},
+                {{"__identifier":"Ground","__type":"IntGrid","__gridSize":2,"__tilesetDefUid":7,
+                  "__pxTotalOffsetX":0,"__pxTotalOffsetY":0,"intGridCsv":[1,0,0,0,0,0,0,0]{ground_tiles}}},
+                {{"__identifier":"Terrain","__type":"IntGrid","__gridSize":1,"__tilesetDefUid":null,
+                  "__pxTotalOffsetX":0,"__pxTotalOffsetY":0,"intGridCsv":[]}}]}}]}}"#
+        )
+    };
+    let laid = r#","autoLayerTiles":[{"px":[0,0],"src":[2,0],"f":0,"t":1,"d":[3,0],"a":1}]"#;
+    fs::write(root.join("maps/isle.ldtk"), ldtk(laid)).unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local isle = require('generated.isle.level')\nassert(isle.ground.paint == 'generated/isle/ground.png', isle.ground.paint)\nprint('ground paint ok')\n",
+    )
+    .unwrap();
+
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut reader =
+        png::Decoder::new(fs::File::open(root.join("build/generated/isle/ground.png")).unwrap())
+            .read_info()
+            .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((reader.info().width, reader.info().height), (8, 4));
+    let rows = [
+        [RED, BLUE, GREEN, RED, GREEN, GREEN, GREEN, GREEN],
+        [RED, RED, RED, RED, GREEN, GREEN, GREEN, GREEN],
+        [GREEN; 8],
+        [GREEN; 8],
+    ];
+    assert_eq!(pixels, rows.concat().concat());
+    let report = fs::read_to_string(root.join("src/generated/isle/level-info.txt")).unwrap();
+    assert!(
+        report.contains("ground layers: isle.ldtk [Isle] Ground, Drawing")
+            && report.contains("ground paint: the LDtk ground layers over base.png, 8 x 4 pixels"),
+        "{report}"
+    );
+    if let Some(lua) = working_lua_runtime() {
+        let run = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stdout).contains("ground paint ok"));
+    }
+
+    for (manifest_text, ground_tiles, base, message) in [
+        (
+            manifest(ground, r#""Ground""#),
+            "",
+            4,
+            "Ground: LDtk has not laid this layer's tiles yet: open the project in LDtk and save it",
+        ),
+        (
+            manifest(ground, r#""Terrain""#),
+            laid,
+            4,
+            "Terrain: the layer has no tileset, so it holds no tiles",
+        ),
+        (
+            manifest("", r#""Ground""#),
+            laid,
+            4,
+            "ldtk.paint needs a ground block with bands",
+        ),
+        (
+            manifest(ground, r#""Ground""#),
+            laid,
+            3,
+            "ground.paint is 3 x 2 pixels and the LDtk level is 8 x 4",
+        ),
+    ] {
+        fs::write(root.join("maps/isle.json"), manifest_text).unwrap();
+        fs::write(root.join("maps/isle.ldtk"), ldtk(ground_tiles)).unwrap();
+        png("base.png", base, 2, &GREEN.repeat(base as usize * 2));
+        let result = tua().arg("build").current_dir(root).output().unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && stderr.contains(message), "{stderr}");
+    }
+}
+
 // Each prefab key the manifest maps to is a field of `level.placed`, placed or
 // not, so a misspelled key fails the type check and names the closest key.
 // `placements` still takes keys known only at run time.

@@ -7,6 +7,8 @@ mod ldtk;
 mod paint;
 #[path = "level_terrace.rs"]
 mod terrace;
+#[path = "level_tiles.rs"]
+mod tiles;
 use super::{pipeline_error, AssetPipelineConfig, Diagnostic, ImportManifest, MANIFEST_VERSION};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +62,9 @@ struct Level {
     /// The selected LDtk level's size in pixels.
     #[serde(skip)]
     ldtk_pixels: Option<[u32; 2]>,
+    /// The ground's texture drawn in LDtk layers that hold tiles.
+    #[serde(skip)]
+    ground_layers: Option<tiles::Canvas>,
 }
 
 /// A file the bake writes beside the generated module.
@@ -239,11 +244,17 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
     if level.water.is_some_and(|water| !water.is_finite()) {
         return Err("water must be a finite height".into());
     }
-    let style = level
+    let mut style = level
         .ground
         .take()
         .map(|style| style.check(root, inputs))
         .transpose()?;
+    // LDtk's ground layers draw over the base paint for the game.
+    let layered = match (&style, level.ground_layers.take()) {
+        (Some(style), Some(canvas)) => Some(style.layered(&canvas)?),
+        (None, Some(_)) => return Err("ldtk.paint needs a ground block with bands".into()),
+        (_, None) => None,
+    };
     let mut extras = Vec::new();
     if let Some(image) = &level.height_image {
         extras.push(("height.png", Extra::Copy(image.path.clone())));
@@ -264,14 +275,25 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         }
         None => None,
     };
-    if let Some(path) = style.as_ref().and_then(|s| s.paint_path()) {
-        extras.push(("ground.png", Extra::Copy(path.to_path_buf())));
-        writeln!(
-            report,
-            "ground paint: {}",
-            path.file_name().unwrap().to_string_lossy()
-        )
-        .unwrap();
+    let base = style.as_ref().and_then(|s| s.paint_path());
+    let base_name = base.map(|path| path.file_name().unwrap().to_string_lossy());
+    match (&layered, base) {
+        (Some(paint), _) => {
+            let image = paint.image();
+            extras.push(("ground.png", Extra::Bytes(image.png()?)));
+            let over = base_name.map_or(String::new(), |name| format!(" over {name}"));
+            writeln!(
+                report,
+                "ground paint: the LDtk ground layers{over}, {} x {} pixels",
+                image.width, image.height
+            )
+            .unwrap();
+        }
+        (None, Some(path)) => {
+            extras.push(("ground.png", Extra::Copy(path.to_path_buf())));
+            writeln!(report, "ground paint: {}", base_name.unwrap()).unwrap();
+        }
+        (None, None) => {}
     }
     if let Some(preview) = level.preview.take() {
         let per_cell =
@@ -315,6 +337,9 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         )
         .unwrap();
         extras.push(("preview.png", Extra::Bytes(image)));
+    }
+    if let (Some(style), Some(paint)) = (&mut style, layered) {
+        style.set_paint(paint);
     }
     let mut groups = BTreeMap::<&str, Vec<&Marker>>::new();
     let mut ids = BTreeSet::new();

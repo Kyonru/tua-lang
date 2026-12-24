@@ -1,9 +1,9 @@
 //! Read selected semantic layers of LDtk 1.5.3 into the shared level bake.
-use super::{key, paint, terrace, Level, Marker};
+use super::{ground, key, paint, terrace, tiles, Level, Marker};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{btree_map, BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -17,6 +17,7 @@ pub(super) struct Source {
     cover: Option<Cover>,
     paths: Option<Paths>,
     terrace: Option<Terrain>,
+    paint: Option<Painted>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +63,12 @@ struct Terrain {
     layer: String,
     values: BTreeMap<u32, Value>,
 }
+/// Layers that hold tiles, drawn into the ground's texture in LDtk's order.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Painted {
+    layers: Vec<String>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +78,22 @@ struct Project {
     levels: Vec<Entry>,
     #[serde(default)]
     worlds: Vec<World>,
+    #[serde(default)]
+    defs: Defs,
+}
+#[derive(Default, Deserialize)]
+struct Defs {
+    #[serde(default)]
+    tilesets: Vec<Tileset>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Tileset {
+    uid: i64,
+    identifier: String,
+    rel_path: Option<String>,
+    embed_atlas: Option<String>,
+    tile_grid_size: u64,
 }
 #[derive(Deserialize)]
 struct World {
@@ -301,14 +324,23 @@ impl Source {
                 ));
             }
         }
+        if let Some(painted) = &self.paint {
+            report.push_str(&format!(
+                "ground layers: {} [{}] {}\n",
+                self.source,
+                self.level,
+                painted.layers.join(", ")
+            ));
+        }
     }
     pub(super) fn validate_owners(&self, level: &Level) -> Result<(), String> {
         if self.entities.is_none()
             && self.cover.is_none()
             && self.paths.is_none()
             && self.terrace.is_none()
+            && self.paint.is_none()
         {
-            return Err("ldtk needs an entities, cover, paths or terrace mapping".into());
+            return Err("ldtk needs an entities, cover, paths, terrace or paint mapping".into());
         }
         if self.cover.is_some() && level.cover.is_some() {
             return Err("choose a single owner for the cover layer".into());
@@ -355,6 +387,7 @@ impl Source {
     ) -> Result<(), String> {
         let mut path = paint::resolve(root, &self.source, inputs)?;
         let mut project: Project = file(&path)?;
+        let folder = path.parent().unwrap().to_path_buf();
         if project.json_version != "1.5.3" {
             return Err(format!(
                 "{}: unsupported LDtk version {:?}, expected 1.5.3",
@@ -378,7 +411,7 @@ impl Source {
             return Err(format!("ambiguous LDtk level {:?}", self.level));
         }
         if let Some(rel) = &entry.external_rel_path {
-            path = paint::resolve(path.parent().unwrap(), rel, inputs)?;
+            path = paint::resolve(&folder, rel, inputs)?;
             let external: Entry = file(&path)?;
             if external.iid != entry.iid || external.identifier != entry.identifier {
                 return Err(format!(
@@ -557,6 +590,123 @@ impl Source {
                 count,
                 source: format!("{} [{}] {}", self.source, self.level, config.layer),
             });
+        }
+        if let Some(config) = self.paint {
+            // The texture stretches over the whole grid, so it keeps the
+            // grid's shape.
+            let [width, height] = pixels.map(u64::from);
+            if width * u64::from(level.height) != height * u64::from(level.width) || width == 0 {
+                let per = (pixels[0] / level.width).max(1);
+                return Err(context(format!(
+                    "the level is {} x {} pixels, a different shape from the {} x {} grid its painted layers cover: set it to {} x {} pixels",
+                    pixels[0],
+                    pixels[1],
+                    level.width,
+                    level.height,
+                    level.width * per,
+                    level.height * per
+                )));
+            }
+            let mut canvas = tiles::Canvas::new(pixels[0] as usize, pixels[1] as usize);
+            let mut named = BTreeSet::new();
+            for name in &config.layers {
+                if !named.insert(name.as_str()) {
+                    return Err(context(format!("ldtk.paint names {name:?} twice")));
+                }
+                let count = layers
+                    .iter()
+                    .filter(|v| v["__identifier"].as_str() == Some(name))
+                    .count();
+                if count != 1 {
+                    return Err(context(match count {
+                        0 => format!("missing layer {name:?}"),
+                        _ => format!("more than one layer is named {name:?}"),
+                    }));
+                }
+            }
+            if named.is_empty() {
+                return Err(context("ldtk.paint needs at least one layer".into()));
+            }
+            // A sheet is read once, however many layers draw from it.
+            let mut sheets = BTreeMap::new();
+            // LDtk lists the top layer first, so draw from the end.
+            for value in layers.iter().rev() {
+                let Some(name) = value["__identifier"]
+                    .as_str()
+                    .filter(|name| named.contains(name))
+                else {
+                    continue;
+                };
+                let err = |msg: String| context(format!("{name}: {msg}"));
+                let kind = value["__type"].as_str().unwrap_or_default();
+                let field = match kind {
+                    "Tiles" => "gridTiles",
+                    "IntGrid" | "AutoLayer" => "autoLayerTiles",
+                    _ => {
+                        return Err(err(format!(
+                            "ldtk.paint draws Tiles, IntGrid and Auto layers, which hold tiles; this is an {kind} layer"
+                        )))
+                    }
+                };
+                let Some(uid) = value["__tilesetDefUid"].as_i64() else {
+                    return Err(err(
+                        "the layer has no tileset, so it holds no tiles: choose one in its LDtk layer settings".into(),
+                    ));
+                };
+                let set = project
+                    .defs
+                    .tilesets
+                    .iter()
+                    .find(|set| set.uid == uid)
+                    .ok_or_else(|| err(format!("missing tileset {uid}")))?;
+                let size = value["__gridSize"].as_u64().unwrap_or_default();
+                if set.tile_grid_size != size {
+                    return Err(err(format!(
+                        "tileset {} has {}-pixel tiles and the layer a {size}-pixel grid; give them one size",
+                        set.identifier, set.tile_grid_size
+                    )));
+                }
+                let rel = set
+                    .rel_path
+                    .as_deref()
+                    .filter(|_| set.embed_atlas.is_none())
+                    .ok_or_else(|| {
+                        err(format!(
+                            "tileset {} has no image file; ldtk.paint draws tilesets made from PNG files",
+                            set.identifier
+                        ))
+                    })?;
+                let sheet = match sheets.entry(uid) {
+                    btree_map::Entry::Occupied(sheet) => sheet.into_mut(),
+                    btree_map::Entry::Vacant(slot) => {
+                        let (width, height, rgba) = paint::resolve(&folder, rel, inputs)
+                            .and_then(|path| {
+                                ground::decode_paint(&path)
+                                    .map_err(|e| format!("{}: {e}", path.display()))
+                            })
+                            .map_err(|e| err(format!("tileset {}: {e}", set.identifier)))?;
+                        slot.insert(tiles::Image {
+                            width,
+                            height,
+                            rgba,
+                        })
+                    }
+                };
+                let Some(list) = value.get(field) else {
+                    return Err(err(
+                        "LDtk has not laid this layer's tiles yet: open the project in LDtk and save it"
+                            .into(),
+                    ));
+                };
+                let list: Vec<tiles::Tile> =
+                    Vec::deserialize(list).map_err(|e| err(format!("{field}: {e}")))?;
+                let offset = ["__pxTotalOffsetX", "__pxTotalOffsetY"]
+                    .map(|key| value[key].as_i64().unwrap_or_default());
+                canvas
+                    .draw(sheet, size as usize, offset, &list)
+                    .map_err(err)?;
+            }
+            level.ground_layers = Some(canvas);
         }
         Ok(())
     }

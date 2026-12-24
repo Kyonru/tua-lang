@@ -17,6 +17,7 @@ in plain Lua with Scene3D disabled.
 | A named landmark or boat route | [LDtk entities and Point fields](#place-entities-and-draw-routes-in-ldtk) | An instance ID, optional heading and ordered waypoints |
 | The shape of the ground | [A PNG or PGM height map](#shape-the-ground-with-a-height-map) | A PNG to load with `Scene3D.heightmap`, or world-space heights at the grid intersections |
 | Where the ground steps into ramps or walls | [An LDtk IntGrid or a grayscale PNG](#step-the-ground-into-terraces) | Terrace settings and a hardness map for `Scene3D.heightmap` |
+| A trail, plaza or flower bed drawn on the ground | [LDtk tile layers](#paint-the-grounds-texture-in-ldtk), a PNG from any image editor, or both | One image, drawn over the ground by `Scene3D.groundMesh` |
 
 ## Start a level
 
@@ -322,6 +323,59 @@ keeps its height map, ground colors, terraces and water in
 `maps/island.ldtk`, over this preview. The same LDtk level's Terrain layer
 steps the island's west side into ramps and its east side into walls.
 
+## Paint the ground's texture in LDtk
+
+The height map and the terraces give the ground its shape. Its texture is
+what is drawn on that shape: a trail, a plaza, a flower bed. `ground.paint`
+names one PNG for it, drawn in any image editor. `ldtk.paint` draws it in
+LDtk layers instead, or over that PNG, so each part of the texture keeps its
+own layer, beside the objects and the terrain cells:
+
+```json
+"ldtk": {
+  "source": "island.ldtk",
+  "level": "Island",
+  "paint": { "layers": ["Drawing", "Ground"] }
+}
+```
+
+`ldtk.paint.layers` names LDtk layers that hold tiles:
+
+- **A Tiles layer** holds tiles placed by hand from a tileset. A tileset is
+  any PNG cut into squares, so a drawing from Krita, Aseprite or another
+  editor can be one. To place a whole drawing where you drew it, select every
+  tile of its tileset and stamp them once in the level's upper-left corner.
+- **An IntGrid layer with a tileset and auto-layer rules** lets you paint
+  cells while LDtk lays the tiles: edges where a path meets the grass,
+  corners at its turns and a random variant in between. Paint with left
+  click and erase with right click, as on the Terrain layer.
+- **An Auto layer** lays tiles by rules that read another IntGrid layer's
+  cells.
+
+The importer draws the layers' tiles in LDtk's order, the top layer over the
+ones below, with each tile's flips and opacity. It writes them as
+`ground.png` beside the module, for `level.ground.paint`. With `ground.paint`
+as well, the tiles draw over that image, so its size and the LDtk level's
+size must be whole multiples of one another. The game draws a pixel of the
+texture where its alpha is at least one half, so a tile's clear pixels show
+the ground's colors. LDtk's eye button and layer opacity change only LDtk's
+view: the importer draws every listed layer in full.
+
+The texture stretches over the whole grid at the LDtk level's size. The
+island's 704 × 704 level gives 16 pixels per world unit. A painted layer's
+grid can be finer than the level's cells, to place smaller tiles, but each
+tileset's tile size must match the grid of the layer that uses it. LDtk
+saves the tiles its rules lay in the `.ldtk` file, and the importer reads
+the saved tiles; save in LDtk after changing rules.
+
+Declare each tileset image in the pipeline inputs, like the paint image.
+LDtk reloads a tileset image when it changes, and `tua dev` rebuilds the
+level when the image or the LDtk project is saved, so a drawing edited in
+Krita updates in LDtk and in the running game. The preview leaves these
+layers out, since LDtk draws them over it. `ldtk.paint` needs a `ground`
+block with bands, and `level-info.txt` names the layers and the texture's
+size.
+
 ## Place entities and draw routes in LDtk
 
 The adapter reads LDtk JSON **1.5.3**. Select one uniquely named level. Mapped
@@ -348,6 +402,9 @@ when they do not, the importer names the level size to set in LDtk.
 - **Terraces.** `ldtk.terrace` reads an IntGrid layer of terrace hardness;
   see [Step the ground into terraces](#step-the-ground-into-terraces). Its
   layer must not be offset, and every painted value must be mapped.
+- **Ground texture.** `ldtk.paint` reads the tiles of Tiles, IntGrid and
+  Auto layers; see [Paint the ground's texture in LDtk](#paint-the-grounds-texture-in-ldtk).
+  Its layers may be offset and may use any grid size.
 - **Ownership.** Choose painted props or inline markers. Either may coexist
   with LDtk entities when their prop prefab keys are disjoint. Choose one
   cover source and one height source per level. Every placement ID must be

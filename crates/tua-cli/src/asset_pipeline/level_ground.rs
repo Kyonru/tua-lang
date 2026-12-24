@@ -7,6 +7,7 @@
 //! terraces and their walls included.
 use super::paint::resolve;
 use super::terrace::{contour, Shape, Wall};
+use super::tiles::{Canvas, Image};
 use serde::Deserialize;
 use std::fmt::Write as _;
 use std::fs::File;
@@ -54,11 +55,16 @@ struct CheckedBand {
     speckle: Option<(Rgb, f64)>,
 }
 
-struct Paint {
-    path: PathBuf,
-    width: usize,
-    height: usize,
-    rgba: Vec<u8>,
+pub(super) struct Paint {
+    /// The file the paint comes from, unless LDtk layers are drawn over it.
+    path: Option<PathBuf>,
+    image: Image,
+}
+
+impl Paint {
+    pub(super) fn image(&self) -> &Image {
+        &self.image
+    }
 }
 
 pub(super) struct Checked {
@@ -78,7 +84,7 @@ fn rgb(value: &str, name: &str) -> Result<Rgb, String> {
         .ok_or_else(|| format!("{name} must be a color like \"#8FC966\", got {value:?}"))
 }
 
-fn decode_paint(path: &Path) -> Result<(usize, usize, Vec<u8>), String> {
+pub(super) fn decode_paint(path: &Path) -> Result<(usize, usize, Vec<u8>), String> {
     let mut decoder = png::Decoder::new(File::open(path).map_err(|e| e.to_string())?);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -159,10 +165,12 @@ impl Style {
                 let (width, height, rgba) =
                     decode_paint(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 Some(Paint {
-                    path,
-                    width,
-                    height,
-                    rgba,
+                    path: Some(path),
+                    image: Image {
+                        width,
+                        height,
+                        rgba,
+                    },
                 })
             }
             None => None,
@@ -202,7 +210,19 @@ impl Checked {
     }
 
     pub(super) fn paint_path(&self) -> Option<&Path> {
-        self.paint.as_ref().map(|p| p.path.as_path())
+        self.paint.as_ref().and_then(|p| p.path.as_deref())
+    }
+
+    /// The LDtk layers drawn over the base paint, for the game. The preview
+    /// keeps the base alone: LDtk draws those layers itself, over it.
+    pub(super) fn layered(&self, canvas: &Canvas) -> Result<Paint, String> {
+        let image = canvas.over(self.paint.as_ref().map(|p| &p.image))?;
+        Ok(Paint { path: None, image })
+    }
+
+    /// Give the game `paint` from here on.
+    pub(super) fn set_paint(&mut self, paint: Paint) {
+        self.paint = Some(paint);
     }
 
     /// The style as a Lua table that `Scene3D.groundMesh` accepts.
@@ -296,6 +316,7 @@ impl Checked {
 /// The color of the paint over a world point, where it is opaque enough
 /// for `groundMesh` to draw it: alpha of at least one half.
 fn painted(paint: &Paint, grid: &Grid, x: f64, z: f64) -> Option<Rgb> {
+    let paint = &paint.image;
     let span = [
         grid.cells[0] as f64 * grid.spacing,
         grid.cells[1] as f64 * grid.spacing,
@@ -657,10 +678,12 @@ mod tests {
             })
             .collect();
         Paint {
-            path: PathBuf::new(),
-            width: opaque.len(),
-            height: 1,
-            rgba,
+            path: None,
+            image: Image {
+                width: opaque.len(),
+                height: 1,
+                rgba,
+            },
         }
     }
 
