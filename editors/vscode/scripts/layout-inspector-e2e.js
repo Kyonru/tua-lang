@@ -109,6 +109,14 @@ end
   entry.connection.layout("select", root.id);
   await until("card size", () => sample()?.detail?.width?.required === 432);
   assert.equal(sample().detail.width.shortfall, 64);
+  assert.equal(entry.connection.layout("gap", root.id, -1), false);
+  const gap = sample().detail.gap;
+  entry.connection.layout("gap", root.id, gap + 4);
+  entry.connection.layout("padding", root.id, 7);
+  await until("group trial", () => sample()?.detail?.gap === gap + 4 && sample().detail.top === 7);
+  assert.equal(sample().detail.inner.width, sample().detail.target.width - 14);
+  entry.connection.layout("reset", root.id);
+  await until("group reset", () => !sample()?.detail?.changes && sample()?.detail?.gap === gap);
   entry.connection.layout("open", root.id);
   await until("expand", () => sample()?.rows.size === 3);
   const destination = [...sample().rows.values()].find(row => row.origin?.name === "destination");

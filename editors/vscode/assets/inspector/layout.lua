@@ -24,7 +24,11 @@ local function trackSite(info)
 end
 local serial, frame, picked = 0, 0, 0
 local selected, picking, installed, pickLimited = nil, false, false, false
-local request, override
+local directory = ...
+local trials = assert(loadfile(directory .. "/trials.lua"))(records, nodes, function()
+  M.changed = true
+end)
+local request, hover
 local guides = 134
 local waiting = weak("k")
 local maxRoots, maxRows, maxDepth, maxVisits = 16, 80, 24, 512
@@ -135,21 +139,6 @@ if love and love.filesystem and love.data and debug and debug.getinfo and loadst
   end
 end
 
--- A successful game write owns the axis, even when it happens to assign
--- the trial width. Inspector writes call the recorded setter directly.
-local function gameSetter(method)
-  return function(node, ...)
-    local record = records[node]
-    record[method](node, ...)
-    if override and override.id == record.id then
-      override = nil
-      M.changed = true
-    end
-  end
-end
-local setWidth = gameSetter("setWidth")
-local setConstraints = gameSetter("setConstraints")
-
 local function constructor(fn, kind)
   return function(...)
     local node = fn(...)
@@ -170,18 +159,11 @@ local function constructor(fn, kind)
         site = trackSite(info),
         line = info.currentline,
         arrange = node.arrange,
-        setWidth = node.setWidth,
-        setConstraints = node.setConstraints,
         stats = {},
       }
       nodes[serial] = node
       node.arrange = arrange
-      if node.setWidth then
-        node.setWidth = setWidth
-      end
-      if node.setConstraints then
-        node.setConstraints = setConstraints
-      end
+      trials.wrap(node, records[node])
     end
     return node
   end
@@ -266,13 +248,6 @@ local function reloadStamp()
   end
 end
 
-local function activeChange()
-  local node = override and nodes[override.id]
-  if node and node.weightX == 0 and node.minWidth == override.value and node.maxWidth == override.value then
-    return node
-  end
-end
-
 local function rearrange(node)
   local root = node
   while root.parent do
@@ -285,44 +260,11 @@ local function rearrange(node)
 end
 
 local function restore()
-  local node = activeChange()
-  local old = override
-  override = nil
+  hover = nil
+  local node = trials.restore()
   if node then
-    records[node].setWidth(node, old.size, old.minimum, old.maximum)
     pcall(rearrange, node)
   end
-end
-
-local function tryWidth(node, id, value)
-  if selected ~= id or not node or not pathTo(node) or not node.setWidth
-    or not value or value < 0 or value > 65535 or value % 1 ~= 0 then
-    return false
-  end
-  if not activeChange() then
-    local facts = node:describe()
-    if not facts then
-      return false
-    end
-    local axis = facts.width
-    override = {
-      id = id,
-      size = axis.mode == "fill" and { weight = axis.weight } or axis.mode == "fit" and "fit" or axis.minimum,
-      minimum = axis.minimum,
-      maximum = axis.maximum,
-      original = axis.assigned,
-      mode = axis.mode,
-      stamp = reloadStamp(),
-      main = package.loaded.main,
-    }
-  end
-  override.value = value
-  records[node].setWidth(node, value)
-  if not pcall(rearrange, node) then
-    restore()
-    M.editError = true
-  end
-  return true
 end
 
 function M.reset()
@@ -337,9 +279,23 @@ end
 function M.command(action, id, value)
   local node = nodes[id]
   M.editError = false
-  if action == "width" then
-    return tryWidth(node, id, value)
-  elseif action == "reset" and override and override.id == id then
+  if action == "hover" then
+    if id == selected and (value == 0 or value == 1 or value == 2 or value == 4 or value == 8 or value == 64 or value == 256) then
+      hover = value > 0 and value or nil
+    end
+    return false
+  elseif value ~= nil then
+    if selected ~= id or not pathTo(node) then
+      return false
+    end
+    if not trials.edit(node, id, action, value, reloadStamp) then
+      M.editError = true
+    elseif not pcall(rearrange, node) then
+      restore()
+      M.editError = true
+    end
+    return true
+  elseif action == "reset" and trials.current() and trials.current().id == id then
     restore()
     return true
   end
@@ -390,14 +346,18 @@ local function details(node, root)
     return
   end
   local shown, clip = presentation(node)
+  local changes = trials.current() and trials.current().before
+  local width = changes and changes.width
   return {
     target = rectangle(bounds),
     unique = sites[records[node].site] == 1,
     editable = type(node.setWidth) == "function",
     editError = M.editError,
-    original = override and override.original,
-    originalMode = override and override.mode,
-    temporary = override and override.value,
+    changes = changes,
+    inner = rectangle(facts.inner),
+    original = width and width.assigned,
+    originalMode = width and width.mode,
+    temporary = width and facts.width.mode == "fixed" and facts.width.minimum or nil,
     presented = shown,
     clip = clip,
     availableWidth = facts.width.available,
@@ -431,6 +391,7 @@ function M.snapshot()
   -- A parent may be invalidated between frames. Wait for the next
   -- arrangement without exposing stale geometry or losing the selection.
   if not path and selected and not pathTo(nodes[selected], true) then
+    hover = nil
     selected = nil
   end
   local rows, seen, visits, limited = {}, {}, 0, refreshRoots()
@@ -613,6 +574,9 @@ local function pick(x, y)
 end
 
 local function enabled(flag)
+  if hover and flag ~= 128 then
+    return hover == flag
+  end
   return guides % (flag * 2) >= flag
 end
 
@@ -663,8 +627,22 @@ local function outline(g, node)
     g.rectangle("fill", r.x, r.y, r.width, r.height)
     stroke(r.x, r.y, r.width, r.height, 0.12, 0.78, 1)
   end
-  if enabled(4) and info and node.top + node.left + node.right + node.bottom > 0 then
+  if hover == 256 and info then
     local inner = info.inner
+    g.setColor(0.12, 0.78, 1, 0.32)
+    g.rectangle("fill", inner.x + dx, inner.y + dy, inner.width, inner.height)
+    stroke(inner.x + dx, inner.y + dy, inner.width, inner.height, 0.12, 0.78, 1)
+  end
+  if enabled(4) and info and (hover == 4 or node.top + node.left + node.right + node.bottom > 0) then
+    local inner = info.inner
+    if hover == 4 then
+      local x, y = inner.x + dx, inner.y + dy
+      g.setColor(1, 0.76, 0.2, 0.42)
+      g.rectangle("fill", r.x, r.y, r.width, y - r.y)
+      g.rectangle("fill", r.x, y + inner.height, r.width, r.y + r.height - y - inner.height)
+      g.rectangle("fill", r.x, y, x - r.x, inner.height)
+      g.rectangle("fill", x + inner.width, y, r.x + r.width - x - inner.width, inner.height)
+    end
     stroke(inner.x + dx, inner.y + dy, inner.width, inner.height, 1, 0.76, 0.2)
   end
   if enabled(8) and node.gap > 0 and node.children then
@@ -764,7 +742,8 @@ end
 
 function M.frame()
   frame = frame + 1
-  if override and (not activeChange() or not pathTo(nodes[override.id], true)
+  local override = trials.current()
+  if override and (not pathTo(nodes[override.id], true)
     or package.loaded.main ~= override.main or reloadStamp() ~= override.stamp) then
     restore()
     M.changed = true

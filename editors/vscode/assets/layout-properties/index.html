@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{source}}; script-src {{source}};">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="{{css}}">
+  <title>Layout Properties</title>
+</head>
+<body>
+  <p id="empty" role="status">Select a box in the Runtime Inspector.</p>
+  <main hidden>
+    <header>
+      <div id="crumb"></div>
+      <div class="row"><h1 id="name"></h1><button class="link" id="source"></button></div>
+      <div class="row muted"><span id="kind"></span><span id="position"></span></div>
+    </header>
+    <div class="row tabs" role="tablist" aria-label="Layout details">
+      <button role="tab" aria-selected="true" aria-controls="properties">Properties</button>
+      <button role="tab" aria-selected="false" aria-controls="computed" tabindex="-1">Computed</button>
+    </div>
+    <section id="model" aria-label="Box model">
+      <div class="row heading"><h2>Box model</h2><button class="link" id="guides">Guides…</button></div>
+      <div class="slot layer" data-guide="1">
+        <div class="row legend"><span>Available</span><span id="available"></span></div>
+        <div class="pad layer" data-guide="4">
+          <span class="legend">Padding</span>
+          <button id="top"></button><button id="left"></button>
+          <div class="bounds layer" data-guide="256">
+            <span class="legend">Content</span><strong id="content"></strong>
+          </div>
+          <button id="right"></button><button id="bottom"></button>
+        </div>
+      </div>
+      <div class="row caption" data-guide="2"><span>Assigned</span><strong id="assigned"></strong></div>
+      <div id="warning" data-guide="64" role="status" hidden></div>
+    </section>
+    <div id="properties" role="tabpanel">
+      <section>
+        <div class="row heading"><h2>Size</h2><span class="muted" id="units">px · × weight</span></div>
+        <div id="axes"></div>
+      </section>
+      <section>
+        <div class="row heading"><h2>Spacing</h2>
+          <label class="muted"><input type="checkbox" id="link"> Link sides</label>
+        </div>
+        <div id="padding"></div>
+        <div id="gap" data-guide="8"></div>
+      </section>
+    </div>
+    <section id="computed" role="tabpanel" hidden>
+      <table>
+        <thead><tr><th scope="col">Size · px</th><th scope="col">Width</th><th scope="col">Height</th></tr></thead>
+        <tbody id="metrics"></tbody>
+      </table>
+      <p id="reasonWidth"></p><p id="reasonHeight"></p>
+      <dl id="details"></dl>
+    </section>
+    <footer hidden>
+      <p id="feedback" role="status"></p>
+      <div class="row"><button id="reset">Reset</button><button id="apply">Apply to source…</button></div>
+    </footer>
+  </main>
+  <script src="{{js}}"></script>
+</body>
+</html>

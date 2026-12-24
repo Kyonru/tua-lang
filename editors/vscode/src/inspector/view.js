@@ -209,6 +209,7 @@ function registerRuntimeInspector(context, activity) {
       entry.connection?.layout(action, id);
     }
   }
+  const properties = require("./layout-properties").registerProperties(vscode, context, () => tree.entry(), layoutAction);
   tree.requestLayout = layoutAction;
   const refresh = (updateTree = true) => {
     const fresh = [...sessions.entries.values()].find(item => item.layouts && !item.focused && item.session.active);
@@ -230,10 +231,11 @@ function registerRuntimeInspector(context, activity) {
     } else view.message = enabled() ? (options().categories.length ? "Launch a Tua run to inspect live runtime objects." : "No inspection categories selected. Use Configure Runtime Inspection.") : undefined;
     const sample = entry?.snapshot?.layouts;
     if (entry) {
-      const canApply = sample?.detail?.temporary != null && singlePlayer(entry) && edits.available(sample?.rows.get(sample.selected)?.origin, sample?.detail);
-      if (canApply !== entry.canApplyWidth) updateTree = true;
-      entry.canApplyWidth = canApply;
+      const canApply = !!sample?.detail && singlePlayer(entry) && edits.available(sample?.rows.get(sample.selected)?.origin, sample?.detail);
+      if (canApply !== entry.canApplyLayout) updateTree = true;
+      entry.canApplyLayout = canApply;
     }
+    properties.update();
     if (updateTree) tree.changed.fire();
     if (sample && entry.layouts && revealed !== entry) {
       revealed = entry;
@@ -243,6 +245,7 @@ function registerRuntimeInspector(context, activity) {
     const selection = nextState.canControl && sample?.selected
       ? `${entry.session.id}:${entry.connectionGeneration}:${sample.selected}:${sample.picked}` : undefined;
     if (selection && selection !== lastSelection) {
+      if (sample.detail?.target) properties.reveal();
       const group = layoutGroup(entry, "inspector:" + entry.session.id);
       const node = findLayout(group, sample.selected);
       if (node) void view.reveal(node, { expand: true, select: true, focus: false }).then(undefined, () => {});
@@ -257,7 +260,7 @@ function registerRuntimeInspector(context, activity) {
     if (!value) sessions.disconnectAll();
     refresh();
   };
-  const disposables = [tree, view, sessions, edits, sessions.subscribe(refresh),
+  const disposables = [tree, view, sessions, edits, properties, sessions.subscribe(refresh),
     vscode.commands.registerCommand("tua.inspector.layout", layoutAction),
     view.onDidChangeVisibility(({ visible }) => {
       const entry = tree.entry();

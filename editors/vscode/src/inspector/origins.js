@@ -95,28 +95,61 @@ function currentOrigin(origin, text, exact = false) {
 
 // Limit write-back to a direct local with a simple literal table. This is
 // a textual edit guard. Built-in identity is confirmed by the language server.
-function literalWidth(origin, text, data) {
+function proposals(data) {
+  if (!data?.changes) return { width: [data?.original, data?.temporary, data?.originalMode === "fixed"] };
+  const result = {};
+  for (const field of Object.keys(data.changes)) {
+    const old = data.changes[field];
+    if (field === "width" || field === "height") {
+      const axis = data[field];
+      result[field] = [old?.minimum, axis?.minimum, old?.mode === "fixed" && axis?.mode === "fixed"];
+    } else if (field === "padding") {
+      const uniform = p => p && p.left === p.right && p.top === p.bottom && p.left === p.top;
+      result.padding = [old?.left, data.left, uniform(old) && uniform(data)];
+    } else if (field === "gap") {
+      result.gap = [old?.value, data.gap, true];
+    } else return;
+  }
+  return result;
+}
+
+// Review all changed fields together. Never silently persist part of a trial.
+function literalEdits(origin, text, data) {
   if (!origin?.name || origin.generated || origin.hotReload || origin.ambiguous || !data?.unique ||
-      data.originalMode !== "fixed" || !Number.isInteger(data.temporary) ||
-      data.temporary < 0 || data.temporary > 65535 || data.temporary === data.original ||
       !revisions.has(origin) || !currentOrigin(origin, text, true)) return;
   const line = text.split(/\r?\n/)[origin.line - 1];
   const call = /^(\s*local\s+(\w+)\s*=\s*Layout\.(\w+)\s*\(\s*\{)([^{}]*)\}\s*\)\s*$/.exec(line);
   if (!call || call[2] !== origin.name || call[3] !== origin.constructorName) return;
-  const fields = call[4].split(",");
-  let column = call[1].length, literal;
-  for (const field of fields) {
+  const fields = new Map();
+  let column = call[1].length;
+  for (const field of call[4].split(",")) {
     const pair = /^(\s*(\w+)\s*=\s*)(\d+(?:\.\d+)?|true|false|"[A-Za-z]+")\s*$/.exec(field);
     if (!pair && field.trim()) return;
-    if (pair?.[2] === "width") {
-      if (literal || Number(pair[3]) !== data.original) return;
-      literal = { line: origin.line - 1, start: column + pair[1].length, length: pair[3].length,
-        member: call[1].lastIndexOf(".") + 1, value: String(data.temporary) };
+    if (pair) {
+      if (fields.has(pair[2])) return;
+      fields.set(pair[2], { start: column + pair[1].length, literal: pair[3] });
     }
-    if (pair?.[2] === "minWidth" || pair?.[2] === "maxWidth") return;
     column += field.length + 1;
   }
-  return literal;
+  const changes = proposals(data);
+  if (!changes) return;
+  const edits = [];
+  for (const [name, [previous, value, supported]] of Object.entries(changes)) {
+    if (!supported || !Number.isInteger(value) || value < 0 || value > 65535) return;
+    if (value === previous) continue;
+    const field = fields.get(name);
+    if (!field || Number(field.literal) !== previous) return;
+    const axis = name === "width" ? "Width" : name === "height" ? "Height" : undefined;
+    if (axis && (fields.has("min" + axis) || fields.has("max" + axis))) return;
+    edits.push({ name, previous, line: origin.line - 1, start: field.start, length: field.literal.length,
+      member: call[1].lastIndexOf(".") + 1, value: String(value) });
+  }
+  if (edits.length) return edits.sort((a, b) => b.start - a.start);
+}
+
+function literalWidth(origin, text, data) {
+  const edits = literalEdits(origin, text, data);
+  if (edits?.length === 1 && edits[0].name === "width") return edits[0];
 }
 
 function matchesLaunch(origin, document) {
@@ -222,4 +255,4 @@ class RuntimeOrigins {
     return result;
   }
 }
-module.exports = { RuntimeOrigins, bindingAtLine, maskSource, currentOrigin, literalWidth, matchesLaunch };
+module.exports = { RuntimeOrigins, bindingAtLine, maskSource, currentOrigin, literalWidth, literalEdits, proposals, matchesLaunch };

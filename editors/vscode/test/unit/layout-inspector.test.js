@@ -45,3 +45,32 @@ test("layout rows require a real parent and resolve origins locally", () => {
   assert.equal(findLayout(stale, 2).command, undefined);
   assert.equal(stale.children.length, 1);
 });
+
+test("properties follow selection, reject stale edits and keep source paths out of the page", () => {
+  const { properties, route } = require("../../src/inspector/layout-properties");
+  const origin = { name: "book", path: "/game/src/board.tua", file: "src/board.tua", line: 4 };
+  const rows = new Map([[1, { kind: "row", label: "hud" }], [2, { parent: 1, kind: "box", origin }]]);
+  const layouts = { rows, selected: 2, detail: { editable: true, target: { width: 144, height: 44 } } };
+  const sent = [];
+  const entry = { session: { id: "test", active: true }, options: { categories: ["layouts"] },
+    snapshot: { layouts }, connectionGeneration: 1, status: "connected",
+    connection: { layout: (...args) => sent.push(args) } };
+  const result = properties(entry);
+  assert.deepEqual(result.names, ["hud", "book"]);
+  assert.equal(result.source, "board.tua:4");
+  assert(!JSON.stringify(result).includes("/game"));
+  const trial = (field, value) => route(entry, { key: result.key, type: "trial", field, value });
+  trial("hover", 256);
+  trial("width", 190);
+  for (const pair of [["reset", 0], ["width\nstop", 1], ["fillWidth", 0], ["height", -1],
+    ["gap", 1.5], ["padding", 65536], ["hover", 3]]) trial(...pair);
+  route(entry, { key: result.key, type: "source", path: "/wrong" }, null, value => assert.equal(value, origin));
+  layouts.selected = 1;
+  trial("width", 120);
+  layouts.selected = 2;
+  entry.connectionGeneration++;
+  trial("width", 120);
+  entry.status = "disconnected";
+  assert.equal(properties(entry).status, "offline");
+  assert.deepEqual(sent, [["hover", 2, 256], ["width", 2, 190]]);
+});

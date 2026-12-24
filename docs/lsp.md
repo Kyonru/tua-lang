@@ -12,6 +12,8 @@ The optional [live Runtime Inspector](debugging/inspector.md#live-runtime-inspec
 separate development-only connection to the running game; it is not an LSP query.
 [Layout inspection](debugging/inspector.md#inspect-layouts) offers **Run with Layout Inspector** and **Inspect in running game** for checked local constructors. It lets you pick
 a node in the game, read its constraints and open its creation site.
+[Layout Properties](debugging/inspector.md#layout-properties) shows its box
+model, previews changes and offers a diff for eligible numeric literals.
 Opted-in stores can show [causal traces](debugging/inspector.md#causal-traces-in-the-runtime-inspector)
 grouped by root and parent with suppression reasons and stat provenance.
 

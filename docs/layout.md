@@ -783,6 +783,8 @@ to avoid keeping a node for every item.
 
 In VS Code or VSCodium, choose [Run with Layout Inspector](debugging/inspector.md#inspect-layouts)
 to pick a box in the game and see which constraint caused an overflow.
+[Layout Properties](debugging/inspector.md#layout-properties) follows the
+selection. Drag a value to try a different size, gap or padding in the game.
 
 To check one box after `root:arrange(viewport)`, call `node:describe()`.
 It returns `nil` for an unarranged node and never calls your measurement

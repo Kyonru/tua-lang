@@ -15,7 +15,7 @@ local categories = options.categories or {
 }
 local inspect = assert(loadfile(directory .. "/snapshot.lua"))()
 inspect.configure(options)
-local layouts = categories.layouts and assert(loadfile(directory .. "/layout.lua"))()
+local layouts = categories.layouts and assert(loadfile(directory .. "/layout.lua"))(directory)
 inspect.layouts = layouts
 local tick = assert(loadfile(directory .. "/transport.lua"))()(
   port, token, inspect.snapshot, options.updateInterval, layouts

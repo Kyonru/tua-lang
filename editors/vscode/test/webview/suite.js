@@ -29,9 +29,10 @@ const { renderProfileHtml } = require("../../src/profiler/view");
 
 async function run() {
   const extensionUri = vscode.Uri.file(path.resolve(__dirname, "../.."));
+  const propertiesDir = vscode.Uri.joinPath(extensionUri, "assets", "layout-properties");
   const panel = vscode.window.createWebviewPanel("tuaPreviewTest", "Tua Preview Test", vscode.ViewColumn.One, {
     enableScripts: true,
-    localResourceRoots: [vscode.Uri.file(path.join(__dirname, "../../../../examples/love/love-full/game/assets")), previewGraphRoot(extensionUri)],
+    localResourceRoots: [propertiesDir, vscode.Uri.file(path.join(__dirname, "../../../../examples/love/love-full/game/assets")), previewGraphRoot(extensionUri)],
   });
   const dialoguePreviewHtml = (webview, uri, preview, message, mock) =>
     renderDialoguePreviewHtml(webview, uri, preview, message, mock, previewGraphAssets(webview, extensionUri));
@@ -1015,6 +1016,25 @@ async function run() {
       await waitFor(() => evaluate(`document.body.classList.contains(${JSON.stringify(className)})`), theme + " theme");
       await screenshot(className);
     }
+    const { propertiesHtml } = require("../../src/inspector/layout-properties");
+    await load(propertiesHtml(vscode, panel.webview, propertiesDir), "Layout Properties");
+    const axis = { mode: "fixed", assigned: 144, required: 160, requested: 144, available: 300, shortfall: 16, limit: "fixed" };
+    const box = { width: 144, height: 44, x: 4, y: 9 };
+    await panel.webview.postMessage({
+      key: "selection", names: ["desk", "book"], kind: "box", source: "board.tua:4",
+      detail: { target: box, inner: box, width: axis, height: { ...axis, assigned: 44, shortfall: 0 },
+        top: 0, right: 0, bottom: 0, left: 0, editable: true },
+    });
+    await waitFor(() => evaluate("document.querySelector('#name').textContent === 'book'"), "layout selection");
+    assert.equal(await evaluate("document.querySelector('#warning').textContent"), "Width short by 16 px");
+    await evaluate(`document.querySelector('input[aria-label="Width"]').dispatchEvent(new KeyboardEvent('keydown', {key: "ArrowUp", shiftKey: true}))`);
+    await waitFor(() => messages.some(m => m.key === "selection" && m.field === "width" && m.value === 154), "width scrub");
+    await evaluate("document.querySelector('[aria-controls=computed]').click()");
+    assert.equal(await evaluate("document.querySelector('#computed').hidden"), false);
+    await evaluate("document.querySelector('#top').click()");
+    assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Top padding");
+    await panel.webview.postMessage({ status: "offline" });
+    await waitFor(() => evaluate("document.querySelector('main').hidden"), "disconnect clears controls");
     assert.deepEqual(browser.errors, [], "preview scripts must not throw");
     console.log("Preview webviews passed: animation, graphs, localization, profiler heatmap, error recovery, focus, and selection persistence.");
   } finally {

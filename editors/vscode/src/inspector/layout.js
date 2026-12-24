@@ -135,11 +135,13 @@ function layoutGroup(entry, prefix) {
       const description = temporary ? number(data.original) + " " + data.originalMode + " → " + number(data.temporary) + " px" : "This run only";
       item.children.push({ id: id + "/widthEdit", label: temporary ? "Temporary width" : "Try width…", icon: "edit",
         description, command: "tua.inspector.layout", arguments: [key, "width", row.id] });
-      if (temporary) item.children.push({ id: id + "/reset", label: "Reset width", icon: "discard",
+      const changed = temporary || data.changes;
+      const widthOnly = !data.changes || (data.changes.width && Object.keys(data.changes).length === 1);
+      if (changed) item.children.push({ id: id + "/reset", label: widthOnly ? "Reset width" : "Reset changes", icon: "discard",
         command: "tua.inspector.layout", arguments: [key, "reset", row.id] });
-      if (temporary && entry.canApplyWidth) item.children.push({ id: id + "/apply", label: "Apply to source…",
+      if (changed && entry.canApplyLayout) item.children.push({ id: id + "/apply", label: "Apply to source…",
         icon: "diff", command: "tua.inspector.layout", arguments: [key, "apply", row.id] });
-      if (data.editError) item.children.push({ id: id + "/failed", label: "Measurement failed · width restored", icon: "warning" });
+      if (data.editError) item.children.push({ id: id + "/failed", label: "Layout change rejected", icon: "warning" });
     }
     if (selected && row.scrollOnly) item.children = item.children.filter(child => child.id !== id + "/Y");
     if (live) {

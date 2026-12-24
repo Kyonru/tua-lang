@@ -145,6 +145,30 @@ including collapsed branches. For a larger scene use **Pick in game**.
 A rectangle has no retained tree. Construct a box or group and call
 `root:arrange(viewport)` before inspecting it.
 
+### Edit a box in Layout Properties {#layout-properties}
+
+Pick **Stamps** in [Moonpost](../layout.md#run-moonpost). **Layout Properties**
+opens in the secondary sidebar on supported editors. Use **Tua: Open Layout
+Properties** to bring it back. Keep **Runtime Inspector** visible while editing.
+
+1. Check the name `book` and the source link to `board.tua`. Hover over the
+   diagram to highlight the slot, padding or content in the game. Hover over
+   **Assigned** to see the whole box. Move away to restore your usual guides.
+2. Drag the **Width** number from 144 to 200 or double-click it, type `200`
+   and press Enter. Arrow keys adjust by one. Hold Shift for steps of ten.
+   Use **Reset** to undo all trials on this box.
+3. Select a group such as `hud` to change its **Gap**. Uncheck **Link sides**
+   to edit one padding edge. A box with no children may draw exactly as before
+   if the game draws against its full bounds. Check the inner **Content** size.
+4. In **Computed**, compare required, preferred, available and assigned
+   sizes. A red shortfall shows how much room is missing. Hover over the
+   warning to locate it in the game.
+
+**Fixed** uses pixels. **Fill** shares space by weight. **Fit** uses measured
+content. Expand **Limits** on a flexible axis to try a minimum or maximum.
+Unchecking a limit removes it for the trial. Trials accept whole numbers up
+to 65535, with a minimum of one for weights and zero for pixel values.
+
 ### Diagnose a narrow card
 
 Open the [layout playground](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/layout-playground).
@@ -189,14 +213,14 @@ Select the playground's `image` box and choose **Try width…**. Enter
 `100` to give the destination 24 more pixels. **Temporary width** shows
 the original assigned width, sizing mode and trial value. **Reset width**
 restores the mode and both limits. Width trials accept whole numbers from
-0 to 65535. Only explicit edits and their resets trigger an extra arrangement.
+0 to 65535.
 
-One trial is active per player. Selecting a different box, clearing the
-selection, hiding the inspector, disconnecting or reloading discards it.
-A successful game call to `setWidth` or `setConstraints` takes precedence,
-even if it assigns the trial width. Changing padding or height keeps the trial. A trial never writes source.
-Try a single width first. Adjusting a gap changes many children, and hiding
-the inspected box would remove the very control needed to reset it.
+Each player can have several temporary changes on one box. Selecting another
+box, clearing the selection, hiding Runtime Inspector, disconnecting or
+reloading discards them. Game calls take precedence even if they assign
+the same value. For example, `setWidth` takes back the width alone,
+`setConstraints` takes back both axes and `setPadding` takes back all four sides.
+Only explicit edits and resets trigger an extra arrangement.
 
 ### Review a change in source
 
@@ -206,11 +230,14 @@ source**. The editor makes one undoable change in the buffer. Save and
 rerun to use it in a fresh game. Reset only affects the current player.
 
 This action needs a current map and a single inspected player. If a module
-loads from a different build during a run, restart to refresh its source links. It accepts
-a direct, one-line local constructor with a literal width, simple scalar
-fields and no width limits. Repeated sites, computed expressions, changed
-documents and ambiguous mappings stay read-only. The editor checks the
-built-in definition again before applying.
+loads from a different build during a run, restart to refresh its source links.
+
+The editor can replace existing numeric literals for fixed width, fixed height,
+uniform padding and gap in a one-line local constructor with simple scalar
+fields. An axis with explicit limits stays read-only. Every changed field
+must qualify for the same diff. Mode changes, individual padding edges,
+repeated sites, computed expressions, changed documents and ambiguous mappings
+stay preview-only. The editor checks the built-in definition again before applying.
 
 ### Compare responsive layouts
 

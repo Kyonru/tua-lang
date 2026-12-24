@@ -93,6 +93,16 @@ test("write-back requires a unique mapped width literal, current source and unch
     const text = "local image = Layout.box({ width = " + width + " })";
     assert.equal(literalWidth(mapped(text), text, data), undefined);
   }
+  const { literalEdits } = require("../../src/inspector/origins");
+  const multiple = "local image = Layout.box({ width = 124, height = 80, padding = 6 })";
+  const multiOrigin = mapped(multiple);
+  const before = { width: { mode: "fixed", minimum: 124 }, height: { mode: "fixed", minimum: 80 },
+    padding: { top: 6, left: 6, bottom: 6, right: 6 } };
+  const next = { unique: true, changes: before, width: { mode: "fixed", minimum: 90 },
+    height: { mode: "fixed", minimum: 50 }, top: 9, left: 9, bottom: 9, right: 9 };
+  assert.deepEqual(literalEdits(multiOrigin, multiple, next).map(e => e.name), ["padding", "height", "width"]);
+  assert.equal(literalEdits(multiOrigin, multiple, { ...next, left: 8 }), undefined);
+  assert.equal(literalEdits(multiOrigin, multiple, { ...next, height: { mode: "fit" } }), undefined);
   const text = "local image = Layout.box({ width = 124 })";
   const origin = mapped(text);
   assert.equal(literalWidth(origin, "-- edit\n" + text, data), undefined);

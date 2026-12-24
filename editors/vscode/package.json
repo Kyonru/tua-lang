@@ -1567,6 +1567,12 @@
         "icon": "$(debug-disconnect)"
       },
       {
+        "command": "tua.inspector.properties",
+        "title": "Open Layout Properties",
+        "category": "Tua",
+        "icon": "$(settings)"
+      },
+      {
         "command": "tua.inspector.open",
         "title": "Open Runtime Inspector",
         "category": "Tua",
@@ -1829,6 +1835,15 @@
           "id": "tua.inspector",
           "name": "Runtime Inspector",
           "visibility": "collapsed"
+        }
+      ],
+      "tua-layout": [
+        {
+          "id": "tua.layoutProperties",
+          "name": "Layout Properties",
+          "type": "webview",
+          "icon": "assets/logo.svg",
+          "when": "tua.hasProject"
         }
       ],
       "tua-console": [
@@ -2733,6 +2748,13 @@
       }
     ],
     "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "tua-layout",
+          "title": "Layout Properties",
+          "icon": "assets/logo.svg"
+        }
+      ],
       "activitybar": [
         {
           "id": "tua",
