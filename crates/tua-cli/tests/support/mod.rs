@@ -41,11 +41,18 @@ impl TempDir {
             .duration_since(UNIX_EPOCH)
             .expect("system clock should be after Unix epoch")
             .as_nanos();
-        let path = env::temp_dir().join(format!("tua-{name}-{}-{unique}", process::id()));
-
-        fs::create_dir_all(&path).expect("failed to create temp dir");
-
-        Self { path }
+        // Parallel tests can observe the same clock tick. Claim the directory
+        // exclusively so one fixture's Drop cannot remove another's files.
+        for attempt in 0..100 {
+            let path =
+                env::temp_dir().join(format!("tua-{name}-{}-{unique}-{attempt}", process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self { path },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("failed to create temp dir {}: {error}", path.display()),
+            }
+        }
+        panic!("could not allocate a unique temp dir for {name}")
     }
 
     pub fn path(&self) -> &Path {
