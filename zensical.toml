@@ -216,6 +216,7 @@ nav = [
       { "5. Import a static Kenney model" = "tutorials/courtyard-3d/import-static-models.md" },
       { "6. Animate an imported enemy" = "tutorials/courtyard-3d/animate-an-imported-enemy.md" },
     ] },
+    { "Build a walkable island from a height map" = "tutorials/height-map-island.md" },
   ] },
   { "Project" = [
     { "Overview" = "project/index.md" },

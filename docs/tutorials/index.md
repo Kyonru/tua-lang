@@ -4,8 +4,9 @@ icon: lucide/graduation-cap
 
 # Tutorials
 
-Build a complete arena game, write a playable conversation, or create a 3D
-courtyard. Each tutorial starts with a small runnable project.
+Build a complete arena game, write a playable conversation, create a 3D
+courtyard, or walk on an island shaped from a height map. Each tutorial starts
+with a small runnable project.
 
 ## Set up your terminal
 
@@ -61,6 +62,13 @@ standalone introduction needs no shooter or arena setup. Continue to the
 a jumping character, first- and third-person views, and an enemy that reroutes
 when you close a gate. Finish by importing a static Kenney crate and animating
 the enemy with the imported figurine's clips.
+
+## Walk on an island shaped from a height map
+
+[Shape an island from a grayscale image](height-map-island.md), place its trees
+and rocks in LDtk, and walk a hiker over it with a follow camera. The sea washes
+up the beaches, a tree moved in LDtk moves in the running game, and large
+pixels with a tilt-shift blur make the island look like a small model.
 
 See [Quickstart](../getting-started/quickstart.md) for the first steps with Tua. Feature reference
 pages cover the full APIs.

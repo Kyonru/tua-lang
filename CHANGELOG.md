@@ -133,6 +133,10 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
   the pipeline in `tua.toml`. `--terrain` adds a starter island height map,
   ground colors and water, and shows the island's preview behind the LDtk
   level.
+- Follow the height-map island tutorial from `tua level new` to a walkable
+  island: low-poly trees and rocks placed in LDtk, a hiker with a follow
+  camera, trees that move while `tua dev` runs, and a pixel view with
+  tilt-shift.
 - A generated level module has a `placed` record with one field for each
   prefab key the manifest maps to, placed or not. `level.placed.tree` fails
   the type check when the key is misspelled, and the editor completes the
