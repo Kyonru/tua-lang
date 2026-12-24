@@ -1,4 +1,5 @@
 "use strict";
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const HELPERS = { stores: ["store", "__tua_store"], pools: ["objectPool", "__tua_object_pool"], signals: ["signal", "__tua_signal", "new"], states: ["stateMachine", "__tua_state_machine", "create"], ecs: ["world"], inputs: ["input", "__tua_input"], audio: ["audioSystem", "__tua_audio_system"] };
@@ -55,7 +56,56 @@ function bindingAtLine(source, line, kind, constructor) {
   return result;
 }
 
+// Keep original text local to the extension. Never put source into tree arguments.
+const revisions = new WeakMap();
+const digest = text => createHash("sha256").update(text).digest("hex");
+
+function currentOrigin(origin, text, exact = false) {
+  if (!revisions.has(origin)) return origin;
+  const original = revisions.get(origin);
+  if (original == null) return;
+  if (original === text) return origin;
+  if (exact || !origin.name) return;
+  // Permit an unchanged, unique declaration shifted by inserted/deleted lines.
+  // Don't guess through an edited line, duplicate binding, or masked comment.
+  const before = original.split(/\r?\n/), after = text.split(/\r?\n/);
+  const declaration = before[origin.line - 1];
+  const index = after.indexOf(declaration);
+  if (index < 0 || after.lastIndexOf(declaration) !== index ||
+      before.indexOf(declaration) !== before.lastIndexOf(declaration)) return;
+  const binding = bindingAtLine(text, index + 1, "layouts", origin.constructorName);
+  if (binding?.name === origin.name && binding.line === index + 1) return { ...origin, ...binding };
+}
+
 class RuntimeOrigins {
+  capture(entry) {
+    const files = new Map();
+    let remaining = 8 * 1024 * 1024, visits = 2048;
+    const collect = directory => {
+      for (const file of fs.readdirSync(directory, { withFileTypes: true })) {
+        if (--visits < 0 || remaining <= 0) return;
+        const name = path.join(directory, file.name);
+        if (file.isDirectory()) collect(name);
+        if (!file.isFile() || !name.endsWith(".lua.map.json")) continue;
+        try {
+          const generated = name.slice(0, -9);
+          const size = fs.statSync(name).size;
+          if (size > remaining) continue;
+          remaining -= size;
+          const map = this.readMap(generated);
+          if (!map?.sourcePath || !inside(fs.realpathSync(entry.session.cwd), fs.realpathSync(map.sourcePath))) continue;
+          const bytes = fs.statSync(map.sourcePath).size;
+          if (bytes > remaining || bytes > 2 * 1024 * 1024) continue;
+          remaining -= bytes;
+          const text = fs.readFileSync(map.sourcePath, "utf8");
+          if (map.sourceHash && digest(text) === map.sourceHash) files.set(generated, { map, text });
+        } catch { /* Incomplete maps stay unavailable. */ }
+      }
+    };
+    try { collect(entry.outputDirectory); } catch { /* Running without source links is safe. */ }
+    entry.layoutFiles = files;
+  }
+
   constructor(readMap = () => undefined) { this.readMap = readMap; this.cache = new WeakMap(); }
   describe(entry, object) {
     if (!entry.outputDirectory || typeof object.source !== "string" || !object.source.startsWith("@") || !Number.isSafeInteger(object.line) || object.line < 1) return undefined;
@@ -75,20 +125,29 @@ class RuntimeOrigins {
       }
       if (!inside(entry.outputDirectory, generated) || !generated.endsWith(".lua")) return undefined;
       let file = generated, line = object.line, mapped = false;
-      const map = this.readMap(generated);
+      const layout = object.kind === "layouts";
+      const captured = layout && entry.layoutFiles?.get(generated);
+      const map = captured?.map || this.readMap(generated);
       const mapping = map?.lineMappings?.find(item => item.generatedLine === object.line);
       if (mapping && map.sourcePath && inside(entry.session.cwd, map.sourcePath) && fs.existsSync(map.sourcePath)) {
         file = map.sourcePath; line = mapping.sourceLine; mapped = true;
       }
       if (!Number.isSafeInteger(line) || line < 1 || fs.statSync(file).size > 2 * 1024 * 1024) return undefined;
-      const text = fs.readFileSync(file, "utf8");
+      const text = captured?.text ?? fs.readFileSync(file, "utf8");
       if (line > text.split("\n").length) return undefined;
       const binding = bindingAtLine(text, line, object.kind, object.constructor);
       result = { path: file, line: binding?.line || line, character: binding?.character || 0,
         name: binding?.name, generated: !mapped, file: path.relative(entry.session.cwd || entry.outputDirectory, file) };
+      if (layout) {
+        const known = !mapped || (entry.layoutFiles ? captured : map.sourceHash === digest(text));
+        const sameLine = maskSource(text).split("\n")[line - 1].match(/\bLayout\s*\.\s*\w+\s*[({]/g);
+        result.constructorName = object.constructor;
+        result.ambiguous = sameLine?.length > 1;
+        revisions.set(result, known && !result.ambiguous ? text : null);
+      }
     } catch { /* Missing maps or sources must not interrupt live inspection. */ }
     cache.objects.set(key, result);
     return result;
   }
 }
-module.exports = { RuntimeOrigins, bindingAtLine, maskSource };
+module.exports = { RuntimeOrigins, bindingAtLine, maskSource, currentOrigin };

@@ -82,6 +82,7 @@ export type LayoutNode = {
   read visible: boolean,
   arrange: (self: LayoutNode, viewport: LayoutRect, stats: LayoutStats?) -> boolean,
   setConstraints: (self: LayoutNode, constraints: LayoutConstraints) -> (),
+  describe: (self: LayoutNode) -> LayoutEntry?,
   invalidate: (self: LayoutNode) -> (),
   setVisible: (self: LayoutNode, visible: boolean) -> (),
 }
@@ -92,6 +93,10 @@ export type LayoutAxisInfo = {
   read weight: number,
   read requested: number,
   read available: number,
+  read required: number,
+  read assigned: number,
+  read shortfall: number,
+  read limit: "available" | "fixed" | "maximum" | "share" | "assigned",
 }
 export type LayoutEntry = {
   read node: LayoutNode,

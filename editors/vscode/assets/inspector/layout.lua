@@ -196,56 +196,36 @@ function M.command(action, id)
   return true
 end
 
--- Availability follows the same sibling reservation as Layout.inspect.
 local function details(node, root)
   local record, bounds = records[root], node.bounds
-  local p = node.parent
-  local w, h = root.viewWidth, root.viewHeight
-  if p then
-    local inner = p.bounds:inset(p)
-    w, h = inner.width, inner.height
-    if p.kind == "row" then
-      w = math.max(0, w - (p.contentWidth - node.w))
-    elseif p.kind == "column" then
-      h = math.max(0, h - (p.contentHeight - node.h))
-    elseif p.kind == "grid" then
-      w, h = p.cellWidth, p.cellHeight
-    elseif p.itemWidth then
-      w, h = p.itemWidth, p.itemHeight
-    elseif p.kind == "wrap" then
-      w, h = math.min(w, node.share), node.lineHeight
-    end
-  end
-  local anchor = node.anchor or (p and p.align)
-  local ax, ay = anchor and anchor[1] or 0, anchor and anchor[2] or 0
-  if p and (p.kind == "row" or p.kind == "wrap") then
-    ax = 0
-  end
-  if p and p.kind == "column" then
-    ay = 0
+  local facts = node.describe and node:describe()
+  if not facts then
+    return
   end
   local shown, clip = presentation(node)
   return {
     target = rectangle(bounds),
     presented = shown,
     clip = clip,
-    availableWidth = w,
-    availableHeight = h,
+    availableWidth = facts.width.available,
+    availableHeight = facts.height.available,
+    width = facts.width,
+    height = facts.height,
     minWidth = node.minWidth,
     minHeight = node.minHeight,
     maxWidth = node.maxWidth < math.huge and node.maxWidth or nil,
     maxHeight = node.maxHeight < math.huge and node.maxHeight or nil,
     requestedWidth = node.w,
     requestedHeight = node.h,
-    overflowX = math.max(node.overflowX, node.w - w),
-    overflowY = math.max(node.overflowY, node.h - h),
+    overflowX = facts.width.shortfall,
+    overflowY = facts.height.shortfall,
     left = node.left,
     top = node.top,
     right = node.right,
     bottom = node.bottom,
     gap = node.gap,
-    anchorX = bounds.x + ax * bounds.width,
-    anchorY = bounds.y + ay * bounds.height,
+    anchorX = facts.anchorX,
+    anchorY = facts.anchorY,
     measured = record.measured,
     arranged = record.arranged,
     visited = record.visited,
@@ -282,6 +262,11 @@ function M.snapshot()
       width = box.width,
       height = box.height,
       fits = node.fits,
+      localOverflow = node.overflowX > 0 or node.overflowY > 0,
+      virtual = node.virtual and node.count or nil,
+      scroll = node.virtual and node.kind == "grid" and node:scrollLimit() or nil,
+      scrollOnly = node.virtual and node.kind == "grid" and node.overflowX == 0
+        and node.overflowY > 0 and node.overflowY <= node:scrollLimit(),
       count = node.children and #node.children or 0,
       loaded = expanded[node] == true,
     }

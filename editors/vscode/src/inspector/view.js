@@ -4,7 +4,7 @@ const vscode = require("vscode");
 const { normalizeOptions, CATEGORIES } = require("./options");
 const { InspectorSessions } = require("./sessions");
 const { matchingInstances } = require("../editor/declaration-target");
-const { RuntimeOrigins } = require("./origins");
+const { RuntimeOrigins, currentOrigin } = require("./origins");
 const { loadSourceMapForGeneratedPath } = require("../editor/source-maps");
 const { valueNodes, storeNodes, presentObject } = require("./presentation");
 const { layoutGroup, findLayout } = require("./layout");
@@ -121,7 +121,7 @@ function registerRuntimeInspector(context, activity) {
   const enabled = () => vscode.workspace.isTrusted && vscode.workspace.getConfiguration("tua").get("runtimeInspector.enabled", false);
   const options = () => { const config = vscode.workspace.getConfiguration("tua"); return normalizeOptions({ categories: config.get("runtimeInspector.categories"), updateInterval: config.get("runtimeInspector.updateInterval", 500), storeHistory: config.get("runtimeInspector.storeHistory", false), dialogueHistory: config.get("runtimeInspector.dialogueHistory", false) }); };
   const origins = new RuntimeOrigins(loadSourceMapForGeneratedPath);
-  const sessions = new InspectorSessions({ activity, enabled, options, describeObject: (entry, object) => origins.describe(entry, object),
+  const sessions = new InspectorSessions({ activity, enabled, options, capture: entry => origins.capture(entry), describeObject: (entry, object) => origins.describe(entry, object),
     assetsDirectory: path.join(context.extensionPath, "assets", "inspector"),
     reportError: message => vscode.window.showWarningMessage(message),
   });
@@ -211,7 +211,9 @@ function registerRuntimeInspector(context, activity) {
       if (!node?.origin?.path || !Number.isSafeInteger(node.origin.line) || node.origin.line < 1) return;
       try {
         const document = await vscode.workspace.openTextDocument(vscode.Uri.file(node.origin.path));
-        const line = Math.min(node.origin.line - 1, document.lineCount - 1);
+        const location = currentOrigin(node.origin, document.getText());
+        if (!location) return vscode.window.showWarningMessage("Source changed since launch or the creation site is ambiguous. Run again with one constructor per line.");
+        const line = Math.min(location.line - 1, document.lineCount - 1);
         const character = Math.min(node.origin.character || 0, document.lineAt(line).text.length);
         await vscode.window.showTextDocument(document, { preview: true, selection: new vscode.Range(line, character, line, character) });
       } catch { await vscode.window.showInformationMessage("The creation source is no longer available. Start a new run to refresh its location."); }

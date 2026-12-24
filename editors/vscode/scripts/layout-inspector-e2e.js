@@ -25,6 +25,7 @@ const output = path.join(temp, "build");
 const activity = new ActivityStore();
 const origins = new RuntimeOrigins(loadSourceMapForGeneratedPath);
 const inspector = new InspectorSessions({
+  capture: entry => origins.capture(entry),
   describeObject: (entry, object) => origins.describe(entry, object),
   activity, enabled: () => true, options: () => ({ categories: ["layouts"], updateInterval: 100 }),
   assetsDirectory: path.resolve(__dirname, "../assets/inspector"),
@@ -92,6 +93,9 @@ end
   const root = [...sample().rows.values()][0];
   assert.equal(root.origin?.name, "card");
   assert.equal(root.origin.generated, false);
+  entry.connection.layout("select", root.id);
+  await until("card size", () => sample()?.detail?.width?.required === 432);
+  assert.equal(sample().detail.width.shortfall, 64);
   entry.connection.layout("open", root.id);
   await until("expand", () => sample()?.rows.size === 3);
   const destination = [...sample().rows.values()].find(row => row.origin?.name === "destination");

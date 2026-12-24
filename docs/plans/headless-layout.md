@@ -309,13 +309,13 @@ against real game workflows before committing to them.
 
 **Essential · Layout runtime and Runtime Inspector**
 
-- [ ] Distinguish required content, preferred size, assigned bounds and
+- [x] Distinguish required content, preferred size, assigned bounds and
   available space. Report the limiting constraint and the affected axis.
   Keep the calculation shared, read-only and bounded to the sampled nodes.
-- [ ] Show virtual counts and scroll extent separately from child count.
+- [x] Show virtual counts and scroll extent separately from child count.
   Distinguish local overflow from a descendant's failed fit. Preserve
   `arrange` semantics and avoid materializing virtual cells.
-- [ ] Track the source version used for a run. Remap unambiguous edits
+- [x] Track the source version used for a run. Remap unambiguous edits
   and flag stale locations when the declaration cannot be identified.
 
 **Verify** the playground's 368 px card needs 432 px, its 64 px warning

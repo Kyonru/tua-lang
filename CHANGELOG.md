@@ -7,6 +7,7 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
+- Explain layout sizing, virtual scroll ranges and changed creation sites\n  in the development inspector.\n
 - Use `scope:spawn(factory)` for independent lifetimes or `scope:spawnBatch`
   to share cleanup across static objects. Both roll back on failure. Map
   LDtk `EntityRef` fields with `refs` to connect placements by ID. Night Shift

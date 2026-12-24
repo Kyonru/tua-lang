@@ -148,6 +148,16 @@ watch the warning disappear.
 
 [![VSCodium showing the destination box, 260 px minimum, 196 px available and a 64 px shortfall](../assets/examples/layout-inspector.png){ width="300" }](../assets/examples/layout-inspector.png)
 
+**Required** includes padding and measured content. **Preferred** reserves
+space before fill weights divide the remainder. **Assigned** is the actual
+size. A fixed size or maximum can constrain content even when the parent has
+space left. **Check children** means the failure is below this node. A
+virtual grid reports items and scroll range separately from retained boxes.
+A scroll range alone does not tell the editor whether scrolling is enabled.
+
+**Creation site** follows a unique unchanged declaration after line edits.
+If the editor cannot identify it safely, restart the game with fresh maps.
+
 **Layout** is the target box. **On screen** reports a supplied presentation
 rectangle. Press **Space** in the playground to animate between widths.
 The **Last root pass** counts belong to the whole arrangement. A cache hit

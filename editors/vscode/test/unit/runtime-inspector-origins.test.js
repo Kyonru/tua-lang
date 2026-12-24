@@ -43,3 +43,24 @@ test("origins map creation lines to Tua names, reject external paths, and reset 
   assert.equal(fallback.generated, true);
   assert.equal(fallback.name, "player");
 });
+
+test("layouts keep launch revisions for collapsed nodes and reject ambiguous movements", t => {
+  const { currentOrigin } = require("../../src/inspector/origins");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-layout-source-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, "main.tua");
+  const text = "local image = Layout.box()\nlocal destination = Layout.box({ width = 260 })\n";
+  fs.writeFileSync(sourcePath, text);
+  fs.writeFileSync(path.join(root, "main.lua.map.json"), "{}");
+  const sourceHash = require("node:crypto").createHash("sha256").update(text).digest("hex");
+  const origins = new RuntimeOrigins(() => ({ sourcePath, sourceHash, lineMappings: [{ generatedLine: 2, sourceLine: 2 }] }));
+  const entry = { outputDirectory: root, session: { cwd: root }, connectionGeneration: 1 };
+  origins.capture(entry);
+  fs.writeFileSync(sourcePath, "-- moved\n" + text);
+  const origin = origins.describe(entry, { kind: "layouts", constructor: "box", source: "@main.lua", id: 2, line: 2 });
+  assert.equal(origin.name, "destination");
+  assert.equal(currentOrigin(origin, "-- moved\n" + text).line, 3);
+  assert.equal(currentOrigin(origin, text + text), undefined);
+  assert.equal(currentOrigin(origin, text.replace("260", "280")), undefined);
+  assert.equal(currentOrigin(origin, "-- moved\n" + text, true), undefined);
+});

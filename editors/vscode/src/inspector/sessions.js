@@ -6,8 +6,8 @@ const { normalizeOptions } = require("./options");
 const { createLauncher } = require("./launcher");
 
 class InspectorSessions {
-  constructor({ activity, enabled, assetsDirectory, describeObject, options = () => ({}), reportError = () => {} }) {
-    Object.assign(this, { activity, enabled, assetsDirectory, describeObject, options, reportError });
+  constructor({ activity, enabled, assetsDirectory, capture, describeObject, options = () => ({}), reportError = () => {} }) {
+    Object.assign(this, { activity, enabled, assetsDirectory, capture, describeObject, options, reportError });
     this.entries = new Map(); this.events = new EventEmitter(); this.disposed = false;
     this.subscription = activity.subscribe(() => {
       for (const [id, entry] of this.entries) {
@@ -26,6 +26,7 @@ class InspectorSessions {
     const entry = { session, outputDirectory, options, status: "waiting", paused: false };
     this.entries.set(session.id, entry); this.changed();
     try {
+      if (options.categories.includes("layouts")) this.capture?.(entry);
       entry.connection = await listen({
         updateInterval: options.updateInterval,
         onSnapshot: snapshot => {

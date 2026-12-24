@@ -1455,8 +1455,15 @@ end
 
 -- Explain one normal arrangement. Keep debug records off the nodes, including
 -- on callback errors and when a later frame switches back to plain arrange.
-local function axisInfo(low, high, weight, requested, available)
+local function axisInfo(low, high, weight, requested, available, required, assigned)
   local mode = weight > 0 and "fill" or low == high and "fixed" or "fit"
+  local content = excess(required, assigned)
+  local reservation = excess(requested, available)
+  local limit = "available"
+  if content > reservation then
+    limit = mode == "fixed" and "fixed" or assigned == high and "maximum"
+      or assigned < available and "share" or "assigned"
+  end
   return {
     mode = mode,
     minimum = low,
@@ -1464,63 +1471,71 @@ local function axisInfo(low, high, weight, requested, available)
     weight = weight,
     requested = requested,
     available = available,
+    required = required,
+    assigned = assigned,
+    shortfall = max(content, reservation),
+    limit = limit,
   }
 end
 
-local function describe(node, entries, trace, parentIndex, width, height)
-  if not node.visible then
-    return
+-- Read one arranged node in constant time. Do not remeasure or walk siblings.
+function Node:describe()
+  local node, parent = self, self.parent
+  if not node.visible or type(node.fits) ~= "boolean" then
+    return nil
   end
-  local parent = node.parent
+  local width, height = node.viewWidth, node.viewHeight
   local point = node.anchor or (parent and parent.align) or anchors.topLeft
-  local bounds = Layout.rect(node.bounds:unpack())
-  local inner = bounds:inset(node)
   local ax, ay = point[1], point[2]
-  -- Only the cross axis uses a child's anchor along a run.
   if parent then
-    if parent.kind == "row" or parent.kind == "wrap" then
+    local inner = parent.bounds:inset(parent)
+    width, height = inner.width, inner.height
+    if parent.kind == "row" then
+      width = max(0, width - (parent.contentWidth - node.w))
       ax = 0
     elseif parent.kind == "column" then
+      height = max(0, height - (parent.contentHeight - node.h))
       ay = 0
+    elseif parent.kind == "grid" then
+      width, height = parent.cellWidth, parent.cellHeight
+    elseif parent.itemWidth then
+      width, height = parent.itemWidth, parent.itemHeight
+    elseif parent.kind == "wrap" then
+      width, height = min(width, node.share), node.lineHeight
+      ax = 0
     end
   end
-  local index = #entries + 1
-  entries[index] = {
+  local bounds = Layout.rect(node.bounds:unpack())
+  return {
     node = node,
-    parentIndex = parentIndex,
     kind = node.kind,
     bounds = bounds,
-    inner = inner,
+    inner = bounds:inset(node),
     gap = node.gap,
     anchorX = bounds.x + ax * bounds.width,
     anchorY = bounds.y + ay * bounds.height,
-    width = axisInfo(node.minWidth, node.maxWidth, node.weightX, node.w, width),
-    height = axisInfo(node.minHeight, node.maxHeight, node.weightY, node.h, height),
+    width = axisInfo(node.minWidth, node.maxWidth, node.weightX, node.w, width, node.requiredWidth, bounds.width),
+    height = axisInfo(node.minHeight, node.maxHeight, node.weightY, node.h, height, node.requiredHeight, bounds.height),
     overflowX = node.overflowX,
     overflowY = node.overflowY,
-    measured = trace.measured[node] or 0,
-    arranged = trace.arranged[node] == true,
+    measured = 0,
+    arranged = false,
   }
-  if not node.children then
+end
+
+local function describe(node, entries, trace, parentIndex)
+  local entry = node:describe()
+  if not entry then
     return
   end
-  for _, child in ipairs(node.children) do
-    if child.visible then
-      local w, h = inner.width, inner.height
-      -- Reserve the other siblings' preferred sizes and gaps before sharing
-      -- spare space. The actual allocation is recorded separately in bounds.
-      if node.kind == "row" then
-        w = max(0, w - (node.contentWidth - child.w))
-      elseif node.kind == "column" then
-        h = max(0, h - (node.contentHeight - child.h))
-      elseif node.kind == "grid" then
-        w, h = node.cellWidth, node.cellHeight
-      elseif node.itemWidth then
-        w, h = node.itemWidth, node.itemHeight
-      elseif node.kind == "wrap" then
-        w, h = min(w, child.share), child.lineHeight
-      end
-      describe(child, entries, trace, index, w, h)
+  local index = #entries + 1
+  entries[index] = entry
+  entry.parentIndex = parentIndex
+  entry.measured = trace.measured[node] or 0
+  entry.arranged = trace.arranged[node] == true
+  if node.children then
+    for _, child in ipairs(node.children) do
+      describe(child, entries, trace, index)
     end
   end
 end
@@ -1531,7 +1546,7 @@ function Layout.inspect(root, viewport)
   local fits = root:arrange(viewport, stats)
   stats[traceKey] = nil
   local entries = {}
-  describe(root, entries, trace, nil, viewport.width, viewport.height)
+  describe(root, entries, trace, nil)
   return { fits = fits, stats = stats, entries = entries }
 end
 

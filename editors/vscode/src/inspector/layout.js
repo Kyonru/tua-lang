@@ -33,17 +33,24 @@ function details(prefix, data, origin) {
   for (const [axis, dimension] of [["X", "Width"], ["Y", "Height"]]) {
     const excess = data["overflow" + axis];
     if (!(excess > 0)) continue;
-    const available = data["available" + dimension];
-    const minimum = data["min" + dimension];
-    const limit = minimum > available ? `${number(minimum)} min` : `${number(data["requested" + dimension])} requested`;
-    row(axis, `${dimension} +${number(excess)} px`, `${limit} · ${number(available)} free`, "warning");
+    const info = data[dimension.toLowerCase()];
+    if (!info) continue;
+    const reservation = info.limit === "available";
+    const need = reservation ? info.requested : info.required;
+    const cause = reservation ? info.minimum === need ? "min" : "preferred" : "content";
+    const limit = reservation ? info.available : info.assigned;
+    row(axis, `${dimension} +${number(excess)} px`,
+      `${number(need)} ${cause} · ${number(limit)} ${reservation ? "free" : info.limit}`, "warning");
   }
   row("target", "Layout", box(data.target), "symbol-ruler");
   if (data.presented) row("presented", "On screen", box(data.presented), "eye");
   if (data.clip) row("clip", "Clip", box(data.clip), "screen-normal");
   for (const dimension of ["Width", "Height"]) {
     const low = data["min" + dimension], high = data["max" + dimension];
-    const description = `${number(data["requested" + dimension])} requested · ${number(data["available" + dimension])} available`;
+    const axis = data[dimension.toLowerCase()];
+    if (!axis) continue;
+    const mode = axis.mode === "fill" ? "fill ×" + number(axis.weight) : axis.mode;
+    const description = `${mode} · ${number(axis.required)} required · ${number(axis.requested)} preferred · ${number(axis.assigned)} assigned · ${number(axis.available)} available`;
     row(dimension, dimension, description);
     row(dimension + "Range", dimension + " limits", `min ${number(low)} · max ${high == null ? "unbounded" : number(high)}`);
   }
@@ -83,14 +90,19 @@ function layoutGroup(entry, prefix) {
     const id = key + "/" + row.id;
     const selected = live && sample.selected === row.id;
     const name = row.origin?.name || row.kind + " #" + row.id;
+    const warning = row.localOverflow && !row.scrollOnly;
+    const status = warning ? " · overflow" : row.fits === false && !row.scrollOnly ? " · check children" : "";
+    const virtual = row.virtual == null ? "" : ` · ${number(row.virtual)} items` +
+      (row.scroll > 0 ? ` · ${number(row.scroll)} px scroll range` : "");
     const item = {
       id, label: name, origin: row.origin, layoutId: row.id, layoutKey: key,
-      description: size(row) + (row.fits === false ? " · overflow" : ""),
+      description: size(row) + virtual + status,
       tooltip: `${name} · ${row.kind} · ${size(row)}\nArranged at frame ${number(row.frame ?? sample.frame)}`,
-      icon: selected ? "target" : row.fits === false ? "warning" : row.count ? "layers" : "symbol-field",
+      icon: selected ? "target" : warning ? "warning" : row.count ? "layers" : "symbol-field",
       children: selected ? details(id, sample.detail, row.origin) : [],
       expandable: live && row.count > 0, loaded: row.loaded === true,
     };
+    if (selected && row.scrollOnly) item.children = item.children.filter(child => child.id !== id + "/Y");
     if (live) {
       item.command = "tua.inspector.layout";
       item.arguments = [key, "select", row.id];

@@ -54,6 +54,13 @@ The first region takes up to the available length. The gap uses up to
 what remains. The second region can be empty. Points in the gap belong to
 neither region.
 
+After arrangement, call `node:describe()` to read just one box without
+running measurement. It returns `nil` for an unarranged node. Compare
+`width.required` (content with padding), `width.requested` (preferred),
+`width.assigned` and `width.available`. A positive `width.shortfall`
+identifies a local constraint in `width.limit`. Height works the same way.
+Use `Layout.inspect` for a complete pass and its measurement counters.
+
 ## Arrange a toolbar
 
 Use a tree when one element's size affects its neighbors. A **box** holds a
