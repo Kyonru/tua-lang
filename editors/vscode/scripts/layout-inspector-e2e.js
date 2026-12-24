@@ -73,6 +73,10 @@ function love.update(dt)
   end
 end
 ` + main.slice(at));
+  // The appended driver leaves every original constructor on its mapped line.
+  const map = JSON.parse(fs.readFileSync(source + ".map.json", "utf8"));
+  map.generatedHash = require("node:crypto").createHash("sha256").update(fs.readFileSync(source)).digest("hex");
+  fs.writeFileSync(source + ".map.json", JSON.stringify(map));
   for (const file of ["main.lua", "tualayout.lua"]) {
     assert.doesNotMatch(fs.readFileSync(path.join(output, file), "utf8"), /tryWidth|activeChange|reloadStamp/);
   }

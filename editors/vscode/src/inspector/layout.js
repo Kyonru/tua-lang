@@ -14,12 +14,12 @@ function readLayouts(sample, describe) {
     if (!validId(item?.id) || rows.has(item.id) || typeof item.kind !== "string" ||
         !Number.isFinite(item.width) || !Number.isFinite(item.height) ||
         (item.parent != null && !rows.has(item.parent))) continue;
-    const origin = describe?.({ id: item.id, source: item.source, line: item.line, kind: "layouts", constructor: item.kind });
+    const origin = describe?.({ id: item.id, source: item.source, revision: item.revision, line: item.line, kind: "layouts", constructor: item.kind });
     rows.set(item.id, { ...item, origin });
   }
   const catalogue = Object.values(sample.catalogue || {}).slice(0, 80)
     .filter(item => validId(item?.id) && typeof item.kind === "string")
-    .map(item => ({ id: item.id, origin: describe?.({ id: item.id, source: item.source, line: item.line, kind: "layouts", constructor: item.kind }) }));
+    .map(item => ({ id: item.id, origin: describe?.({ id: item.id, source: item.source, revision: item.revision, line: item.line, kind: "layouts", constructor: item.kind }) }));
   return {
     guides: Number.isInteger(sample.guides) ? sample.guides : 134,
     state: sample.state, request: sample.request, catalogue, searchLimited: sample.searchLimited === true,

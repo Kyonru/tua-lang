@@ -134,7 +134,12 @@ class RuntimeOrigins {
           if (bytes > remaining || bytes > 2 * 1024 * 1024) continue;
           remaining -= bytes;
           const text = fs.readFileSync(map.sourcePath, "utf8");
-          if (map.sourceHash && digest(text) === map.sourceHash) files.set(generated, { map, text });
+          if (!map.sourceHash || digest(text) !== map.sourceHash || !map.generatedHash ||
+              (map.generatedPath && map.generatedPath !== generated)) continue;
+          const lua = fs.lstatSync(generated);
+          if (!lua.isFile() || lua.size > remaining || lua.size > 2 * 1024 * 1024) continue;
+          remaining -= lua.size;
+          if (digest(fs.readFileSync(generated)) === map.generatedHash) files.set(generated, { map, text });
         } catch { /* Incomplete maps stay unavailable. */ }
       }
     };
@@ -149,7 +154,7 @@ class RuntimeOrigins {
     if (!cache || cache.generation !== entry.connectionGeneration) {
       cache = { generation: entry.connectionGeneration, objects: new Map() }; this.cache.set(entry, cache);
     }
-    const key = `${object.id}:${object.kind}:${object.source}:${object.line}`;
+    const key = `${object.id}:${object.kind}:${object.source}:${object.line}:${object.revision || ""}`;
     if (cache.objects.has(key)) return cache.objects.get(key);
     if (cache.objects.size >= 512) cache.objects.clear();
     let result;
@@ -164,6 +169,7 @@ class RuntimeOrigins {
       const layout = object.kind === "layouts";
       const captured = layout && entry.layoutFiles?.get(generated);
       const map = captured?.map || this.readMap(generated);
+      if (layout && map && (!captured || !object.revision || object.revision !== map.generatedHash)) return;
       const mapping = map?.lineMappings?.find(item => item.generatedLine === object.line);
       if (mapping && map.sourcePath && inside(entry.session.cwd, map.sourcePath) && fs.existsSync(map.sourcePath)) {
         file = map.sourcePath; line = mapping.sourceLine; mapped = true;
@@ -175,7 +181,7 @@ class RuntimeOrigins {
       result = { path: file, line: binding?.line || line, character: binding?.character || 0,
         name: binding?.name, generated: !mapped, file: path.relative(entry.session.cwd || entry.outputDirectory, file) };
       if (layout) {
-        const known = !mapped || (entry.layoutFiles ? captured : map.sourceHash === digest(text));
+        const known = !mapped || captured;
         const sameLine = maskSource(text).split("\n")[line - 1].match(/\bLayout\s*\.\s*\w+\s*[({]/g);
         result.constructorName = object.constructor;
         result.ambiguous = sameLine?.length > 1;

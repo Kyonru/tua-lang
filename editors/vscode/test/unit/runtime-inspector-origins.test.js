@@ -44,6 +44,12 @@ test("origins map creation lines to Tua names, reject external paths, and reset 
   assert.equal(fallback.name, "player");
 });
 
+function writeGenerated(root, text) {
+  fs.writeFileSync(path.join(root, "main.lua.map.json"), "{}");
+  fs.writeFileSync(path.join(root, "main.lua"), text);
+  return require("node:crypto").createHash("sha256").update(text).digest("hex");
+}
+
 test("layouts keep launch revisions for collapsed nodes and reject ambiguous movements", t => {
   const { currentOrigin } = require("../../src/inspector/origins");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-layout-source-"));
@@ -53,11 +59,12 @@ test("layouts keep launch revisions for collapsed nodes and reject ambiguous mov
   fs.writeFileSync(sourcePath, text);
   fs.writeFileSync(path.join(root, "main.lua.map.json"), "{}");
   const sourceHash = require("node:crypto").createHash("sha256").update(text).digest("hex");
-  const origins = new RuntimeOrigins(() => ({ sourcePath, sourceHash, lineMappings: [{ generatedLine: 2, sourceLine: 2 }] }));
+  const revision = writeGenerated(root, text);
+  const origins = new RuntimeOrigins(() => ({ sourcePath, sourceHash, generatedHash: revision, lineMappings: [{ generatedLine: 2, sourceLine: 2 }] }));
   const entry = { outputDirectory: root, session: { cwd: root }, connectionGeneration: 1 };
   origins.capture(entry);
   fs.writeFileSync(sourcePath, "-- moved\n" + text);
-  const origin = origins.describe(entry, { kind: "layouts", constructor: "box", source: "@main.lua", id: 2, line: 2 });
+  const origin = origins.describe(entry, { kind: "layouts", revision, constructor: "box", source: "@main.lua", id: 2, line: 2 });
   assert.equal(origin.name, "destination");
   assert.equal(currentOrigin(origin, "-- moved\n" + text).line, 3);
   assert.equal(currentOrigin(origin, text + text), undefined);
@@ -76,8 +83,11 @@ test("write-back requires a unique mapped width literal, current source and unch
   function mapped(text) {
     fs.writeFileSync(sourcePath, text);
     const sourceHash = require("node:crypto").createHash("sha256").update(text).digest("hex");
-    return new RuntimeOrigins(() => ({ sourceHash, sourcePath, lineMappings: [{ generatedLine: 1, sourceLine: 1 }] }))
-      .describe(entry, { id: 1, kind: "layouts", constructor: "box", source: "@main.lua", line: 1 });
+    const revision = writeGenerated(root, text);
+    const origins = new RuntimeOrigins(() => ({ sourceHash, sourcePath, generatedHash: revision,
+      lineMappings: [{ generatedLine: 1, sourceLine: 1 }] }));
+    origins.capture(entry);
+    return origins.describe(entry, { id: 1, revision, kind: "layouts", constructor: "box", source: "@main.lua", line: 1 });
   }
   for (const width of ["62 * 2", "computed", "124, minWidth = 110", "124, width = 124", "124 }) local b = Layout.box({ width = 124"]) {
     const text = "local image = Layout.box({ width = " + width + " })";
@@ -116,4 +126,27 @@ test("write-back requires a unique mapped width literal, current source and unch
   await edits.apply(() => live);
   assert.equal(applied, 1);
   edits.dispose();
+});
+
+test("a lazy load from a different build cannot edit the neighboring literal", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "layout-revision-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, "main.tua");
+  const text = "local image = Layout.box({ width = 124 })\nlocal sibling = Layout.box({ width = 124 })";
+  fs.writeFileSync(sourcePath, text);
+  const revision = writeGenerated(root, text);
+  const origins = new RuntimeOrigins(() => ({ sourcePath, sourceHash: revision, generatedHash: revision,
+    lineMappings: [{ generatedLine: 2, sourceLine: 2 }] }));
+  const entry = { outputDirectory: root, session: { cwd: root } };
+  origins.capture(entry);
+  const node = { kind: "layouts", constructor: "box", source: "@main.lua", id: 1, line: 2 };
+  assert.equal(origins.describe(entry, { ...node, revision }).name, "sibling");
+  const rebuilt = writeGenerated(root, "-- shifted\n" + text);
+  writeGenerated(root, text);
+  assert.equal(origins.describe(entry, { ...node, revision: rebuilt }), undefined);
+  assert.equal(origins.describe(entry, node), undefined);
+  writeGenerated(root, "-- stale map\n" + text);
+  const stale = { ...entry };
+  origins.capture(stale);
+  assert.equal(origins.describe(stale, { ...node, revision }), undefined);
 });

@@ -202,7 +202,8 @@ With the playground's `image` at a temporary width of 100, choose
 source**. The editor makes one undoable change in the buffer. Save and
 rerun to use it in a fresh game. Reset only affects the current player.
 
-This action needs a current map and a single inspected player. It accepts
+This action needs a current map and a single inspected player. If a module
+loads from a different build during a run, restart to refresh its source links. It accepts
 a direct, one-line local constructor with a literal width, simple scalar
 fields and no width limits. Repeated sites, computed expressions, changed
 documents and ambiguous mappings stay read-only. The editor checks the

@@ -91,6 +91,50 @@ local function arrange(self, viewport, stats)
   return fits
 end
 
+-- Remember the revision that actually entered the Lua loader. A mirrored
+-- project can be rebuilt before a lazy require, or while a factory survives.
+-- Never attach the current file's identity to an older function.
+local revisions = {}
+local function recordRevision(loader)
+  local source = debug.getinfo(loader, "S").source
+  if source:sub(1, 1) ~= "@" then
+    return
+  end
+  local file = source:sub(2)
+  local fs = love.filesystem
+  if not file:match("%.lua$") or not fs.getInfo(file .. ".map.json", "file") then
+    return
+  end
+  local bytes = fs.read(file, 2097153)
+  if not bytes or #bytes > 2097152 then
+    revisions[source] = false
+    return
+  end
+  -- Compare compiled chunks, including their line tables, so a rebuild
+  -- between the searcher and read cannot assign the wrong revision.
+  local check = loadstring(bytes, source)
+  local hash = check and string.dump(check) == string.dump(loader)
+    and love.data.encode("string", "hex", love.data.hash("sha256", bytes))
+  if not hash or (revisions[source] ~= nil and revisions[source] ~= hash) then
+    revisions[source] = false
+  else
+    revisions[source] = hash
+  end
+end
+
+if love and love.filesystem and love.data and debug and debug.getinfo and loadstring then
+  local searchers = package.loaders or package.searchers
+  for index, searcher in ipairs(searchers) do
+    searchers[index] = function(name)
+      local loader, extra = searcher(name)
+      if type(loader) == "function" then
+        pcall(recordRevision, loader)
+      end
+      return loader, extra
+    end
+  end
+end
+
 local function constructor(fn, kind)
   return function(...)
     local node = fn(...)
@@ -107,6 +151,7 @@ local function constructor(fn, kind)
       records[node] = {
         id = serial,
         source = info.source,
+        revision = revisions[info.source] or nil,
         site = trackSite(info),
         line = info.currentline,
         arrange = node.arrange,
@@ -383,6 +428,7 @@ function M.snapshot()
       label = type(label) == "string" and #label <= 96 and label or nil,
       parent = node.parent and records[node.parent].id or nil,
       source = meta.source,
+      revision = meta.revision,
       line = meta.line,
       kind = node.kind,
       frame = arrangedAt,
@@ -443,7 +489,7 @@ function M.snapshot()
       count = count + 1
       local meta = records[node]
       if meta and node.visible and type(node.fits) == "boolean" then
-        catalogue[#catalogue + 1] = { id = meta.id, line = meta.line, source = meta.source, kind = node.kind }
+        catalogue[#catalogue + 1] = { id = meta.id, line = meta.line, source = meta.source, revision = meta.revision, kind = node.kind }
         if node.children then
           for _, child in ipairs(node.children) do
             scan(child, depth + 1)
