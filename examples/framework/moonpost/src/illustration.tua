@@ -1,0 +1,245 @@
+-- All art uses ordinary LÖVE drawing commands, in local print coordinates.
+local g = love.graphics
+local ink = { 0.075, 0.105, 0.19 }
+local cream = { 1, 0.93, 0.76 }
+local gold = { 1, 0.76, 0.39 }
+local rust = { 0.76, 0.23, 0.17 }
+local teal = { 0.12, 0.42, 0.45 }
+local skies = {
+  { 0.37, 0.58, 0.73 },
+  { 0.93, 0.55, 0.39 },
+  { 0.33, 0.66, 0.59 },
+  { 0.48, 0.72, 0.79 },
+  { 0.96, 0.69, 0.34 },
+}
+local name = g.newFont("fonts/lora.ttf", 18)
+local small = g.newFont("fonts/spacemono.ttf", 12)
+
+local function star(x: number, y: number, r: number)
+  g.polygon("fill", x - r, y, x, y - 1.4, x + r, y, x, y + 1.4)
+  g.polygon("fill", x, y - r * 1.4, x + 1.4, y, x, y + r * 1.4, x - 1.4, y)
+end
+
+local function pine(x: number, base: number, h: number)
+  for i = 0, 2 do
+    local half = h * (0.12 + i * 0.042)
+    local y = base - h + i * h / 4
+    g.polygon("fill", x, y, x - half, y + h / 2, x + half, y + h / 2)
+  end
+end
+
+local function night(w: number, h: number, t: number)
+  for i = 0, 79 do
+    local k = i / 80
+    g.setColor(0.06 + k * 0.22, 0.105 + k * 0.25, 0.21 + k * 0.29)
+    g.rectangle("fill", 0, math.floor(h * k), w, math.ceil(h / 80) + 1)
+  end
+  for i = 1, 114 do
+    local x, y = w * ((i * 0.61803) % 1), h * (0.04 + (i * i * 0.2711) % 0.55)
+    g.setColor(1, 0.86, 0.63, 0.64 + 0.3 * math.sin(t * 1.6 + i))
+    if i % 9 == 0 then
+      star(x, y, 4)
+    else
+      g.circle("fill", x, y, 1.1)
+    end
+  end
+  for layer = 1, 3 do
+    g.setColor(0.17 - layer * 0.04, 0.34 - layer * 0.073, 0.42 - layer * 0.067)
+    for i = 0, math.ceil(w / 24) do
+      local y = h * (0.44 + layer * 0.069) + math.sin(i / 5 + layer * 3) * 34
+      pine(i * 24, y + 80, 103 + 50 * math.sin(i * 13.6 + layer))
+      g.rectangle("fill", i * 24 - 13, y + 62, 26, h - y)
+    end
+  end
+end
+
+local function owl(bounds: LayoutRect, t: number)
+  local x, y = bounds:center()
+  g.push()
+  g.translate(x, y + 6)
+  local s = math.min(bounds.width / 321, bounds.height / 295)
+  g.scale(s, s)
+  g.setColor(0.99, 0.73, 0.4, 0.09)
+  g.circle("fill", -18, -14, 137)
+  g.setColor(gold)
+  g.circle("fill", -18, -14, 119)
+  g.setColor(1, 0.88, 0.61)
+  g.circle("fill", -18, -14, 113)
+  g.setColor(0.84, 0.47, 0.29, 0.23)
+  g.circle("fill", -91, -53, 18)
+  g.circle("fill", -69, -80, 8)
+  g.setColor(ink)
+  g.ellipse("fill", 0, 63, 88, 69)
+  g.setColor(cream)
+  g.ellipse("fill", 0, 63, 61, 60)
+  g.setColor(0.26, 0.2, 0.29)
+  g.ellipse("fill", 0, -24, 95, 73)
+  for side = -1, 1, 2 do
+    g.push()
+    g.scale(side, 1)
+    g.setColor(0.26, 0.2, 0.29)
+    g.polygon("fill", 43, -77, 98, -107, 86, -13)
+    g.setColor(0.66, 0.32, 0.22)
+    g.polygon("fill", 57, -68, 89, -94, 78, -45)
+    g.setColor(cream)
+    g.ellipse("fill", 34, -23, 49, 51)
+    g.setColor(gold)
+    g.circle("fill", 35, -24, 28)
+    g.setColor(ink)
+    if t % 4.2 < 4.05 then
+      g.circle("fill", 34, -24, 19)
+      g.setColor(cream)
+      g.circle("fill", 28, -31, 6)
+      g.circle("fill", 40, -19, 2.5)
+    else
+      g.rectangle("fill", 16, -25, 36, 4, 2, 2)
+    end
+    g.setColor(0.83, 0.44, 0.26)
+    for j = 1, 3 do
+      g.ellipse("fill", 42 + j * 6, 5 - j * 2, 2, 3)
+    end
+    g.pop()
+  end
+  g.setColor(0.64, 0.41, 0.30)
+  for i = -2, 2 do
+    local dx = i * 12
+    local dy = -83 + i * i * 1.4
+    g.polygon("fill", dx - 5, dy, dx, dy + 8, dx + 5, dy)
+  end
+  g.setColor(rust)
+  g.polygon("fill", -11, -3, 0, -10, 11, -3, 0, 14)
+  g.rectangle("fill", -79, 26, 158, 27, 13, 13)
+  g.polygon("fill", -68, 31, -107, 89, -82, 97, -46, 38)
+  g.setColor(gold)
+  g.rectangle("fill", -75, 41, 150, 4)
+  g.rotate(-0.085)
+  g.setColor(cream)
+  g.rectangle("fill", -64, 54, 128, 73, 3, 3)
+  g.setColor(0.61, 0.37, 0.22)
+  g.setLineWidth(2)
+  g.line(-64, 55, 0, 96, 64, 55)
+  g.setColor(rust)
+  g.circle("fill", 0, 93, 12)
+  g.setColor(gold)
+  star(0, 93, 6)
+  g.setColor(ink)
+  g.ellipse("fill", -69, 80, 23, 32)
+  g.ellipse("fill", 69, 80, 23, 32)
+  g.setColor(0.36, 0.33, 0.43)
+  for side = -1, 1, 2 do
+    for i = -1, 1 do
+      local dx = side * 69 + i * 11
+      local dy = 77 - math.abs(i) * 5
+      g.line(dx - 4, dy, dx, dy + 6, dx + 4, dy)
+    end
+  end
+  g.pop()
+  g.setLineWidth(1)
+end
+
+local function scene(id: number)
+  g.setColor(skies[id])
+  g.rectangle("fill", 0, 0, 132, 124)
+  g.setColor(cream)
+  g.circle("fill", id == 4 and 36 or 93, 34, 19)
+  g.setColor(teal)
+  g.polygon("fill", 0, 79, 28, 54, 132, 93, 132, 124, 0, 124)
+  if id == 1 then
+    g.setColor(ink)
+    g.polygon("fill", 0, 95, 61, 15, 132, 102, 132, 124, 0, 124)
+    g.setColor(cream)
+    g.polygon("fill", 36, 48, 61, 15, 89, 49, 62, 37)
+  elseif id == 2 or id == 4 then
+    g.setColor(ink)
+    g.polygon("fill", 26, 86, 132, 35, 132, 107)
+    g.setColor(teal)
+    g.rectangle("fill", 0, 84, 132, 40)
+    g.setColor(cream)
+    for i = 1, 10 do
+      g.rectangle("fill", (i * 33) % 101, 84 + i * 3, 14 + i, 1)
+    end
+    if id == 4 then
+      g.polygon("fill", 74, 77, 81, 25, 95, 25, 102, 77)
+      g.setColor(rust)
+      g.rectangle("fill", 79, 33, 18, 13)
+      g.rectangle("fill", 76, 57, 24, 12)
+      g.polygon("fill", 74, 25, 88, 13, 102, 25)
+      g.setColor(ink)
+      g.rectangle("fill", 84, 26, 8, 7)
+    end
+  elseif id == 5 then
+    g.setColor(cream)
+    g.polygon("fill", 40, 99, 53, 50, 75, 50, 88, 99)
+    g.setColor(rust)
+    g.polygon("fill", 46, 51, 64, 31, 82, 51)
+    g.push()
+    g.translate(64, 48)
+    g.rotate(0.43)
+    g.setColor(ink)
+    for i = 1, 4 do
+      g.rectangle("fill", -1, 0, 3, 39)
+      g.rectangle("fill", -1, 12, 9, 27)
+      g.rotate(math.pi / 2)
+    end
+    g.pop()
+    g.setColor(teal)
+    g.rectangle("fill", 0, 99, 132, 25)
+  end
+  g.setColor(ink)
+  for i = 1, 9 do
+    local h = id == 3 and 78 + 28 * math.sin(i * 14) or 32 - 23 * math.sin(i * 0.32)
+    pine(3 + (i - 1) * 15, 124, h)
+  end
+end
+
+local function stamp(index: number, x: number, y: number, scale: number)
+  g.push("all")
+  g.translate(x, y)
+  g.scale(scale, scale)
+  g.setColor(cream)
+  g.rectangle("fill", -32, -36, 64, 72)
+  for i = -3, 3 do
+    for side = -1, 1, 2 do
+      g.circle("fill", side * 32, i * 10, 3)
+      g.circle("fill", i * 9, side * 36, 3)
+    end
+  end
+  g.setColor(skies[(index - 1) % #skies + 1])
+  g.rectangle("fill", -27, -31, 54, 62)
+  g.setColor(ink)
+  local points = 3 + (index - 1) % 8
+  for i = 1, points do
+    g.rotate(math.pi * 2 / points)
+    g.ellipse("fill", 0, -11, 5, 10)
+  end
+  g.setColor(cream)
+  g.circle("fill", 0, 0, 6)
+  g.setColor(ink)
+  g.setFont(small)
+  g.print(tostring(index), -24, 14)
+  g.pop()
+end
+local function card(id: number, label: string, selected: boolean, mark: number)
+  g.setColor(selected and gold or cream)
+  g.rectangle("fill", 0, 0, 152, 182, 7, 7)
+  g.push()
+  g.translate(10, 10)
+  scene(id)
+  g.pop()
+  g.setColor(ink)
+  g.setFont(name)
+  g.printf(label, 0, 143, 152, "center")
+  if selected then
+    g.push()
+    g.translate(122, 32)
+    g.rotate(0.15)
+    stamp(mark, 0, 0, 0.56)
+    g.pop()
+  end
+end
+
+local function dispose()
+  name:release()
+  small:release()
+end
+return { night = night, owl = owl, card = card, stamp = stamp, dispose = dispose }

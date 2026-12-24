@@ -2400,6 +2400,7 @@ function createMockState(workspace, options = {}) {
           id,
           treeDataProvider: viewOptions.treeDataProvider,
           showCollapseAll: viewOptions.showCollapseAll,
+          onDidCollapseElement() { return { dispose() {} }; },
           dispose() {},
           onDidChangeVisibility(listener) {
             visibilityListeners.push(listener);

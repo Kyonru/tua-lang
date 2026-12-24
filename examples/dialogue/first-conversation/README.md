@@ -28,8 +28,14 @@ renderer already lists every option.
 
 There is no `love.update` because this conversation has no timed behavior. It has
 no typewriter effect, audio, history, save file or gameplay pause policy. Those are
-independent additions, not setup requirements. Layout is intentionally small and
-intended for short lines; borrow wrapping/scrolling from the showcase for long content.
+independent additions.
+
+## Custom rendering
+
+The [draw callback](src/main.tua) uses LÖVE coordinates directly. This project
+deliberately skips the Layout helper so you can see how little a custom renderer
+needs. Fixed spacing works for these short replies. For long translations or a
+resizable portrait panel, see [the showcase layout](../showcase/src/panel_layout.tua).
 
 Follow the [guided learning path](../../../docs/tutorials/first-dialogue.md) next.
 For a headless example, use [basics](../basics/README.md). The

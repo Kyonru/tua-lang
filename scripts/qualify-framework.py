@@ -19,7 +19,7 @@ PROJECTS = {
     "framework-lua": ({"tuaassets.lua", "tuafixedstep.lua", "tuascope.lua", "tuascreens.lua", "tuatimer.lua"},
                       "TUA_FRAMEWORK_LUA_SMOKE", "FRAMEWORK_LUA_NATIVE_OK"),
     "beacon-run": ({"baton.lua", "tuaassets.lua", "tuafixedstep.lua", "tuascope.lua", "tuascreens.lua", "tuatimer.lua",
-                    "tuadialogue.lua", "tuaaudio.lua", "tuasave.lua", "tualog.lua"},
+                    "tuadialogue.lua", "tualayout.lua", "tuaaudio.lua", "tuasave.lua", "tualog.lua"},
                    "TUA_BEACON_SMOKE", "BEACON_NATIVE_OK"),
 }
 

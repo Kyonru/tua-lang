@@ -214,6 +214,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tualayout",
+        file_name: "tualayout.lua",
+        source: || include_str!("../../../vendor/runtime/tualayout.lua"),
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuapriorityqueue",
         file_name: "tuapriorityqueue.lua",
         source: || include_str!("../../../vendor/runtime/tuapriorityqueue.lua"),

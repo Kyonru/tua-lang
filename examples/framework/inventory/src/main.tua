@@ -1,0 +1,106 @@
+-- The catalogue has 10,000 IDs. Only the selected and visible stones need art.
+local Art = require("stones")
+local controls = input({
+  pointer = true,
+  joystick = love.joystick.getJoysticks()[1],
+  controls = {
+    left = { "key:left", "button:dpleft" },
+    right = { "key:right", "button:dpright" },
+    up = { "key:up", "button:dpup" },
+    down = { "key:down", "button:dpdown" },
+    first = { "key:home" },
+    last = { "key:end" },
+    select = { "mouse:1" },
+    quit = { "key:escape" },
+  },
+})
+local gap, margin = 10, 30
+local grid = Layout.grid({ count = 10000, cellWidth = 84, cellHeight = 86, gap = gap })
+local heading = Layout.box({ height = 94 })
+local footer = Layout.box({ height = 56 })
+local catalogue = Layout.column({
+  padding = { left = margin, right = margin },
+  children = { heading, grid, footer },
+})
+local detail = Layout.box()
+local root = Layout.row({ children = { catalogue, detail } })
+local screen = Layout.rect(0, 0, 0, 0)
+local slot = Layout.rect(0, 0, 0, 0)
+local selected, scroll, drawn = 3, 0, 0
+
+local function resize()
+  local w, h = love.graphics.getDimensions()
+  if w ~= screen.width or h ~= screen.height then
+    -- Give the right panel the leftover width after a whole number of columns.
+    local pitch = grid.cellWidth + gap
+    local available = w - 2 * margin + gap
+    local columns = math.max(1, math.floor((available - 270) / pitch))
+    detail:setWidth(math.max(0, available - columns * pitch))
+    root:arrange(Layout.rect(0, 0, w, h, screen))
+    scroll = grid:reveal(selected, scroll)
+  end
+end
+
+function love.load()
+  controls:attach()
+  resize()
+end
+
+function love.update(dt: number)
+  resize()
+  controls:update()
+  local _, wheel = controls:wheelDelta()
+  scroll = math.clamp(scroll - wheel * 48, 0, grid:scrollLimit())
+  local target: number? = nil
+  if controls:pressed("left") then
+    target = grid:neighbor(selected, "left") or selected
+  elseif controls:pressed("right") then
+    target = grid:neighbor(selected, "right") or selected
+  elseif controls:pressed("up") then
+    target = grid:neighbor(selected, "up") or selected
+  elseif controls:pressed("down") then
+    target = grid:neighbor(selected, "down") or selected
+  elseif controls:pressed("first") then
+    target = 1
+  elseif controls:pressed("last") then
+    target = grid.count
+  elseif controls:pressed("select") then
+    local x, y = controls:pointer()
+    target = grid:indexAt(x, y, scroll)
+  elseif controls:pressed("quit") then
+    love.event.quit()
+  end
+  if target then
+    selected = target
+    scroll = grid:reveal(selected, scroll)
+  end
+end
+
+function love.draw()
+  resize()
+  local first, last = grid:visibleRange(scroll)
+  Art.page(heading.bounds, footer.bounds, first, last, scroll / math.max(1, grid:scrollLimit()))
+  local x, y = controls:pointer()
+  local hover = grid:indexAt(x, y, scroll)
+  love.graphics.setScissor(grid.viewport:unpack())
+  drawn = 0
+  for index = first, last do
+    grid:cell(index, scroll, slot)
+    Art.slot(slot, index, index == selected, index == hover)
+    drawn += 1
+  end
+  love.graphics.setScissor()
+  Art.detail(detail.bounds, selected)
+end
+
+function love.quit()
+  controls:detach()
+  Art.dispose()
+end
+
+return {
+  grid = grid,
+  snapshot = function()
+    return selected, scroll, drawn
+  end,
+}

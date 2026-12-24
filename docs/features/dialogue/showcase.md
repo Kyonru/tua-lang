@@ -46,6 +46,11 @@ language, **P** pauses, **R** resets, **Q/N** queue conversations/announcements,
 and **F5/F9** capture/restore an in-memory checkpoint. **[ / ]** scroll content (Page Up/Down remain aliases). The recent-conversation
 panel also has clickable Older/Newer buttons and a scroll-position indicator.
 
+While choosing a reply, scroll with the wheel and click a visible option to
+confirm it. Clicking a disabled reply shows the reason. The presenter
+[picks the rows it last drew](../layout.md#pick-a-visible-item), even during
+a smooth scroll. **M** makes wheel scrolling immediate.
+
 The F4 staging tour always reserves modal priority. Elsewhere, cinematic, mythic
 and tactics modes give the conversation modal priority and suspend radio; the other
 styles permit concurrent announcements. The background stays quiet so dialogue is
@@ -59,12 +64,49 @@ save: use the [durable-action recipe](https://github.com/kyonru/tua-lang/tree/ma
 when dialogue changes persistent inventory or rewards. Host preferences, transcript
 privacy and external effects remain the game's responsibility.
 
-### Borrow one adapter at a time
+## Use Layout for a dialogue screen
+
+Beacon Harbor is the framework example for responsive dialogue. Each channel
+keeps its own [Layout](../layout.md) tree, so a radio announcement can appear
+without moving the conversation's selection. Try **O** to move the portrait,
+**L** to change language, then resize the window. The portrait slot changes
+the width available for the full line and its replies.
+
+1. [Panel layout](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
+   reserves space for the terminal rail and portrait. The middle column holds
+   the heading, [measured text and choices](../layout.md#measure-wrapped-text)
+   and space for the input hint.
+2. [The presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+   draws into the resulting rectangles. The game controls clipping, scroll,
+   portrait art, speech tails and which glyphs have appeared.
+3. [Character staging](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/staging_layout.tua)
+   anchors the bubble to a speaker or the screen. The
+   [transcript](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/transcript.tua)
+   reuses the same button bounds for drawing and clicks.
+
+## Draw dialogue manually
+
+If your game already owns the screen layout, start with
+[first-conversation](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/first-conversation/src/main.tua).
+Its `love.draw` reads a snapshot, prints the line and numbers the replies
+using ordinary LÖVE coordinates. The input handler passes the selected
+option's ID to `player:choose()`. This project uses no Layout helper.
+
+```sh
+cd examples/dialogue/first-conversation
+tua build
+love build
+```
+
+Press **Space**, choose **1** or **2**, then press **Space** to finish.
+The [first dialogue tutorial](../../tutorials/first-dialogue.md) walks through both files.
+
+## Borrow one adapter at a time
 
 | Need | Start with |
 | --- | --- |
 | Plain conversations | `snapshot.node.text`, explicit `advance`/`choose`; [basics](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/basics) |
-| Custom styled text | `presenter.tua` and `font_cache.tua`: semantic run names, cached fonts, portrait layouts, wrapping and scroll metrics |
+| Custom styled text | `presenter.tua`, `font_cache.tua` and `text_layout.tua` for styled runs, portraits and [measured choices](../layout.md#measure-wrapped-text) |
 | Chatter or recorded voice | `audio.tua` plus an injected backend; [focused audio example](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/audio) |
 | Non-pausing messages | A separate player; optionally borrow the bounded host queue |
 | Headless testing | `controller.tua` with fake backends, executed by `tests/controller.lua` |

@@ -1,0 +1,92 @@
+-- Keep the selected route and dialogue visit when changing languages.
+local answers = { 4, 1, 5 }
+local player = Dialogue.new({
+  entry = "ask",
+  nodes = {
+    ask = {
+      kind = "choice",
+      options = {
+        { id = "post", text = "Send to", target = "posted" },
+        { id = "hint", text = "Another clue?", target = "detail" },
+      },
+    },
+    detail = {
+      kind = "choice",
+      options = {
+        { id = "postDetail", text = "Send to", target = "posted" },
+        { id = "back", text = "First clue", target = "ask" },
+      },
+    },
+    posted = { kind = "end" },
+  },
+}, { locale = "en", resolve = I18n.dialogue })
+local sent = 0
+local wrong = false
+local function labels()
+  return {
+    places = { I18n.t("peak"), I18n.t("lake"), I18n.t("forest"), I18n.t("coast"), I18n.t("mill") },
+    questions = { I18n.t("first"), I18n.t("second"), I18n.t("third") },
+    clues = { I18n.t("beacon"), I18n.t("summit"), I18n.t("sails") },
+    pause = I18n.t("pause"),
+    resume = I18n.t("resume"),
+    quit = I18n.t("quit"),
+    album = I18n.t("album"),
+    apply = I18n.t("apply"),
+    stamps = I18n.t("stamps"),
+  }
+end
+local text = labels()
+player:start()
+local function language()
+  local locale = I18n.getLocale() == "en" and "fr" or "en"
+  I18n.setLocale(locale)
+  player:setLocale(locale)
+  text = labels()
+end
+
+-- Read a snapshot only after an interaction, never in love.draw.
+local function read(card: number)
+  if sent == #answers then
+    return I18n.t("done"), I18n.t("again"), ""
+  end
+  local snapshot = player:snapshot()
+  local node = assert(snapshot.node)
+  local lines = snapshot.nodeId == "detail" and text.clues or text.questions
+  local message = wrong and I18n.t("wrong") or lines[sent + 1]
+  return message, node.options[1].text .. " " .. text.places[card], node.options[2].text
+end
+
+local function answer(index: number, card: number)
+  if sent == #answers then
+    sent = 0
+    player:start()
+    return
+  end
+  local node = assert(player:snapshot().node)
+  assert(player:choose(node.options[index].id))
+  wrong = index == 1 and answers[sent + 1] ~= card
+  if index == 1 then
+    if not wrong then
+      sent += 1
+    end
+    player:start(wrong and "detail" or "ask")
+  end
+end
+
+return {
+  answer = answer,
+  read = read,
+  language = language,
+  selectCard = function()
+    wrong = false
+  end,
+  sent = function()
+    return sent
+  end,
+  text = function()
+    return text
+  end,
+  dispose = function()
+    player:dispose()
+  end,
+}

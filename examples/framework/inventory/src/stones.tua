@@ -1,0 +1,158 @@
+-- Synthetic specimen data and custom LÖVE drawing, independent of scrolling.
+local title = love.graphics.newFont("fonts/lora.ttf", 34)
+local small = love.graphics.newFont("fonts/spacemono.ttf", 12)
+local number = love.graphics.newFont("fonts/spacemono.ttf", 11)
+local paper = { 0.952, 0.933, 0.875 }
+local ink = { 0.078, 0.169, 0.176 }
+local brass = { 0.92, 0.75, 0.43 }
+local stones = {
+  { name = "Citrine", r = 0.99, g = 0.61, b = 0.09 },
+  { name = "Garnet", r = 0.90, g = 0.20, b = 0.22 },
+  { name = "Aquamarine", r = 0.12, g = 0.76, b = 0.83 },
+  { name = "Amethyst", r = 0.62, g = 0.37, b = 0.91 },
+  { name = "Peridot", r = 0.66, g = 0.80, b = 0.19 },
+  { name = "Sapphire", r = 0.22, g = 0.43, b = 0.96 },
+  { name = "Tourmaline", r = 0.99, g = 0.38, b = 0.59 },
+  { name = "Emerald", r = 0.08, g = 0.73, b = 0.47 },
+}
+local cuts = { "Round", "Marquise", "Emerald", "Hexagon", "Pear" }
+local function species(i: number)
+  return stones[1 + (i * 17 + math.floor(i / 7) * 3 - 1) % #stones]
+end
+local function cut(i: number): number
+  return 1 + (i * 3 + math.floor(i / 4) + 1) % #cuts
+end
+
+-- Precompute the outline of each cut. Facets share vertices at every scale.
+local outlines: { { { x: number, y: number } } } = {}
+for kind = 1, #cuts do
+  local points: { { x: number, y: number } } = {}
+  local sides = kind == 4 and 6 or 12
+  for k = 0, sides - 1 do
+    local angle = k * 2 * math.pi / sides
+    local x, y = math.sin(angle), -math.cos(angle)
+    if kind == 2 then
+      x *= 0.56 * (1 - math.abs(y) * 0.58)
+    elseif kind == 3 then
+      x = math.clamp(x, -0.72, 0.72)
+      y = math.clamp(y * 1.5, -1, 1)
+    elseif kind == 5 then
+      x *= 0.69 + y * 0.32
+    end
+    points[k + 1] = { x = x, y = y }
+  end
+  outlines[kind] = points
+end
+
+local function jewel(i: number, x: number, y: number, radius: number)
+  local gem = species(i)
+  local points = outlines[cut(i)]
+  love.graphics.push()
+  love.graphics.translate(x, y)
+  love.graphics.rotate((i * 7 % 9 - 4) * 0.09)
+  love.graphics.scale(radius, radius)
+  local r, g, b = gem.r, gem.g, gem.b
+  for k, a in ipairs(points) do
+    local c = points[k % #points + 1]
+    local ax, ay = a.x * 0.57, a.y * 0.57
+    local cx, cy = c.x * 0.57, c.y * 0.57
+    local light = (2 - a.y - a.x) * 0.25
+    local shade = 0.35 + 0.45 * light
+    love.graphics.setColor(r * shade, g * shade, b * shade)
+    love.graphics.polygon("fill", a.x, a.y, c.x, c.y, ax, ay)
+    local flash = light * (k % 2 == 0 and 0.22 or 0.68)
+    love.graphics.setColor(r + (1 - r) * flash, g + (1 - g) * flash, b + (1 - b) * flash)
+    love.graphics.polygon("fill", ax, ay, c.x, c.y, cx, cy)
+    local tint = 0.68 + light * 0.4
+    love.graphics.setColor(r * tint, g * tint, b * tint)
+    love.graphics.polygon("fill", ax, ay, cx, cy, 0.16, 0.23)
+  end
+  love.graphics.pop()
+end
+
+local function page(
+  header: LayoutRect,
+  footer: LayoutRect,
+  first: number,
+  last: number,
+  fraction: number
+)
+  love.graphics.clear(paper)
+  love.graphics.setColor(ink)
+  love.graphics.setFont(title)
+  love.graphics.print("Mineral cabinet", header.x, header.y + 24)
+  love.graphics.setFont(small)
+  love.graphics.printf("10,000  /  GEMS", header.x, header.y + 45, header.width, "right")
+  love.graphics.setColor(0.35, 0.37, 0.31)
+  love.graphics.print(string.format("%05d – %05d", first, last), footer.x, footer.y + 19)
+  love.graphics.printf("Scroll   /   Arrow keys", footer.x, footer.y + 19, footer.width, "right")
+  local x = header.x + header.width + 14
+  local span = footer.y - header.y - header.height
+  love.graphics.setColor(0.82, 0.80, 0.73)
+  love.graphics.rectangle("fill", x, header.y + header.height, 2, span)
+  love.graphics.setColor(ink)
+  love.graphics.rectangle("fill", x - 1, header.y + header.height + fraction * (span - 28), 4, 28)
+end
+
+local function slot(rect: LayoutRect, i: number, selected: boolean, hover: boolean)
+  local x, y, w, h = rect:unpack()
+  if selected then
+    love.graphics.setColor(ink)
+  elseif hover then
+    love.graphics.setColor(0.85, 0.82, 0.70)
+  else
+    love.graphics.setColor(0.91, 0.888, 0.827)
+  end
+  love.graphics.rectangle("fill", x, y, w, h, 5, 5)
+  jewel(i, x + w / 2, y + 35, 26)
+  love.graphics.setFont(number)
+  love.graphics.setColor(selected and brass or ink)
+  love.graphics.printf(string.format("%05d", i), x, y + 64, w, "center")
+end
+
+local function detail(rect: LayoutRect, i: number)
+  local x, y, w, h = rect:unpack()
+  local cx, cy = rect:center()
+  cy -= 32
+  local radius = math.min(w * 0.36, h * 0.216)
+  love.graphics.setColor(ink)
+  love.graphics.rectangle("fill", x, y, w, h)
+  love.graphics.setColor(brass)
+  love.graphics.setFont(small)
+  love.graphics.printf(string.format("SPECIMEN   /   %05d", i), x, y + 45, w, "center")
+  love.graphics.setLineWidth(1)
+  love.graphics.setColor(0.34, 0.42, 0.38)
+  love.graphics.circle("line", cx, cy, radius)
+  for k = 0, 47 do
+    local a = k * math.pi / 24
+    local dx, dy = math.cos(a), math.sin(a)
+    local tick = k % 6 == 0 and 8 or 3
+    love.graphics.line(
+      cx + dx * (radius + 3),
+      cy + dy * (radius + 3),
+      cx + dx * (radius + tick + 3),
+      cy + dy * (radius + tick + 3)
+    )
+  end
+  jewel(i, cx, cy, radius * 0.76)
+  love.graphics.setFont(title)
+  love.graphics.setColor(paper)
+  love.graphics.printf(species(i).name, x, cy + radius + 30, w, "center")
+  love.graphics.setFont(small)
+  love.graphics.setColor(brass)
+  love.graphics.printf(
+    string.format("%s cut   /   %.2f ct", cuts[cut(i)], 0.25 + (i * 191 % 932) / 100),
+    x,
+    cy + radius + 84,
+    w,
+    "center"
+  )
+end
+
+local function dispose()
+  title:release()
+  small:release()
+  number:release()
+end
+
+return { page = page, slot = slot, detail = detail, dispose = dispose }

@@ -15,13 +15,32 @@ pub struct LuauSchemaField {
 }
 
 impl LuauSchemaField {
+    pub fn hover_help(&self) -> &'static str {
+        match (self.owner.as_str(), self.field.as_str()) {
+            ("Layout", "fit") => "\n\nSize to content plus padding. Wrapped height follows the assigned width. `Layout.box({ height = Layout.fit })`",
+            ("Layout", "fill") => "\n\nShare remaining space after minimums. Omitted axes fill with weight 1. `Layout.box({ width = Layout.fill(2) })` gets two shares.",
+            ("Layout", "box") => "\n\nNumbers fix an axis. `Layout.box({ width = 120, height = Layout.fit })` fixes width and fits content height.",
+            ("LayoutNode", "setWidth") => "\n\n`setWidth(value, minimum?, maximum?)` keeps height. Use `box:setWidth(80)` for a fixed width or `box:setWidth(Layout.fill, 80)` for a minimum of 80.",
+            ("LayoutNode", "setHeight") => "\n\n`setHeight(value, minimum?, maximum?)` keeps width. Use `box:setHeight(Layout.fit, 20, 80)` to fit content between 20 and 80.",
+            ("LayoutNode", "describe") => "\n\nRead one arranged box without measuring it. Check `width.shortfall` or `height.shortfall` for the limiting axis.",
+            ("LayoutNode", "setConstraints") => "\n\nReplace both axes and their limits. `box:setConstraints({ width = 125 })` resets height to fill, even if it was fixed at 40.",
+            _ => "",
+        }
+    }
+
     /// Exact generated standard Luau catalog page, not an inferred legacy type.
     pub fn document(&self) -> Option<(String, String, SourceSpan)> {
         let (source, span) = if self.owner == "ObjectPoolOptions" {
             crate::analysis::luau_definitions::luau_object_pool_field_document(&self.field)?
         } else {
             let (source, span) =
-                crate::analysis::luau_sprite_schema::field_document(&self.owner, &self.field)?;
+                crate::analysis::luau_definitions::layout_field_document(&self.owner, &self.field)
+                    .or_else(|| {
+                        crate::analysis::luau_sprite_schema::field_document(
+                            &self.owner,
+                            &self.field,
+                        )
+                    })?;
             (source.to_owned(), span)
         };
         Some((

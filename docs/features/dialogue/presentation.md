@@ -8,6 +8,10 @@ Reveal a line progressively and render rich presentation metadata with your own 
 
 [Dialogue overview](index.md)
 
+For a responsive screen, follow [the showcase Layout tree](showcase.md#use-layout-for-a-dialogue-screen).
+For a custom renderer that positions every line itself, see
+[manual drawing with LÖVE](showcase.md#draw-dialogue-manually).
+
 ## Assign fonts
 
 Choose **Fonts…** in Flow to select a `.ttf` or `.otf` file from the project's
@@ -68,6 +72,9 @@ asset path and pixel size, load each `Font` once and release the cache with the
 presenter. Use the resolved run font for text measurement and drawing, and keep
 the same layout while reveal advances. The [showcase](showcase.md) includes
 `font_cache.tua` and a presenter that consumes base fonts and line-run overrides.
+Its [measured layout](../layout.md#measure-wrapped-text) wraps the full line
+and reuses glyph positions while more characters appear. Changing the width
+rewraps the line using cached glyph widths.
 Choice and disabled-reason runs expose the same font metadata for custom choice
 renderers. Preload fonts during game initialization when first-use latency matters.
 Font objects remain local to the renderer, and the headless player carries only

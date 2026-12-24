@@ -435,6 +435,44 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
   function for the reverse step and let each unit follow `previous`.
   Runtime `tuahex` is bundled only when referenced.
 
+- `Layout.rect(x, y, width, height, out?)` returns a `LayoutRect` in logical
+  coordinates. Use `rect:inset(padding, out?)`, `rect:align(width, height,
+  anchor?, out?)` (center by default) and `rect:split("x" or "y", amount,
+  gap?, firstOut?, restOut?)` for two regions. Outputs are new unless you
+  pass existing rectangles. `rect:unpack()` returns x, y, width and height.
+  `rect:center()` returns x, y. `rect:contains(x, y)` excludes the right and
+  bottom edges. For a tree use `Layout.row`, `Layout.column` or `Layout.stack`
+  with `children = { ... }` and `Layout.box` leaves. Choose numeric dimensions,
+  `Layout.fit` (leaf content from `box:setContentSize(w, h)`), `Layout.fill`
+  (default) or weighted `Layout.fill(2)`. Call `root:arrange(viewport)` after
+  changes. It updates each node's `bounds`, returns false on overflow and
+  reuses unchanged layouts. Use `node:setConstraints({...})` to replace both
+  axes' sizing rules. `node:invalidate()` marks a subtree for recalculation.
+  For wrapped text use `Layout.box({ height = Layout.fit, measure = callback })`.
+  The callback receives inner width and height limits (nil if unbounded) and
+  returns content width and height. In LÖVE it can return
+  `Layout.measureText(font, text, width, lineHeight?)`. Invalidate when the
+  content or font changes. `Layout.wrap` breaks variable-width children into
+  rows. Use `Layout.grid({ count = n, cellWidth = w, cellHeight = h, gap = g })`
+  for a virtual grid, or supply children instead of count. After arrangement,
+  `grid:visibleRange(scroll)` returns inclusive one-based indices. Use
+  `grid:cell(index, scroll, out?)` and `grid:indexAt(x, y, scroll)` in the
+  same coordinates. The game applies offsets from `grid:reveal(index, scroll)`
+  and clips to `grid.viewport`. For a wheel use `Layout.arc({ count = n })`.
+  For cards use `Layout.fan({ count = n, itemWidth = w, itemHeight = h })`.
+  Both accept children instead of a count. After arrangement, `:pose(i)`
+  returns center x, y, clockwise radians, pivot x, y. Use `fan:setFocus(i)`
+  for a count or pass a child for a retained fan, then rearrange.
+  For hit testing use `Layout.pick(targets, x, y, eligible?)` in draw order.
+  Each target has `bounds` and an optional `transform` with a local clip
+  and optional parent. `Layout.toLocal(x, y, transform)` undoes the chain.
+  `Layout.neighbor(targets, i, direction, eligible?, override?)` and
+  `grid:neighbor(i, direction, eligible?, override?)` return an index or nil.
+  To debug a layout call `Layout.inspect(root, viewport)` in place of
+  `root:arrange(viewport)`. Its report includes fits, stats and visible entries
+  with copied bounds, requested and available sizes, overflow and work counts.
+  The optional `tualayout` module does no drawing.
+
 - `Grid` handles square grids with plain `x, y` numbers (y grows downward).
   `Grid.distance(x1, y1, x2, y2, diagonals?)` (four-way steps, or eight-way
   when true), `Grid.neighbor(x, y, direction)` (1 to 8 counterclockwise from

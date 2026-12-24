@@ -1,0 +1,13 @@
+function love.conf(t)
+  t.identity = "tua-mineral-cabinet"
+  local window = t.window
+  if window then
+    window.title = "Mineral Cabinet"
+    window.width = 1024
+    window.height = 660
+    window.resizable = true
+    window.minwidth = 720
+    window.minheight = 480
+    window.msaa = 4
+  end
+end

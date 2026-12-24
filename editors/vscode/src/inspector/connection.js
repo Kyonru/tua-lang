@@ -5,6 +5,17 @@ const { normalizeOptions } = require("./options");
 const MAX_FRAME = 1024 * 1024;
 const KINDS = new Set(["ecs", "states", "signals", "pools", "stores", "inputs", "behaviors", "audio", "dialogues", "resources"]);
 
+const layoutFields = new Set([
+  "width", "height", "fillWidth", "fitWidth", "fillHeight", "fitHeight",
+  "minWidth", "minHeight", "maxWidth", "maxHeight", "uncapWidth", "uncapHeight",
+  "padding", "top", "bottom", "left", "right", "gap", "hover",
+]);
+
+function validTrial(field, value) {
+  return layoutFields.has(field) && Number.isInteger(value) && value >= 0 && value <= 65535 &&
+    (!field.startsWith("fill") || value > 0) && (field !== "hover" || [0, 1, 2, 4, 8, 64, 256].includes(value));
+}
+
 function validSnapshot(value) {
   return value?.version === 1 && Number.isSafeInteger(value.sequence) && value.sequence > 0 &&
     Array.isArray(value.objects) && value.objects.length <= 128 && value.objects.every(item =>
@@ -64,6 +75,12 @@ async function listen({ onSnapshot, onStatus, updateInterval }) {
     port: server.address().port, token,
     pause(value) { paused = value; if (active && active.writableLength < 1024) active.write(value ? "pause\n" : "resume\n"); },
     setInterval(value) { interval = normalizeOptions({ updateInterval: value }).updateInterval; if (active && active.writableLength < 1024) active.write(`interval ${interval}\n`); },
+    layout(action, id = 0, value) {
+      const edit = validTrial(action, value);
+      if (!edit && !["open", "close", "select", "pick", "clear", "locate", "guides", "reset"].includes(action)) return false;
+      if (!Number.isSafeInteger(id) || id < 0 || !active || active.writableLength >= 1024) return false;
+      return active.write(`layout ${action} ${id}${edit ? " " + value : ""}\n`);
+    },
     stop() { stopRequested = true; if (active && active.writableLength < 1024) active.end("stop\n"); },
     refresh() { if (active && active.writableLength < 1024) active.write("snapshot\n"); },
     dispose() {
@@ -79,4 +96,4 @@ async function listen({ onSnapshot, onStatus, updateInterval }) {
     },
   };
 }
-module.exports = { listen, validSnapshot, MAX_FRAME };
+module.exports = { listen, validSnapshot, validTrial, MAX_FRAME };

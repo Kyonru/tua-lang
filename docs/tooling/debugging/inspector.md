@@ -51,6 +51,7 @@ not runtime progress.
 | Signals | Listeners and recent events, newest first | Latest 20 event names; no payloads |
 | Dialogue players and actions | Current player state and action-handle status | Waits, issue codes and ignored completion counters; no text or payloads |
 | Object pools | Active, available, and capacity counts | Peak simultaneous active count and rejected releases since creation; creation site and runtime ID |
+| [Layouts](#inspect-layouts) | Arranged roots and expanded branches | Pick in game, overflow, box dimensions and creation site |
 | Resource managers | Loaded paths, types, parameters and owner counts | Owner names, sharing mode, replacement revision; up to 64 sampled records |
 
 Store changes compare consecutive snapshots. Update counters count successful
@@ -117,6 +118,187 @@ error messages remain omitted, and collected players are not retained by history
 Pausing inspection pauses collection too. History cannot recover intermediate
 states or action settlements that occur between samples.
 
+## Inspect a layout in the game {#inspect-layouts}
+
+Use **Layouts** to find out why a button extends beyond its panel or why
+a label moves when the window shrinks. The inspector reads the last
+arrangement of a [retained Layout tree](../../features/layout.md#arrange-a-toolbar).
+You can keep the game's own debug guides off.
+
+1. In a trusted project, run **Tua: Run with Layout Inspector**.
+   This enables Layouts for the new run without changing settings.
+   To include layouts in regular launches, enable Runtime Inspection and
+   add **Layouts** in **Configure Runtime Inspection**, then restart.
+2. Expand a root under **Layouts**, then click a node to outline it in
+   the game. Cyan marks the box. Gold marks the inside edge of its padding.
+3. To work in the other direction, choose **Pick in game** and click a
+   box in the game window. The inspector consumes that primary click,
+   expands the branch and selects the row. Use **Cancel picking** or
+   **Clear highlight** to return to normal interaction.
+4. Open **Creation site** to jump to the constructor. Enable
+   `emit_maps = true` in `tua.toml` to navigate to the original source.
+
+For a direct local declaration such as `local hud = Layout.row(...)`, open
+Quick Fix and choose **Inspect in running game**. Pick a player or instance
+if several match. The inspector searches up to 80 arranged nodes per player,
+including collapsed branches. For a larger scene use **Pick in game**.
+A rectangle has no retained tree. Construct a box or group and call
+`root:arrange(viewport)` before inspecting it.
+
+### Edit a box in Layout Properties {#layout-properties}
+
+Pick **Stamps** in [Moonpost](../../features/layout.md#run-moonpost). **Layout Properties**
+opens in the secondary sidebar on supported editors. Use **Tua: Open Layout
+Properties** to bring it back. Keep **Runtime Inspector** visible while editing.
+
+1. Check the name `book` and the source link to `board.tua`. Hover over the
+   diagram to highlight the slot, padding or content in the game. Hover over
+   **Assigned** to see the whole box. Move away to restore your usual guides.
+2. Drag the **Width** number from 144 to 200 or double-click it, type `200`
+   and press Enter. Arrow keys adjust by one. Hold Shift for steps of ten.
+   Use **Reset** to undo all trials on this box.
+3. Select a group such as `hud` to change its **Gap**. Uncheck **Link sides**
+   to edit one padding edge. A box with no children may draw exactly as before
+   if the game draws against its full bounds. Check the inner **Content** size.
+4. In **Computed**, compare required, preferred, available and assigned
+   sizes. A red shortfall shows how much room is missing. Hover over the
+   warning to locate it in the game.
+
+**Fixed** uses pixels. **Fill** shares space by weight. **Fit** uses measured
+content. Expand **Limits** on a flexible axis to try a minimum or maximum.
+Unchecking a limit removes it for the trial. Trials accept whole numbers up
+to 65535, with a minimum of one for weights and zero for pixel values.
+
+### Diagnose a narrow card
+
+Open the [layout playground](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/layout-playground).
+Press **D** to hide its guides and pick **Pine Ridge**. The selected
+`destination` box needs at least 260 px. The card leaves 196 px after
+padding, the image and the gap. **Width +64 px** shows the shortfall.
+Press **Right** eight times to widen the card from 368 to 432 px and
+watch the warning disappear. If only a few rows fit, look for **W +64 px**
+on the selected row. Scroll down to see the cause and source action, or
+drag the inspector's top edge up to make more room.
+
+[![VS Code showing the destination box, 260 px minimum, 196 px available and a 64 px shortfall](../../assets/examples/layout-inspector.png){ width="300" }](../../assets/examples/layout-inspector.png)
+
+**Required** includes padding and measured content. **Preferred** reserves
+space before fill weights divide the remainder. **Assigned** is the actual
+size. A fixed size or maximum can constrain content even when the parent has
+space left. **Check children** means the failure is below this node. A
+virtual grid reports items and scroll range separately from retained boxes.
+A scroll range alone does not tell the editor whether scrolling is enabled.
+
+**Creation site** follows a unique unchanged declaration after line edits.
+Calls such as `Layout.fill(2)` inside a box keep their source link. Hot
+reload links use the verified module revision and are read-only. If the
+editor cannot identify the declaration safely, restart with fresh maps.
+
+Expand **Box model** for sizes, padding and the last pass. In **Layout guides…**
+use Space to toggle guides and Enter to confirm. Green shows the parent slot,
+cyan the bounds, gold the padding or gaps between siblings in a row, column
+or wrap line, white the anchor, pink the clip and red the shortfall.
+Switch off **Presented position** to inspect the target during translation.
+[Moonpost](../../features/layout.md#run-moonpost) supplies moving menu and album rectangles.
+
+**Layout** is the target box. **On screen** reports a supplied presentation
+rectangle when it differs. Press **Space** in the playground to animate between widths.
+The **Last root pass** counts belong to the whole arrangement. A cache hit
+can still report overflow. The group shows the sample frame. Hover over a
+node to see which frame last arranged its root.
+
+### Try a different width
+
+Select the playground's `image` box and choose **Try width…**. Enter
+`100` to give the destination 24 more pixels. **Temporary width** shows
+the original assigned width, sizing mode and trial value. **Reset width**
+restores the mode and both limits. Width trials accept whole numbers from
+0 to 65535.
+
+Each player can have several temporary changes on one box. Selecting another
+box, clearing the selection, hiding Runtime Inspector, disconnecting or
+reloading discards them. Game calls take precedence even if they assign
+the same value. For example, `setWidth` takes back the width alone,
+`setConstraints` takes back both axes and `setPadding` takes back all four sides.
+Only explicit edits and resets trigger an extra arrangement.
+
+### Review a change in source
+
+With the playground's `image` at a temporary width of 100, choose
+**Apply to source…**. Review the 124 → 100 diff and confirm **Apply to
+source**. The editor makes one undoable change in the buffer. Save and
+rerun to use it in a fresh game. Reset only affects the current player.
+
+This action needs a current map and a single inspected player. If a module
+loads from a different build during a run, restart to refresh its source links.
+
+The editor can replace existing numeric literals for fixed width, fixed height,
+uniform padding and gap in a one-line local constructor with simple scalar
+fields. An axis with explicit limits stays read-only. Every changed field
+must qualify for the same diff. Mode changes, individual padding edges,
+repeated sites, computed expressions, changed documents and ambiguous mappings
+stay preview-only. The editor checks the built-in definition again before applying.
+
+### Compare responsive layouts
+
+Open [Moonpost](../../features/layout.md#run-moonpost) and run **Tua: Compare Layouts**
+in a trusted workspace. It builds once, then runs a private copy in a fresh
+LÖVE process per case. If a source file, project configuration or preview
+input has unsaved edits, choose **Save and compare**, **Compare saved version**
+or **Cancel**. A saved-only comparison flags the excluded edits.
+Each read-only frame uses real fonts and actual drawing.
+Dashed outlines link to the overflowing box paths. Expand the list below a
+frame to compare positions and sizes. A visible text effect or custom draw
+outside a box can still escape geometry checks.
+
+To add cases to a project, copy the
+[case list](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/layout-preview.json)
+and [scenario](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/layout-preview.lua)
+into `tests/`, outside the game source. Provide 2–8 entries with unique
+lowercase IDs, dimensions from 64 to 2048, a locale and a scale from 0.5 to 4.
+The Lua function receives the case and a loader for the emitted main module.
+It applies the locale and font policy and returns the game, a retained root
+and optional short names keyed by node. Use names with letters, digits,
+hyphens or underscores. The runner calls `love.load`, `love.update(0)` and
+`love.draw` once with audio disabled and a temporary configuration.
+Arrange a visible tree of up to 512 nodes and 32 levels. Opening a file
+or requesting completion never runs this code.
+
+### Check for regressions
+
+Repeat **Compare Layouts** in the same project to see changes from the
+first capture in this editor session. The same panel updates in place.
+Follow a changed case to see each affected box’s path, bounds and overflow
+before and after the change. Switching comparison projects or reloading
+the editor resets the baseline. For persistent evidence, use
+the [Moonpost regression workflow](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/README.md#check-layout-regressions).
+Compare on the same host, LÖVE version, fonts and renderer. Pixel changes
+can come from rendering differences even when all bounds match.
+
+### Match a moving or clipped box
+
+The picker assumes window coordinates, with later children in front of
+earlier ones. It can only see retained nodes. For example, a virtual
+inventory has a grid node and no individual cell nodes.
+
+If the game already tracks animated rectangles, return a `layoutPresentation`
+table keyed by node from `main.tua`. Each entry can supply `bounds` and
+`clip` as axis-aligned screen rectangles, plus a numeric `order` for overlapping
+boxes. Higher values win. For repeated instances, provide a short `label` in the
+entry, for example `{ label = "Player 2" }`. The source variable stays first.
+Labels longer than 96 bytes are ignored. The default order is zero. Reuse the same rectangles
+for drawing and update them as the game moves. See the
+[playground's destination view](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/layout-playground/src/main.tua).
+Arbitrary drawing transforms and shader effects are invisible to the picker.
+
+The editor samples up to 16 roots, 80 visible rows and 24 levels, with a
+512-node traversal limit per sample or pick. Hidden roots release their
+slots. Collapse unused branches to fit more rows in a sample. Picking searches
+front to back. **Pick search limited** means some boxes were skipped, so an
+unvisited box may have a higher draw order. Only the selected node sends
+the full box details. Sampling never calls `arrange` or `Layout.inspect`. With **Layouts**
+disabled at launch, the editor installs no layout hooks.
+
 ## Control updates {#control-updates}
 
 | Action | Effect |
@@ -128,9 +310,9 @@ states or action settlements that occur between samples.
 
 Use **Configure Runtime Inspection** (gear) to choose categories and update
 frequency. `tua.runtimeInspector.categories` accepts `ecs`, `states`, `signals`,
-`pools`, `stores`, `inputs`, `behaviors`, `audio`, `dialogues`, and `resources` (all selected by
-default when inspection is enabled). Only selected categories receive
-runtime wrappers; restart running games to change collection. An empty array
+`pools`, `stores`, `inputs`, `behaviors`, `audio`, `dialogues`, `resources` and
+`layouts`. All except `layouts` are selected by default when inspection is
+enabled. Restart running games to apply category changes. An empty array
 skips the shim entirely on new launches.
 
 The Input category samples each Baton's active device, configured control

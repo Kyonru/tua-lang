@@ -1,0 +1,188 @@
+-- Each channel keeps one row. Its middle column measures the entire line
+-- and all replies, even when the panel has to clip and scroll them.
+local TextLayout = require("text_layout")
+export type Placement = { bounds: LayoutRect, tailX: number?, tailY: number? }
+type GetFont = (string, number, Font?) -> Font
+local widths: { [string]: number } = {
+  announcement = 440,
+  bubble = 720,
+  radio = 620,
+  tactics = 680,
+  terminal = 620,
+}
+local function new(getFont: GetFont, label: Font, nameFont: Font)
+  local text = TextLayout.new(getFont, label)
+  local heading = Layout.box()
+  local bottom = Layout.box()
+  local lane = Layout.column({
+    height = Layout.fit,
+    children = { heading, text.content, bottom },
+  })
+  local rail = Layout.box({ width = 28 })
+  local left = Layout.box()
+  local right = Layout.box()
+  local panel = Layout.row({
+    anchor = "bottomLeft",
+    padding = { left = 28, right = 28 },
+    children = { rail, left, lane, right },
+  })
+  local area = Layout.rect(0, 0, 0, 0)
+  local portrait = Layout.rect(0, 0, 0, 0)
+  local nameplate = Layout.rect(0, 0, 0, 0)
+  local viewport = Layout.rect(0, 0, 0, 0)
+  local hint = Layout.rect(0, 0, 0, 0)
+  local lastWidth, lastHeight = 0, 0
+  local lastMode, lastPosition, lastSpeaker = "", "", ""
+  local lastReserve, lastChoice = false, false
+  local lastPlacement: Placement? = nil
+  local speakerWidth = 0
+  local lastPanelY = -1
+  local footer = 0
+
+  local function configure(
+    width: number,
+    height: number,
+    mode: string,
+    position: string,
+    reserve: boolean,
+    choice: boolean,
+    placement: Placement?
+  )
+    local framed = mode == "mythic" or mode == "tactics"
+    local announcement = mode == "announcement"
+    local size = width < 800 and 88 or 128
+    local side = position == "left" or position == "right"
+    local screen = Layout.rect(0, 0, width, height)
+    if placement then
+      local box = placement.bounds
+      Layout.rect(box.x, box.y, box.width, box.height, area)
+    elseif announcement then
+      local safe = screen:inset({ top = 112, left = 32, right = 32 })
+      safe:align(math.min(safe.width, widths.announcement), 100, "topRight", area)
+    else
+      local top = reserve and height < 650 and 226 or (framed and 146 or 126)
+      local safe = screen:inset({ top = top, bottom = 84, left = 32, right = 32 })
+      local w = math.min(safe.width, widths[mode] or 940)
+      local h = math.min(safe.height, mode == "bubble" and 340 or 320)
+      if mode == "bubble" then
+        -- Offset the storybook card toward the speaker without crossing the margin.
+        safe:inset({ right = math.min(80, safe.width - w) }, safe)
+      end
+      if mode == "radio" or mode == "terminal" then
+        safe:align(w, h, "bottomRight", area)
+      else
+        safe:align(w, h, "bottom", area)
+      end
+    end
+
+    rail:setVisible(mode == "terminal")
+    left:setVisible(position == "left")
+    right:setVisible(position == "right")
+    left:setConstraints({ width = size + 24 })
+    right:setConstraints({ width = size + 24 })
+    local top = placement and 50 or (announcement and 42 or (framed and 48 or 72))
+    footer = placement and 36 or (announcement and 8 or 38)
+    heading:setConstraints({ height = top })
+    if placement or announcement or choice then
+      bottom:setConstraints({ height = footer })
+      panel:setConstraints({ height = area.height })
+    else
+      -- Raised nameplates free up reading space while retaining the same
+      -- outer frame height as the other styles.
+      bottom:setConstraints({ height = 110 - top })
+      panel:setConstraints({
+        height = Layout.fit,
+        minHeight = math.min(area.height, side and size + 56 or 180),
+        maxHeight = area.height,
+      })
+    end
+    lastWidth, lastHeight = width, height
+    lastMode, lastPosition, lastPlacement = mode, position, placement
+    lastReserve, lastChoice = reserve, choice
+  end
+
+  local function arrange(
+    width: number,
+    height: number,
+    mode: string,
+    position: string,
+    reserve: boolean,
+    choice: boolean,
+    placement: Placement?,
+    speaker: string
+  )
+    local changed = width ~= lastWidth
+      or height ~= lastHeight
+      or mode ~= lastMode
+      or position ~= lastPosition
+      or reserve ~= lastReserve
+      or choice ~= lastChoice
+      or placement ~= lastPlacement
+    if changed then
+      configure(width, height, mode, position, reserve, choice, placement)
+    end
+    panel:arrange(area)
+    local box = panel.bounds
+    -- Within the same slot, only a change in fitted height moves the
+    -- overlays. The text tree handles its own edits and reveal state.
+    local framed = mode == "mythic" or mode == "tactics"
+    if not changed and box.y == lastPanelY and (not framed or speaker == lastSpeaker) then
+      return
+    end
+    lastPanelY = box.y
+    local content = text.content.bounds
+    local x, y, w = content.x, content.y, content.width
+    Layout.rect(x, y, w, math.max(0, box.y + box.height - footer - y), viewport)
+    Layout.rect(
+      x,
+      box.y + box.height - 27,
+      mode == "tactics" and math.max(0, w - 20) or w,
+      27,
+      hint
+    )
+
+    if position == "above" then
+      box:align(80, 80, "topRight", portrait)
+      Layout.rect(portrait.x - 28, portrait.y - 68, 80, 80, portrait)
+    elseif left.visible or right.visible then
+      local slot = left.visible and left.bounds or right.bounds
+      local anchor: LayoutAnchor = if left.visible then "topLeft" else "topRight"
+      local size = slot.width - 24
+      if (mode == "panel" or mode == "mythic") and width >= 800 then
+        size += 28
+        box:align(size, size, anchor, portrait)
+        Layout.rect(portrait.x + (left.visible and 6 or -6), box.y - 35, size, size, portrait)
+      else
+        slot:align(size, size, anchor, portrait)
+        Layout.rect(portrait.x, box.y + 28, size, size, portrait)
+      end
+    end
+
+    if framed then
+      if lastSpeaker ~= speaker then
+        speakerWidth = nameFont:getWidth(speaker)
+        lastSpeaker = speaker
+      end
+      if mode == "mythic" then
+        Layout.rect(x, box.y - 18, math.min(w, math.max(150, speakerWidth + 38)), 40, nameplate)
+      else
+        Layout.rect(x - 5, box.y - 21, math.min(w, math.max(120, speakerWidth + 28)), 30, nameplate)
+      end
+    else
+      Layout.rect(x, box.y + (mode == "terminal" and 21 or 25), w, 28, nameplate)
+    end
+  end
+
+  return {
+    update = text.update,
+    arrange = arrange,
+    panel = panel.bounds,
+    content = text.content.bounds,
+    portrait = portrait,
+    nameplate = nameplate,
+    viewport = viewport,
+    hint = hint,
+  }
+end
+
+return { new = new }

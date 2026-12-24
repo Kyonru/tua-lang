@@ -1,0 +1,13 @@
+function love.conf(t)
+  t.identity = "tua-layout-playground"
+  local window = t.window
+  if window then
+    window.title = "Layout playground"
+    window.width = 1080
+    window.height = 660
+    window.minwidth = 960
+    window.minheight = 600
+    window.resizable = true
+    window.msaa = 4
+  end
+end

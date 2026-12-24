@@ -1,0 +1,178 @@
+-- The inspector knows the three game labels. Layout only knows the geometry.
+local g = love.graphics
+local small = g.newFont("fonts/spacemono.ttf", 13)
+local body = g.newFont("fonts/manrope.ttf", 16)
+local title = g.newFont("fonts/manrope.ttf", 23)
+local ink = { 0.91, 0.94, 0.98 }
+local muted = { 0.64, 0.7, 0.78 }
+local rule = { 0.21, 0.25, 0.31 }
+local cyan = { 0.27, 0.88, 0.93 }
+local coral = { 1, 0.54, 0.33 }
+local names = { "Route card", "Landscape", "Destination" }
+
+local function pair(x: number, y: number, key: string, value: string, highlight: boolean?)
+  g.setColor(muted)
+  g.setFont(body)
+  g.print(key, x, y)
+  g.setFont(small)
+  g.setColor(highlight and coral or ink)
+  g.printf(value, x, y + 2, 270, "right")
+end
+local function px(n: number): string
+  return math.floor(n + 0.5) .. " px"
+end
+
+local function inspector(
+  x: number,
+  h: number,
+  report: LayoutInspection,
+  selected: number,
+  hover: number?
+)
+  g.setColor(0.102, 0.125, 0.16)
+  g.rectangle("fill", x, 0, 324, h)
+  g.setColor(rule)
+  g.line(x, 0, x, h)
+  x += 27
+  g.setFont(title)
+  g.setColor(ink)
+  g.print("Inspector", x, 20)
+  g.setFont(small)
+  g.setColor(cyan)
+  g.circle("fill", x + 225, 36, 3)
+  g.print("LIVE", x + 236, 26)
+  g.setColor(rule)
+  g.line(x, 72, x + 270, 72)
+  g.line(x + 8, 114, x + 8, 179, x + 24, 179)
+  g.line(x + 8, 143, x + 24, 143)
+  for i, entry in ipairs(report.entries) do
+    local y = 90 + (i - 1) * 36
+    local indent = i == 1 and 0 or 26
+    if i == selected or i == hover then
+      g.setColor(0.13, 0.5, 0.58, i == selected and 0.32 or 0.13)
+      g.rectangle("fill", x - 9, y, 288, 34, 5, 5)
+    end
+    g.setColor(i == selected and cyan or ink)
+    g.rectangle("line", x + indent + 2, y + 12, 13, 11, 1, 1)
+    if i == 1 then
+      g.line(x + 8, y + 12, x + 8, y + 23)
+    end
+    g.setFont(body)
+    g.print(names[i], x + indent + 26, y + 6)
+    g.setColor(muted)
+    g.setFont(small)
+    g.printf(entry.kind, x + 180, y + 8, 90, "right")
+  end
+  local entry = report.entries[selected]
+  local axis = entry.width
+  local box = entry.bounds
+  g.setColor(rule)
+  g.line(x, 216, x + 270, 216)
+  g.setColor(muted)
+  g.print("WIDTH   /   " .. string.upper(axis.mode), x, 237)
+  if entry.kind == "row" then
+    local padding = box.width - entry.inner.width
+    pair(x, 271, "Content + padding", px(entry.node.contentWidth + padding))
+  else
+    pair(x, 271, "Requested", px(axis.requested))
+  end
+  pair(x, 303, "Available", px(axis.available))
+  pair(x, 335, "Minimum", px(axis.minimum), axis.minimum > axis.available)
+  pair(x, 367, "Actual size", box.width .. " × " .. box.height)
+  local overflow = report.entries[1].overflowX
+  g.setColor(overflow > 0 and coral or cyan)
+  g.setFont(body)
+  g.print(overflow > 0 and "Row overflows by " .. px(overflow) or "Everything fits", x, 411)
+  g.setColor(rule)
+  g.line(x, h - 139, x + 270, h - 139)
+  g.setColor(muted)
+  g.setFont(small)
+  g.print("THIS FRAME", x, h - 119)
+  pair(
+    x,
+    h - 87,
+    "Selected node",
+    entry.arranged and "Placed" or entry.measured > 0 and "Measured" or "Cached"
+  )
+  pair(x, h - 55, "Measurements", tostring(report.stats.measured))
+end
+
+local function shortcut(x: number, y: number, key: string, label: string, active: boolean)
+  g.setColor(active and cyan or muted)
+  g.setFont(small)
+  local w = small:getWidth(key) + 16
+  g.rectangle("line", x + 0.5, y + 0.5, w, 24, 4, 4)
+  g.print(key, x + 8, y + 2)
+  g.setFont(body)
+  g.print(label, x + w + 9, y + 1)
+end
+
+local function chrome(w: number, h: number, enabled: boolean, clipping: boolean)
+  g.setColor(cyan)
+  g.rectangle("line", 33, 25, 22, 22, 3, 3)
+  g.rectangle("fill", 37, 29, 5, 14)
+  g.rectangle("fill", 45, 29, 6, 6)
+  g.rectangle("fill", 45, 38, 6, 5)
+  g.setColor(ink)
+  g.setFont(title)
+  g.print("Layout playground", 70, 20)
+  shortcut(w - 237, 24, "D", "Guides", enabled)
+  shortcut(w - 115, 24, "C", "Clip", clipping)
+  g.setColor(rule)
+  g.line(0, 72, w, 72)
+  g.line(0, h - 72, w, h - 72)
+  shortcut(32, h - 49, "← →", "Width", false)
+  shortcut(169, h - 49, "Space", "Swap size", false)
+  if enabled then
+    shortcut(355, h - 49, "Tab", "Select", false)
+    shortcut(483, h - 49, "R", "Recalculate", false)
+  end
+end
+
+local function dimension(x: number, y: number, width: number, value: string, warning: boolean)
+  g.setColor(warning and coral or muted)
+  g.setFont(small)
+  g.line(x, y - 5, x, y + 5)
+  g.line(x + width, y - 5, x + width, y + 5)
+  local space = small:getWidth(value) / 2 + 10
+  if width > space * 2 then
+    g.line(x, y, x + width / 2 - space, y)
+    g.line(x + width / 2 + space, y, x + width, y)
+  else
+    g.line(x, y, x + width, y)
+    y += 19
+  end
+  g.printf(value, x + width / 2 - 60, y - 10, 120, "center")
+end
+
+local function slider(bar: LayoutRect, width: number, ratio: number)
+  local x, y, w = bar.x, bar.y, bar.width
+  g.setFont(body)
+  g.setColor(ink)
+  g.print("Card width", x, y - 32)
+  g.setFont(small)
+  g.printf(px(width), x, y - 30, w, "right")
+  g.setColor(muted)
+  local threshold = x + w * (432 - 320) / 240
+  g.line(threshold, y + 4, threshold, y + 22)
+  g.printf("432 px to fit", threshold - 72, y + 24, 144, "center")
+  g.setColor(rule)
+  g.rectangle("fill", x, y + 11, w, 4, 2, 2)
+  g.setColor(cyan)
+  g.rectangle("fill", x, y + 11, w * ratio, 4, 2, 2)
+  g.circle("fill", x + w * ratio, y + 13, 8)
+end
+
+local function dispose()
+  title:release()
+  body:release()
+  small:release()
+end
+return {
+  chrome = chrome,
+  inspector = inspector,
+  slider = slider,
+  dimension = dimension,
+  px = px,
+  dispose = dispose,
+}

@@ -1746,7 +1746,29 @@ impl ProjectSession {
                 .entry("math".into())
                 .or_default()
                 .extend(crate::game_math::qualified_helper_names().map(str::to_owned));
+            // Use the same admitted interface as an explicit require. This is
+            // resolved once per revision, including unsaved editor overlays.
+            let layout = &crate::builtin_module::LAYOUT;
+            let mut runtime_replacements = BTreeMap::new();
+            if let Some(module) = request
+                .modules
+                .resolve_luau_requirement_with_declarations(
+                    request.entry,
+                    layout.runtime,
+                    &request.workspace.config().extension,
+                    request.workspace.require_path_separator(),
+                    None,
+                    &resolved.declarations,
+                )
+                .ok()
+                .filter(|module| {
+                    module.runtime_path.is_some() && admitted.contains(&module.analysis_path)
+                })
+            {
+                runtime_replacements.insert(layout.name.to_owned(), module.analysis_path);
+            }
             settings.host_environment = Some(LuauHostEnvironment {
+                runtime_replacements,
                 globals: capabilities.globals.keys().cloned().collect(),
                 members,
                 preferred_game_modules: crate::builtin_module::preferred_names(

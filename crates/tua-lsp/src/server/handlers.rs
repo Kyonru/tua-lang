@@ -1122,7 +1122,7 @@ impl LspServer {
                             return response(
                                 id,
                                 json!({"contents":{"kind":"markdown","value":
-                                format!("```luau\n(field) {}: {}\n```",field.field,field.ty)},
+                                format!("```luau\n(field) {}: {}\n```{}",field.field,field.ty,field.hover_help())},
                                 "range":field.span.to_source_span(document.source)
                                     .map(|span|super::protocol::lsp_range_for_source(document.source,span))}),
                             );

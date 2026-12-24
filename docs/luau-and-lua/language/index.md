@@ -153,6 +153,7 @@ Use these guides for optional game APIs and their runtime requirements.
 - [Sprites And Animation](../../features/sprites.md)
 - [Vectors And Game Math](../../features/vectors.md)
 - [Hex grids](../../features/hex-grids.md)
+- [Layout](../../features/layout.md)
 - [Square grids](../../features/square-grids.md)
 - [Signals](../../features/signals.md)
 - [State Stores](../../features/stores.md)

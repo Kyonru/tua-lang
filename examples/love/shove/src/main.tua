@@ -1,5 +1,6 @@
 local marker = { x = 160, y = 90 }
 local inside = false
+local viewport = Layout.rect(0, 0, 320, 180)
 
 function love.load()
   Shove.setResolution(320, 180, { fitMethod = "pixel", renderMode = "layer" })
@@ -9,8 +10,8 @@ end
 
 function love.mousemoved(x, y)
   local hit, vx, vy = Shove.screenToViewport(x, y)
-  inside = hit
-  if hit then
+  inside = hit and viewport:contains(vx, vy)
+  if inside then
     marker.x, marker.y = vx, vy
   end
 end
@@ -24,3 +25,9 @@ function love.draw()
   Shove.endLayer()
   Shove.endDraw()
 end
+
+return {
+  inside = function(): boolean
+    return inside
+  end,
+}

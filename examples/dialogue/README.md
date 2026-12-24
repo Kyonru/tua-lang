@@ -1,8 +1,10 @@
 # Dialogue examples
 
-Start with [first-conversation](first-conversation/README.md): a tiny playable LÖVE
-conversation with no assets or adapters to configure. Then choose one focused
-example below. The showcase is a sampler, not the starting template.
+For a responsive dialogue UI, start with the [Beacon Harbor showcase](showcase/README.md).
+It uses Tua's [Layout](../../docs/features/layout.md) helper to position portraits,
+measure translated lines and arrange replies. To see just the player and a
+custom LÖVE renderer, run [first-conversation](first-conversation/README.md).
+It has two files and positions text manually.
 
 Choose the smallest independently runnable scenario you need. Each subdirectory
 has its own `tua.toml`; run `tua check` and `tua build` **inside that directory**.
@@ -11,7 +13,8 @@ examples require LÖVE 11.5 and run with `love build` from the scenario director
 
 | Scenario | Start here for |
 | --- | --- |
-| [first-conversation](first-conversation/README.md) | Start here: one question, two replies, immediate text and keyboard input (LÖVE) |
+| [showcase](showcase/README.md) | Responsive dialogue using Layout, seven styles, staged portraits and transcript controls (LÖVE) |
+| [first-conversation](first-conversation/README.md) | Manual rendering, one question, two replies and keyboard input (LÖVE) |
 | [basics](basics/README.md) | Lines, choices, shared characters and timed events |
 | [playtest](playtest/README.md) | Editor simulation and headless runtime parity for locale, waits, locals and action outcomes |
 | [context](context/README.md) | Typed facts and placeholder bindings |
@@ -28,10 +31,8 @@ examples require LÖVE 11.5 and run with `love build` from the scenario director
 | [checkpoint](checkpoint/README.md) | Save/resume and bounded history |
 | [durable](durable/README.md) | Durable action recovery (headless and LÖVE) |
 
-For the complete presentation sampler, see [showcase](showcase/README.md): seven
-styles, rich-text and staging tours, audio, queues, checkpoints and transcript UI.
 Follow the [learning path](../../docs/tutorials/first-dialogue.md#grow-one-feature-at-a-time)
-to add these independently.
+to add features independently.
 
 The scenarios do not import one another. The compiler includes runtime helpers
 only when referenced. `Dialogue` and explicit `require("tuadialogue")` retain their

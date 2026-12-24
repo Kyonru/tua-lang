@@ -1,0 +1,75 @@
+-- The artwork only knows the rectangles it is given.
+local g = love.graphics
+local title = g.newFont("fonts/manrope.ttf", 31)
+local tag = g.newFont("fonts/spacemono.ttf", 13)
+local ink = { 0.055, 0.2, 0.23 }
+
+local function landscape(bounds: LayoutRect)
+  g.push()
+  g.translate(bounds.x, bounds.y)
+  g.scale(bounds.width / 124, bounds.height / 124)
+  g.setColor(1, 0.7, 0.42)
+  g.rectangle("fill", 0, 0, 124, 124)
+  g.setColor(1, 0.94, 0.69)
+  g.circle("fill", 86, 37, 22)
+  g.setColor(0.81, 0.36, 0.25)
+  g.polygon("fill", 50, 85, 105, 39, 124, 54, 124, 85)
+  g.setColor(0.23, 0.44, 0.46)
+  g.polygon("fill", 0, 56, 39, 20, 98, 86, 0, 86)
+  g.setColor(0.92, 0.93, 0.8)
+  g.polygon("fill", 19, 39, 39, 20, 59, 43, 36, 33)
+  g.setColor(0.1, 0.32, 0.37)
+  g.polygon("fill", 39, 20, 98, 86, 54, 85)
+  g.setColor(0.52, 0.8, 0.74)
+  g.rectangle("fill", 0, 77, 124, 47)
+  g.setColor(0.93, 0.95, 0.72)
+  for i = 1, 7 do
+    local dx = math.sin(i * 15) * 9
+    g.rectangle("fill", 68 + dx, 76 + i * 4, 34 - i * 3, 2)
+  end
+  g.setColor(ink)
+  g.polygon("fill", 0, 81, 83, 117, 124, 124, 0, 124)
+  for i = 1, 12 do
+    local x = 6 + (i - 1) * 10
+    local base = x < 62 and 85 + x * 0.45 or 125 - (x - 60) * 0.42
+    local h = 27 + 16 * math.sin(i * 3.7) + math.abs(x - 60) * 0.41
+    g.polygon("fill", x - 6, base, x, base - h, x + 6, base)
+    g.rectangle("fill", x - 6, base, 12, 124 - base)
+  end
+  g.pop()
+end
+
+local function draw(card: LayoutRect, image: LayoutRect, destination: LayoutRect, clip: LayoutRect?)
+  g.setColor(0.91, 0.94, 0.87)
+  g.rectangle("fill", card.x, card.y, card.width, card.height, 7, 7)
+  if clip then
+    g.setScissor(clip:unpack())
+  end
+  landscape(image)
+  local x, y, w, h = destination:unpack()
+  g.setColor(0.78, 0.88, 0.8)
+  g.rectangle("fill", x, y, w, h)
+  g.setColor(ink)
+  g.setFont(tag)
+  g.print("TRAIL   /   04", x + 18, y + 18)
+  g.setFont(title)
+  g.print("Pine Ridge", x + 16, y + 39)
+  g.setFont(tag)
+  g.print("7.2 km   +480 m", x + 18, y + 88)
+  local cx, cy = x + w - 36, y + 62
+  g.circle("fill", cx, cy, 20)
+  g.setColor(0.91, 0.94, 0.87)
+  g.setLineWidth(2)
+  g.line(cx - 8, cy, cx + 8, cy)
+  g.line(cx + 1, cy - 7, cx + 8, cy, cx + 1, cy + 7)
+  g.setLineWidth(1)
+  if clip then
+    g.setScissor()
+  end
+end
+
+local function dispose()
+  title:release()
+  tag:release()
+end
+return { draw = draw, dispose = dispose }

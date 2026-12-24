@@ -863,7 +863,8 @@
               "behaviors",
               "audio",
               "dialogues",
-              "resources"
+              "resources",
+              "layouts"
             ]
           },
           "uniqueItems": true,
@@ -879,7 +880,7 @@
             "dialogues",
             "resources"
           ],
-          "description": "Runtime categories instrumented in new inspected runs. Disabled categories receive no wrappers. Restart running games after changing; an empty list loads no shim."
+          "description": "Runtime categories instrumented in new inspected runs. Select layouts to inspect retained layout trees and pick nodes in the game. Disabled categories receive no wrappers. Restart running games after changing; an empty list loads no shim."
         },
         "tua.runtimeInspector.updateInterval": {
           "type": "integer",
@@ -1027,6 +1028,18 @@
         "title": "Jump Between Tua and Generated Lua",
         "category": "Tua",
         "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "tua.compareLayouts",
+        "title": "Compare Layouts",
+        "category": "Tua",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "tua.runLayoutInspector",
+        "title": "Run with Layout Inspector",
+        "category": "Tua",
+        "icon": "$(layout)"
       },
       {
         "command": "tua.runLoveProject",
@@ -1554,6 +1567,12 @@
         "icon": "$(debug-disconnect)"
       },
       {
+        "command": "tua.inspector.properties",
+        "title": "Open Layout Properties",
+        "category": "Tua",
+        "icon": "$(settings)"
+      },
+      {
         "command": "tua.inspector.open",
         "title": "Open Runtime Inspector",
         "category": "Tua",
@@ -1816,6 +1835,15 @@
           "id": "tua.inspector",
           "name": "Runtime Inspector",
           "visibility": "collapsed"
+        }
+      ],
+      "tua-layout": [
+        {
+          "id": "tua.layoutProperties",
+          "name": "Layout Properties",
+          "type": "webview",
+          "icon": "assets/logo.svg",
+          "when": "tua.hasProject"
         }
       ],
       "tua-console": [
@@ -2324,6 +2352,11 @@
           "group": "navigation@3"
         },
         {
+          "command": "tua.runLayoutInspector",
+          "when": "view == tua.inspector",
+          "group": "navigation@1"
+        },
+        {
           "command": "tua.inspector.enable",
           "when": "view == tua.inspector && !config.tua.runtimeInspector.enabled",
           "group": "navigation@3"
@@ -2715,6 +2748,13 @@
       }
     ],
     "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "tua-layout",
+          "title": "Layout Properties",
+          "icon": "assets/logo.svg"
+        }
+      ],
       "activitybar": [
         {
           "id": "tua",
@@ -2733,12 +2773,12 @@
     "viewsWelcome": [
       {
         "view": "tua.inspector",
-        "contents": "Inspect live entities, state machines, behavior runners, signal activity, object pools, stores, input, audio, and dialogue players.\n[Enable Runtime Inspection](command:tua.inspector.enable)\nApplies to new local development runs. No inspector code is added to packaged games.",
+        "contents": "[Run with Layout Inspector](command:tua.runLayoutInspector)\nInspect live layouts, entities, state machines, behavior runners, signal activity, object pools, stores, input, audio, and dialogue players.\n[Enable Runtime Inspection](command:tua.inspector.enable)\nApplies to new local development runs. No inspector code is added to packaged games.",
         "when": "!config.tua.runtimeInspector.enabled"
       },
       {
         "view": "tua.inspector",
-        "contents": "Inspection is enabled. Launch a Run, Hot reload, or Debug configuration, then select a player here.",
+        "contents": "[Run with Layout Inspector](command:tua.runLayoutInspector)\nInspection is enabled. Launch a Run, Hot reload, or Debug configuration, then select a player here.",
         "when": "config.tua.runtimeInspector.enabled"
       }
     ]

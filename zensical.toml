@@ -115,6 +115,7 @@ nav = [
     { "Fixed-Step Simulation" = "features/fixed-step.md" },
     { "Hex Grids" = "features/hex-grids.md" },
     { "Input" = "features/input.md" },
+    { "Layout" = "features/layout.md" },
     { "Level Authoring" = [
       { "Overview" = "features/levels/index.md" },
       { "Paint and Import a Level" = "features/levels/authoring.md" },

@@ -28,7 +28,9 @@ love build
   120 Hz simulation, an independent timer group, audio
   cues and simple circle collision. Gameplay pauses independently of the UI.
 - `deck.tua` draws the station, cell canisters, courier, drones, gate and HUD
-  using LÖVE graphics primitives. `style.tua` shares the palette with the
+  using LÖVE graphics primitives. `hud_layout.tua` uses
+  [Layout](../../../docs/features/layout.md) to arrange the status and control rows
+  once per level visit on the 800 × 480 canvas. `style.tua` shares the palette with the
   title, briefing and pause screens.
 - `assets/shaders/screenprint.glsl` applies a colorful comic-print grade
   and selective halftone shadows to the complete frame. The screen stack shares

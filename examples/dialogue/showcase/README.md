@@ -11,9 +11,18 @@ tua build
 love build
 ```
 
-New to the player? Start with the [two-file conversation](../first-conversation/README.md)
-and [guided learning path](../../../docs/tutorials/first-dialogue.md). This showcase demonstrates
-combinations; none of its adapters are required to start.
+## How the screen fits together
+
+Use [Layout](../../../docs/features/layout.md) to arrange a dialogue screen like this one.
+Each conversation or announcement has a retained [panel row](src/panel_layout.tua).
+The row reserves the portrait and terminal rail, then gives the remaining width
+to the [text column](src/text_layout.tua). The presenter draws just the visible
+glyphs and scrolls to the selected reply. Changing the portrait with **O** or the
+language with **L** updates the same panel.
+
+For a custom renderer with manual coordinates, run the
+[two-file conversation](../first-conversation/README.md). The
+[guided tutorial](../../../docs/tutorials/first-dialogue.md) explains the player calls.
 
 ## Preview the scripts in the editor
 
@@ -193,6 +202,8 @@ restoring a checkpoint also restores which story entry it belongs to.
 | O | Portrait left / right / above / hidden |
 | Space / Enter | Finish revealing, continue, or confirm a reply |
 | Up / Down | Focus a reply; disabled replies explain their requirement |
+| Wheel | Scroll replies while choosing. Reduced motion makes scrolling immediate |
+| Left click | Confirm a visible reply or focus a disabled one to read its reason |
 | **[ / ]** | Scroll dialogue or the open transcript; Page Up / Page Down remain aliases |
 | H / Tab | Controls and diagnostics / bounded recent conversation |
 | F / M | Normal or 3× reveal speed / reduced motion and instant reveal |
@@ -239,7 +250,9 @@ screen-reader bridge, bidirectional text layout, or full script shaping in this 
 | `story.tua`, `actions.tua`, `events.tua` | Typed facts, locals, actions and notification payloads |
 | `controller.tua` | Host channel priority, queues, checkpoints and story-local memory |
 | `characters.tua`, `translations.tua` | Shared character metadata and French templates |
-| `presenter.tua`, `frames.tua`, `styles.tua`, `theme.tua`, `portraits.tua`, `rich_styles.tua` | Layout, palettes, fonts, expression art and reveal rendering |
+| [`panel_layout.tua`](src/panel_layout.tua), [`text_layout.tua`](src/text_layout.tua) | Panel, portrait and nameplate bounds, line wrapping and choice measurements |
+| [`staging_layout.tua`](src/staging_layout.tua), [`transcript.tua`](src/transcript.tua) | Speaker anchors, transcript rows and button hit regions |
+| `presenter.tua`, `frames.tua`, `styles.tua`, `theme.tua`, `portraits.tua`, `rich_styles.tua` | Drawing, palettes, fonts, expression art and reveal effects |
 | `audio.tua`, `backend.tua` | Cue policy and owned native Sources |
 | `main.tua` | Minimal stage, keyboard routing, overlays and lifecycle callbacks |
 
@@ -253,11 +266,16 @@ these styles, queues or a particular game-pause policy.
 ```sh
 python3 verify.py --tua ../../../target/release/tua
 python3 verify.py --tua ../../../target/release/tua --love /path/to/love --output /tmp/dialogue-lifecycle
+python3 verify.py --tua ../../../target/release/tua --love /path/to/love --scenario picking --output /tmp/dialogue-picking
 python3 verify.py --tua ../../../target/release/tua --love /path/to/love --scenario styles --output /tmp/dialogue-styles --video
 python3 verify.py --tua ../../../target/release/tua --love /path/to/love --scenario rich --output /tmp/dialogue-rich --video
 ```
 
-Each output directory must be new. Headless checks validate portrait hashes, distinct expression images and image disposal,
+Each output directory must be new. The `picking` replay clicks the drawn
+reply numbers during scrolling. It checks that clipped rows and replies
+behind help or the transcript cannot be activated.
+
+Headless checks validate portrait hashes, distinct expression images and image disposal,
 then run emitted Lua and cover all
 endings, relationship variants, gated replies, localization coverage, checkpoint
 memory, queues and the five showcase lifecycle regressions. Native lifecycle replay

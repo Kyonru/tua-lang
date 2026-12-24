@@ -4,8 +4,7 @@ icon: lucide/drafting-compass
 
 # F8 · Layout design reference
 
-**Proposal.** The names, diagrams and numbers below describe a candidate design.
-They are illustrative, with implementation and measurement still ahead.
+**Design proposal.** [Rectangles, groups and incremental updates](../../features/layout.md) are implemented in Tua. The remaining APIs and performance goals are illustrative.
 See the [F8 overview](index.md) for milestones and acceptance checks.
 
 **Describe how things should be arranged. Draw them however you want.**
@@ -85,7 +84,7 @@ Centered inventory panel · column
 | `Layout.row` | Left to right | Toolbars, stats, action buttons | Essential |
 | `Layout.column` | Top to bottom | Menus, settings, dialogue choices | Essential |
 | `Layout.stack` | Children sharing a region | Badges, overlays, modal content | Essential |
-| `Layout.anchor` | Align to an edge, corner or center with an offset | HUD, floating panel | Essential |
+| `anchor` on a stack child | Align within the padded area to an edge, corner or center | HUD, floating panel | Essential |
 | `Layout.grid` | Repeated cells with gaps | Inventory, shop, character selection | Essential |
 | `Layout.wrap` | Start a new line when the next item cannot fit | Tags, abilities, variable-width items | High |
 | `Layout.fan` | Overlapping items with rotation and pivots | A hand of cards | High |
@@ -135,11 +134,11 @@ behavior can be demonstrated.
 
 ### Fit dialogue to its content {#measurement}
 
-Provide a leaf measurement callback for text, sprites and custom content.
-The callback needs to know which axes are constrained and how much room is
-available. A LÖVE adapter could use a game-supplied font to measure ordinary
-text. Custom renderers should be able to reuse their own wrapped lines, run
-metrics, baselines and line spacing when they draw.
+The [measurement callback](../../features/layout.md#measurement-reference) receives inner
+width and height limits for text, sprites or other content. Use
+`Layout.measureText` with a game-supplied LÖVE font for ordinary text.
+Custom renderers can keep wrapped lines, run metrics, baselines and line
+spacing for drawing.
 
 ```text
 Short choice               Longer localized choice

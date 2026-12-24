@@ -70,12 +70,14 @@ local function draw(
   y: number,
   index: number,
   clock: number,
-  reduced: boolean
+  reduced: boolean,
+  measuredWidth: number?,
+  measuredHeight: number?
 )
   local dx = effects.shake and not reduced and math.sin(clock * 17 + index) * 1.2 or 0
   local dy = effects.wave and not reduced and math.sin(clock * 4 + index * 0.5) * 2 or 0
-  local width = font:getWidth(text)
-  local height = font:getHeight()
+  local width = measuredWidth or font:getWidth(text)
+  local height = measuredHeight or font:getHeight()
   if effects.highlight then
     love.graphics.setColor(theme.focus)
     love.graphics.rectangle("fill", x + dx, y + dy - 1, width + 0.5, height + 2)

@@ -1,0 +1,167 @@
+-- Feature: fit a pause panel inside the safe area, even on small screens.
+local function pausePanel(width: number, height: number, out: LayoutRect?): LayoutRect
+  local viewport = Layout.rect(0, 0, width, height, out)
+  local safe = viewport:inset(24, viewport)
+  return safe:align(math.min(320, safe.width), math.min(180, safe.height), "center", safe)
+end
+
+-- The drawing and pointer code can both use this same rectangle.
+local panel = pausePanel(800, 480)
+assert(panel:contains(240, 150))
+assert(not panel:contains(560, 150))
+pausePanel(240, 160, panel)
+assert(panel.width == 192 and panel.height == 112)
+
+-- The currency fits a measured label. The middle takes the remaining width.
+local portrait = Layout.box({ width = 64 })
+local name = Layout.box({ width = Layout.fill, minWidth = 80 })
+local currency = Layout.box({ width = Layout.fit })
+currency:setContentSize(100, 20)
+local toolbar = Layout.row({
+  padding = 16,
+  gap = 12,
+  children = { portrait, name, currency },
+})
+local viewport = Layout.rect(0, 0, 800, 96)
+assert(toolbar:arrange(viewport))
+assert(name.bounds.width == 580)
+currency:setContentSize(140, 20)
+assert(toolbar:arrange(viewport))
+assert(name.bounds.width == 540)
+
+-- Reuse the same tree and the optional counters across frames.
+local stats: LayoutStats = { visited = 0, measured = 0, arranged = 0 }
+assert(toolbar:arrange(viewport, stats))
+assert(stats.measured == 0 and stats.arranged == 0)
+portrait:setConstraints({ width = 48 })
+assert(toolbar:arrange(viewport, stats))
+assert(name.bounds.width == 556)
+name:invalidate()
+assert(toolbar:arrange(viewport))
+
+-- Partial edits keep the other axis. One full replacement resets both.
+portrait:setHeight(40)
+portrait:setWidth(52)
+toolbar:setGap(8)
+toolbar:setPadding(12)
+assert(toolbar:arrange(viewport))
+assert(portrait.bounds.height == 40 and name.bounds.x == 72)
+portrait:setConstraints({ width = 48 })
+toolbar:setGap(12)
+toolbar:setPadding(16)
+assert(toolbar:arrange(viewport))
+assert(portrait.bounds.height == 64)
+
+-- Inspect instead of arranging when explaining a tight row. The icon,
+-- currency, padding and two gaps leave just 56 units for the name.
+local report = Layout.inspect(toolbar, Layout.rect(0, 0, 300, 96))
+local label = report.entries[3]
+assert(not report.fits and label.node == name)
+local observed: LayoutRect = label.bounds
+assert(observed:contains(observed.x, observed.y))
+assert(label.width.minimum == 80 and label.width.available == 56)
+assert(report.entries[1].overflowX == 24)
+
+-- Measure content at the width left after siblings and padding.
+local words = 9
+local reply = Layout.box({
+  height = Layout.fit,
+  measure = function(width: number?, _height: number?): (number, number)
+    local perLine = math.max(1, math.floor((width or 360) / 40))
+    return math.min(words, perLine) * 40, math.ceil(words / perLine) * 20
+  end,
+})
+local number = Layout.box({ width = 20 })
+local choice = Layout.row({ height = Layout.fit, children = { number, reply } })
+assert(choice:arrange(Layout.rect(0, 0, 180, 80)))
+assert(reply.bounds.width == 160 and choice.bounds.height == 60)
+words = 4
+reply:invalidate()
+assert(choice:arrange(Layout.rect(0, 0, 180, 80)))
+assert(choice.bounds.height == 20)
+
+-- Slots are computed by index. A single rectangle can draw every visible item.
+local inventory = Layout.grid({ count = 10000, cellWidth = 40, cellHeight = 40, gap = 4 })
+inventory:arrange(Layout.rect(8, 8, 172, 84))
+local scroll = inventory:reveal(10000)
+local first, last = inventory:visibleRange(scroll)
+assert(first == 9993 and last == 10000)
+local slot = Layout.rect(0, 0, 0, 0)
+for index = first, last do
+  inventory:cell(index, scroll, slot)
+  local x, y = slot:center()
+  assert(inventory:indexAt(x, y, scroll) == index)
+end
+assert(inventory:indexAt(49, 8, scroll) == nil)
+
+-- Small grids can own their children. Fixed icons align inside their slots.
+local emblem = Layout.box({ width = 20, height = 20, anchor = "center" })
+local badges = Layout.grid({
+  cellWidth = 40,
+  cellHeight = 40,
+  children = { emblem, Layout.stack() },
+})
+assert(badges:arrange(Layout.rect(0, 0, 80, 40)))
+assert(emblem.bounds.x == 10 and badges:cell(2).x == 40)
+
+-- Variable-width labels wrap at the available width.
+local tags = Layout.wrap({
+  height = Layout.fit,
+  gap = 4,
+  children = {
+    Layout.box({ width = 52, height = 20 }),
+    Layout.box({ width = 80, height = 20 }),
+  },
+})
+assert(tags:arrange(Layout.rect(0, 0, 120, 64)))
+assert(tags.contentHeight == 44)
+
+-- A full wheel starts at twelve o'clock. Four unique positions, no seam.
+local wheel = Layout.arc({ count = 4, radius = 40 })
+assert(wheel:arrange(Layout.rect(0, 0, 100, 100)))
+local eastX, eastY = wheel:pose(2)
+assert(eastX == 90 and eastY == 50)
+
+-- Reorder a retained hand. Focus follows the card rather than its old index.
+local ace = Layout.box()
+local hand = Layout.fan({
+  itemWidth = 60,
+  itemHeight = 90,
+  children = { ace, Layout.box(), Layout.box() },
+  lift = 12,
+  spread = 8,
+})
+hand:setFocus(ace)
+hand:insert(ace, 2)
+assert(hand:arrange(Layout.rect(0, 0, 200, 140)))
+local x, y, rotation, ox, oy = hand:pose(2)
+assert(rotation == 0 and ace.bounds.x == x - ox and ace.bounds.y == y - oy)
+local _, restingY = hand:pose(2, true)
+assert(y == restingY - 12)
+
+-- Back to front. A moving child is only clickable inside the parent clip.
+local parent: LayoutTransform = { x = 100, y = 20, clip = Layout.rect(0, 0, 60, 60) }
+local child: LayoutTransform = { parent = parent, x = 40, scaleX = 2 }
+local targets: { LayoutTarget } = {
+  { bounds = Layout.rect(100, 20, 100, 60) },
+  { bounds = Layout.rect(0, 0, 25, 25), transform = child },
+}
+local lx, ly = Layout.toLocal(150, 30, child)
+assert(lx == 5 and ly == 5)
+assert(Layout.pick(targets, 150, 30) == 2)
+assert(Layout.pick(targets, 170, 30) == 1)
+assert(Layout.neighbor(targets, 1, "right") == 2)
+
+-- The final row only has one item. No horizontal wrap at its edge.
+local shelf = Layout.grid({ count = 9, cellWidth = 20, cellHeight = 20 })
+shelf:arrange(Layout.rect(0, 0, 80, 40))
+assert(shelf:neighbor(6, "down") == 9)
+assert(shelf:neighbor(9, "left") == nil)
+local function unlocked(index: number): boolean
+  return index ~= 6
+end
+assert(shelf:neighbor(2, "down", unlocked) == 5)
+assert(shelf:neighbor(2, "down", unlocked, 7) == 7)
+assert(shelf:neighbor(2, "down", nil, false) == nil)
+
+return { pausePanel = pausePanel, toolbar = toolbar }

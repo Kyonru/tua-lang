@@ -1,0 +1,13 @@
+function love.conf(t)
+  t.identity = "tua-moonpost"
+  local window = t.window
+  if window then
+    window.title = "Moonpost"
+    window.width = 1100
+    window.height = 720
+    window.minwidth = 820
+    window.minheight = 600
+    window.resizable = true
+    window.msaa = 4
+  end
+end

@@ -20,8 +20,25 @@ local function beforeFrame(context)
     host.player():start("@line:rich.motion")
     host.update(0)
   end
+  if frame == 150 then
+    assert(not host.view().complete)
+    local before = host.clusters()
+    love.window.setMode(640, 480, { vsync = 0 })
+    assert(host.clusters() == before, "resize keeps the presentation")
+  end
+  if frame == 155 then
+    assert(not host.view().complete)
+    local before = host.clusters()
+    host.locale()
+    assert(host.clusters() ~= before, "translation refreshes the line")
+    assert(host.player():snapshot().locale == "fr")
+  end
   if frame == 180 then
     host.advance()
+  end
+  if frame == 195 then
+    host.locale()
+    love.window.setMode(1120, 720, { vsync = 0 })
   end
   if frame == 201 then
     love.keypressed("m")

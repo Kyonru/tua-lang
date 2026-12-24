@@ -417,6 +417,19 @@ impl Generator {
         }
         for item in crate::love_api_extra::type_field_items(name, "") {
             let mut signatures = self.signatures(item)?;
+            if name == "Font" && item.label == "getWrap" {
+                // Plain and colored text both return an array of wrapped lines.
+                if signatures.len() != 2
+                    || signatures
+                        .iter()
+                        .any(|(_, result)| result != "(number, TuaLoveCatalogTable)")
+                {
+                    return Err("Unexpected pinned Font:getWrap catalog shape".into());
+                }
+                for (_, result) in &mut signatures {
+                    *result = "(number, {string})".into();
+                }
+            }
             if name == "Mesh" && item.label == "setVertices" {
                 if signatures.len() != 3
                     || signatures[0].0
@@ -1101,6 +1114,53 @@ const TIMER_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuatimer
 const FIXED_STEP_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuafixedstep.contract.d.luau");
 const HEX_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuahex.contract.d.luau");
+const LAYOUT_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tualayout.contract.d.luau");
+
+/// Resolve a checked Layout member in the same read-only contract loaded
+/// by the frontend. Only direct fields of the declaring record are valid.
+pub(crate) fn layout_field_document(
+    owner: &str,
+    field: &str,
+) -> Option<(&'static str, crate::SourceSpan)> {
+    if !owner.starts_with("Layout")
+        || [owner, field]
+            .iter()
+            .any(|name| name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return None;
+    }
+    let header = format!("export type {owner} = ");
+    let mut lines = LAYOUT_DEFINITION.lines().enumerate();
+    lines.find(|(_, line)| {
+        (owner == "Layout" && *line == "declare Layout: {")
+            || (line.starts_with(&header) && line.ends_with('{'))
+    })?;
+    for (i, line) in lines.take_while(|(_, line)| *line != "}") {
+        let Some((key, _)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim_start();
+        if key.strip_prefix("read ").unwrap_or(key) == field {
+            let column = line.find(field)? + 1;
+            return Some((
+                LAYOUT_DEFINITION,
+                crate::SourceSpan {
+                    start: crate::SourcePosition {
+                        line: i + 1,
+                        column,
+                    },
+                    end: crate::SourcePosition {
+                        line: i + 1,
+                        column: column + field.len(),
+                    },
+                },
+            ));
+        }
+    }
+    None
+}
+
 const GRID_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuagrid.contract.d.luau");
 const PRIORITY_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuapriorityqueue.contract.d.luau");
@@ -1487,6 +1547,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         true,
     ));
     modules.push(game_runtime_interface(
+        crate::builtin_module::LAYOUT.runtime,
+        &[crate::builtin_module::LAYOUT.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
         crate::builtin_module::GRID.runtime,
         &[crate::builtin_module::GRID.name],
         true,
@@ -1574,6 +1639,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         "Timer" => Some(crate::builtin_module::TIMER.runtime),
         "FixedStep" => Some(crate::builtin_module::FIXED_STEP.runtime),
         "Hex" => Some(crate::builtin_module::HEX.runtime),
+        "Layout" => Some(crate::builtin_module::LAYOUT.runtime),
         "Grid" => Some(crate::builtin_module::GRID.runtime),
         "PriorityQueue" => Some(crate::builtin_module::PRIORITY_QUEUE.runtime),
         "Motion" => Some(crate::builtin_module::MOTION.runtime),
@@ -1622,6 +1688,8 @@ fn append_qualified_game_definitions(
     source.push_str(FIXED_STEP_DEFINITION);
     source.push('\n');
     source.push_str(HEX_DEFINITION);
+    source.push('\n');
+    source.push_str(LAYOUT_DEFINITION);
     source.push('\n');
     source.push_str(GRID_DEFINITION);
     source.push('\n');
@@ -3859,4 +3927,20 @@ end
             );
         }
     }
+}
+
+#[test]
+fn layout_field_navigation_uses_exact_declaring_records() {
+    for (owner, field) in [
+        ("Layout", "inspect"),
+        ("LayoutEntry", "width"),
+        ("LayoutNode", "arrange"),
+    ] {
+        let (doc, span) = layout_field_document(owner, field).unwrap();
+        let line = doc.lines().nth(span.start.line - 1).unwrap();
+        assert_eq!(&line[span.start.column - 1..span.end.column - 1], field);
+    }
+    assert!(layout_field_document("LayoutGrid", "arrange").is_none());
+    assert!(layout_field_document("Layout", "ins").is_none());
+    assert!(layout_field_document("Layout", "../inspect").is_none());
 }

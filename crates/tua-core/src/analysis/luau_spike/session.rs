@@ -1149,6 +1149,9 @@ pub struct LuauHostEnvironment {
     pub globals: BTreeSet<String>,
     pub members: BTreeMap<String, BTreeSet<String>>,
     pub preferred_game_modules: BTreeSet<String>,
+    /// Implicit module globals whose runtime is provided by this project.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub runtime_replacements: BTreeMap<String, PathBuf>,
     /// Helper names that a project global of the same name replaces.
     pub builtin_helpers: BTreeSet<String>,
     pub unavailable_globals: BTreeSet<String>,

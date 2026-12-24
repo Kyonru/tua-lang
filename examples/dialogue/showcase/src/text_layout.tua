@@ -1,0 +1,192 @@
+-- Each channel keeps its current line and choices. Drawing only changes
+-- how many glyphs are visible and where the viewport starts.
+local RichStyles = require("rich_styles")
+export type Run = {
+  firstCluster: number,
+  lastCluster: number,
+  emphasis: boolean,
+  styles: { string },
+  font: string?,
+}
+export type Cluster = { index: number, text: string }
+export type Node = {
+  font: string?,
+  text: string,
+  speaker: string?,
+  speakerKey: string?,
+  textId: string?,
+  portrait: string?,
+  expression: string?,
+  presentation: { runs: { Run } }?,
+  options: { { text: string, enabled: boolean?, reason: string?, font: string? } },
+}
+
+type GetFont = (string, number, Font?) -> Font
+type Glyph = {
+  text: string,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  effects: RichStyles.Effects,
+  font: Font,
+}
+type Row =
+  { bounds: LayoutRect, group: LayoutGroup, text: LayoutBox, reason: LayoutBox, font: Font }
+
+-- Cache the resolved glyphs across width changes, including decoration metrics.
+local function shape(
+  node: Readonly<Node>,
+  clusters: Readonly<{ Cluster }>,
+  font: Font,
+  size: number,
+  advance: number,
+  getFont: GetFont
+): ({ Glyph }, number)
+  local runs: Readonly<{ Run }> = {}
+  if node.presentation then
+    runs = node.presentation.runs
+  end
+  local glyphs: { Glyph } = {}
+  local runIndex = 1
+  local run = runs[runIndex]
+  local active = font
+  local height = font:getHeight()
+  for index, cluster in ipairs(clusters) do
+    while run and index > run.lastCluster do
+      runIndex += 1
+      run = runs[runIndex]
+      active = font
+      height = font:getHeight()
+    end
+    if run and index == run.firstCluster and run.font then
+      active = getFont(run.font, size, font)
+      height = active:getHeight()
+      advance = math.max(advance, height + 4)
+    end
+    glyphs[index] = {
+      text = cluster.text,
+      width = active:getWidth(cluster.text),
+      height = height,
+      x = 0,
+      y = 0,
+      effects = RichStyles.resolve(runs, index),
+      font = active,
+    }
+  end
+  return glyphs, advance
+end
+
+local function wrap(glyphs: { Glyph }, limit: number, advance: number): (number, number)
+  local x, y, widest = 0, 0, 0
+  for index, glyph in ipairs(glyphs) do
+    local newline = glyph.text == "\n"
+    if not newline and glyph.text ~= " " and index > 1 and glyphs[index - 1].text == " " then
+      local word = 0
+      for nextIndex = index, #glyphs do
+        local nextGlyph = glyphs[nextIndex]
+        if nextGlyph.text == " " or nextGlyph.text == "\n" then
+          break
+        end
+        word += nextGlyph.width
+      end
+      if x > 0 and x + word > limit then
+        x = 0
+        y += advance
+      end
+    end
+    if newline or (x > 0 and x + glyph.width > limit) then
+      x = 0
+      y += advance
+    end
+    glyph.x, glyph.y = x, y
+    if not newline and not (x == 0 and glyph.text == " ") then
+      x += glyph.width
+      widest = math.max(widest, x)
+    end
+  end
+  return widest, #glyphs > 0 and y + advance or 0
+end
+
+local function message(font: Font, text: string, spacing: number, bottom: number): LayoutBox
+  return Layout.box({
+    height = Layout.fit,
+    padding = { bottom = bottom },
+    measure = function(width: number?, _height: number?): (number, number)
+      return Layout.measureText(font, text, width, spacing)
+    end,
+  })
+end
+
+local function new(getFont: GetFont, label: Font)
+  local glyphs: { Glyph } = {}
+  local advance = 0
+  local line = Layout.box({
+    height = Layout.fit,
+    measure = function(width: number?, _height: number?): (number, number)
+      return wrap(glyphs, width or math.huge, advance)
+    end,
+  })
+  local rows: { Row } = {}
+  local choices = Layout.column({ height = Layout.fit, gap = 6, padding = { bottom = 6 } })
+  local content = Layout.column({ height = Layout.fit, children = { line, choices } })
+  local previous: Readonly<{ Cluster }>? = nil
+  local lastFont: Font? = nil
+  local lastChoice: Font? = nil
+  local lastSize, lastStep, lastFocus = 0, 0, -1
+
+  local function update(
+    node: Readonly<Node>,
+    clusters: Readonly<{ Cluster }>,
+    font: Font,
+    size: number,
+    step: number,
+    choiceFont: Font,
+    selected: number
+  )
+    -- Audio keeps this array stable until the player's presentation changes.
+    local changed = clusters ~= previous or size ~= lastSize
+    local reshape = changed or font ~= lastFont or step ~= lastStep
+    if reshape then
+      glyphs, advance = shape(node, clusters, font, size, step, getFont)
+      line:invalidate()
+    end
+    local rebuild = changed or choiceFont ~= lastChoice
+    if rebuild then
+      for _, row in ipairs(rows) do
+        choices:remove(row.group)
+      end
+      rows = {}
+      for index, option in ipairs(node.options) do
+        local face = option.font and getFont(option.font, size, choiceFont) or choiceFont
+        local text = message(face, option.text, 29, 0)
+        local reason = message(label, option.reason or "", 18, 1)
+        local group = Layout.column({
+          height = Layout.fit,
+          padding = { left = 40, right = 8, top = 8, bottom = 12 },
+          gap = 5,
+          children = { text, reason },
+        })
+        choices:insert(group)
+        rows[index] =
+          { bounds = group.bounds, group = group, text = text, reason = reason, font = face }
+      end
+      choices:setVisible(#rows > 0)
+    end
+    local reflow = reshape or rebuild or selected ~= lastFocus
+    if reflow then
+      for index, row in ipairs(rows) do
+        local option = node.options[index]
+        row.reason:setVisible(
+          index == selected and option.enabled == false and option.reason ~= nil
+        )
+      end
+      previous, lastSize, lastStep, lastFocus = clusters, size, step, selected
+      lastFont, lastChoice = font, choiceFont
+    end
+    return glyphs, rows, reflow
+  end
+  return { update = update, content = content }
+end
+
+return { new = new }

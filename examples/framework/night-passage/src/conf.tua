@@ -1,0 +1,13 @@
+function love.conf(t)
+  t.identity = "tua-night-passage"
+  local window = t.window
+  if window then
+    window.title = "Night Passage"
+    window.width = 1100
+    window.height = 720
+    window.minwidth = 720
+    window.minheight = 680
+    window.resizable = true
+    window.msaa = 4
+  end
+end

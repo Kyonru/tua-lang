@@ -20,7 +20,7 @@ async function until(predicate) { for (let i = 0; i < 300; i++) { if (predicate(
 const kind = (entry, name, binding) => entry.snapshot?.objects.find(object => object.kind === name && (!binding || object.origin?.name === binding))?.data;
 async function main() {
   fs.mkdirSync(output);
-  for (const name of ["tuaecs", "tuastatemachine", "tuasignal", "tuaobjectpool", "tuastore", "baton", "tuabehavior", "tuaaudio"]) fs.copyFileSync(path.resolve(__dirname, "../../../vendor/runtime", name + ".lua"), path.join(output, name + ".lua"));
+  for (const name of ["tuaecs", "tuastatemachine", "tuasignal", "tuaobjectpool", "tuastore", "baton", "tuabehavior", "tuaaudio", "tuasave_shape", "tuasave_json", "tualayout"]) fs.copyFileSync(path.resolve(__dirname, "../../../vendor/runtime", name + ".lua"), path.join(output, name + ".lua"));
   const runtime = path.resolve(__dirname, "../../../vendor/runtime");
   fs.copyFileSync(path.join(runtime, "tuadialogue.lua"), path.join(output, "tuadialogue.lua"));
   fs.cpSync(path.join(runtime, "tuadialogue"), path.join(output, "tuadialogue"), { recursive: true });
@@ -239,6 +239,7 @@ end
   assert.equal(contents.status, 0);
   assert(!contents.stdout.includes("Tua editor-only inspector"));
   assert(!contents.stdout.includes("shim.lua"));
+  assert(!contents.stdout.includes("layoutPresentation"));
   assert(!contents.stdout.includes("127.0.0.1"));
   console.log("Native runtime inspector passed: two players, ECS/state/signal/pool/store/input/behavior/audio/dialogue snapshots, pause/refresh/resume, live files, independent exit, cleanup, and inspector-free package.");
 }

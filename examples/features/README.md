@@ -52,6 +52,9 @@ guides cannot silently omit an example.
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
   See the [Resources guide](../../docs/features/resources.md) and playable `examples/framework/resources`.
 
+- `src/layout.tua` centers a [pause panel](../../docs/features/layout.md), tests its
+  bounds after resizing and inspects an overflowing toolbar. Try the
+  [layout playground](../framework/layout-playground) to see the constraints live.
 - `src/motion.tua` uses [Motion and IK](../../docs/features/motion/index.md)
   to guide a limb and a loose cord. Try the [Soundings workshop](../framework/motion).
 - `src/timers.tua` shows recurring callbacks, cancelable handles, duration
@@ -416,3 +419,5 @@ Drag **Sine** from the palette over the wire into **Cosine**. Check for
 that **Sine** card over the wire into `signalA` and hold **Alt** (**Option**
 on macOS) until you release. **Move only** keeps `cos(sin(y))` and
 `signalA(x)` unchanged.
+
+[Layout](src/layout.tua) also compares editing a single axis with replacing both constraints on a toolbar.

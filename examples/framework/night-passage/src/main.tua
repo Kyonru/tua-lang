@@ -1,0 +1,224 @@
+-- Card IDs stay fixed. Only their positions in the hand change.
+local Art = require("atlas")
+local Presentation = require("presentation")
+local order = { 1, 2, 3, 4, 5, 6, 7 }
+local abilities = { 3, 5, 2, 1, 4, 6, 3 }
+local selected = 4
+local cards: { LayoutNode } = {}
+local hand = Layout.fan({
+  itemWidth = 158,
+  itemHeight = 234,
+  spacing = 112,
+  tilt = 0.23,
+  curve = 44,
+  lift = 44,
+  spread = 38,
+  height = 322,
+  padding = { left = 42, right = 42 },
+})
+for id = 1, #order do
+  local card = Layout.box()
+  cards[id] = card
+  hand:insert(card)
+end
+hand:setFocus(cards[selected])
+local wheel = Layout.arc({ count = 6, radius = 116, itemWidth = 60, itemHeight = 60 })
+local tableTop = Layout.column({
+  padding = { top = 10, bottom = 32 },
+  gap = 12,
+  children = { wheel, hand },
+})
+local view = Presentation.new(hand, wheel, order)
+local screen = Layout.rect(0, 0, 0, 0)
+local controls = input({
+  pointer = true,
+  joystick = love.joystick.getJoysticks()[1],
+  controls = {
+    grab = { "mouse:1" },
+    left = { "key:left", "button:dpleft" },
+    right = { "key:right", "button:dpright" },
+    previous = { "key:q", "button:leftshoulder" },
+    next = { "key:e", "button:rightshoulder" },
+    earlier = { "key:a", "button:x" },
+    later = { "key:d", "button:b" },
+    quit = { "key:escape" },
+  },
+})
+local dragging = false
+local grabX, grabY = 0, 0
+local lastX, lastY = -1, -1
+
+local function resize()
+  local w, h = love.graphics.getDimensions()
+  if screen.width ~= w or screen.height ~= h then
+    tableTop:arrange(Layout.rect(0, 0, w, h, screen))
+    view.resize()
+    Art.resize(w, h, wheel)
+  end
+end
+
+local function position()
+  for index, id in ipairs(order) do
+    if id == selected then
+      return index
+    end
+  end
+  error("Selected card is missing")
+end
+
+local function selectCard(index: number)
+  if selected == order[index] then
+    return
+  end
+  selected = order[index]
+  hand:setFocus(cards[selected])
+  tableTop:arrange(screen)
+  view.retarget()
+end
+
+local function moveCard(index: number)
+  local old = position()
+  if index ~= old then
+    table.remove(order, old)
+    table.insert(order, index, selected)
+    hand:insert(cards[selected], index)
+    tableTop:arrange(screen)
+    view.retarget()
+  end
+end
+
+local function pick(x: number, y: number): number?
+  local top = position()
+  if view.inside(top, x, y) then
+    return top
+  end
+  for i = #order, 1, -1 do
+    if view.inside(i, x, y) then
+      return i
+    end
+  end
+  return nil
+end
+
+-- Each direction owns a sector. Leave the middle free for the ability name.
+local function chooseAbility(x: number, y: number)
+  local cx, cy = wheel.bounds:center()
+  local tx, ty = view.offset()
+  local dx, dy = x - cx - tx, y - cy - ty
+  local distance = math.sqrt(dx * dx + dy * dy)
+  if distance < 70 or distance > 152 then
+    return
+  end
+  local best = -math.huge
+  for i = 1, wheel.count do
+    local px, py = wheel:pose(i)
+    local score = (px - cx) * dx + (py - cy) * dy
+    if score > best then
+      abilities[selected] = i
+      best = score
+    end
+  end
+end
+
+local function pointer()
+  local x, y = controls:pointer()
+  local moved = x ~= lastX or y ~= lastY
+  local press = controls:pressed("grab")
+  if not dragging and (press or (moved and lastX >= 0)) then
+    local hit = pick(x, y)
+    if hit then
+      selectCard(hit)
+      if press then
+        local cx, cy = view.pose(hit)
+        grabX, grabY = x - cx, y - cy
+        dragging = true
+      end
+    elseif press then
+      chooseAbility(x, y)
+    end
+  end
+  lastX, lastY = x, y
+  if dragging then
+    local dragX, dragY = x - grabX, y - grabY
+    view.drag(selected, dragX, dragY)
+    if moved and not press then
+      -- Stable resting slots keep moving neighbors from changing the drop target.
+      local target = 1
+      for i = 2, #order do
+        local previous = hand:pose(i - 1, true)
+        local current = hand:pose(i, true)
+        if dragX > (previous + current) / 2 then
+          target = i
+        end
+      end
+      moveCard(target)
+    end
+    dragging = controls:down("grab")
+    if not dragging then
+      view.retarget()
+    end
+  end
+end
+
+function love.load()
+  controls:attach()
+  resize()
+end
+
+local function handleInput()
+  if controls:pressed("quit") then
+    love.event.quit()
+  end
+  pointer()
+  if dragging then
+    return
+  end
+  local index = position()
+  if controls:pressed("left") then
+    selectCard(math.max(1, index - 1))
+  elseif controls:pressed("right") then
+    selectCard(math.min(#order, index + 1))
+  elseif controls:pressed("earlier") then
+    moveCard(math.max(1, index - 1))
+  elseif controls:pressed("later") then
+    moveCard(math.min(#order, index + 1))
+  end
+  if controls:pressed("previous") then
+    abilities[selected] = (abilities[selected] - 2) % wheel.count + 1
+  elseif controls:pressed("next") then
+    abilities[selected] = abilities[selected] % wheel.count + 1
+  end
+end
+
+function love.update(dt: number)
+  resize()
+  controls:update()
+  handleInput()
+  view.update(dt, dragging and selected or nil)
+end
+
+function love.draw()
+  resize()
+  Art.tableTop(wheel, abilities[selected], view.offset())
+  for i, id in ipairs(order) do
+    if id ~= selected then
+      Art.card(id, abilities[id], false, view.pose(i))
+    end
+  end
+  Art.card(selected, abilities[selected], true, view.pose(position()))
+end
+
+function love.quit()
+  controls:detach()
+  view.dispose()
+  Art.dispose()
+end
+
+return {
+  hand = hand,
+  wheel = wheel,
+  view = view,
+  snapshot = function()
+    return selected, position(), abilities[selected], dragging
+  end,
+}

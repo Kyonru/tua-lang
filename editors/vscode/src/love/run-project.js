@@ -43,8 +43,52 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
   let lastRun = {};
   let currentCapture;
   let lastReplay;
-  let lastCpuProfile;
+  let lastCpuProfile, layoutBaseline, comparisonPanel, comparing = false;
   const disposables = [
+    vscode.commands.registerCommand("tua.compareLayouts", async () => {
+      if (!vscode.workspace.isTrusted) return vscode.window.showWarningMessage("Trust the workspace to run a layout scenario.");
+      const layout = await activeProjectLayout(getClient);
+      if (!layout) return vscode.window.showWarningMessage(projectSelectionMessage("comparing layouts in"));
+      const cwd = layout.configDirectory;
+      if (!["lua", "json"].every(ext => fs.existsSync(path.join(cwd, "tests", "layout-preview." + ext)))) {
+        return vscode.window.showInformationMessage("Add tests/layout-preview.json and tests/layout-preview.lua. The Moonpost example includes both.");
+      }
+      if (comparing || shuttingDown) return;
+      const { captureLayouts, captureHtml, compareLayouts, prepareComparison, dirtyInputs } = require("../inspector/layout-captures");
+      try {
+        comparing = true;
+        const mode = await prepareComparison(vscode, layout);
+        if (!mode || shuttingDown || !vscode.workspace.isTrusted) return;
+        const captures = await vscode.window.withProgress({
+          location: vscode.ProgressLocation.Notification, title: "Comparing layouts", cancellable: true,
+        }, async (progress, token) => {
+          const controller = new AbortController();
+          const cancel = token.onCancellationRequested(() => controller.abort());
+          try {
+            return await captureLayouts({ cwd, outputDirectory: layout.outputDirectory, loveCommand: configuredLoveCommand(),
+              tuaCommand: getServerCommand?.() || "tua", assetsDirectory: path.join(extensionPath, "assets", "inspector"),
+              signal: controller.signal, progress: message => progress.report({ message }) });
+          } finally { cancel.dispose(); }
+        });
+        if (shuttingDown) return;
+        if (!comparisonPanel) {
+          comparisonPanel = vscode.window.createWebviewPanel("tua.layoutComparison", "Layout comparison", vscode.ViewColumn.Beside,
+            { enableScripts: false, localResourceRoots: [] });
+          comparisonPanel.onDidDispose(() => { comparisonPanel = undefined; });
+        } else {
+          comparisonPanel.reveal(comparisonPanel.viewColumn);
+        }
+        const changes = layoutBaseline?.cwd === cwd ? compareLayouts(layoutBaseline.views, captures) : undefined;
+        const savedOnly = mode === "disk" || dirtyInputs(vscode.workspace, layout).length > 0;
+        comparisonPanel.webview.html = captureHtml(captures, changes, savedOnly);
+        if (!changes) layoutBaseline = { cwd, views: captures.map(({ frame, ...facts }) => facts) };
+      } catch (error) {
+        if (error.name !== "AbortError") await vscode.window.showErrorMessage("Layout comparison failed. " + error.message.slice(0, 500));
+      } finally { comparing = false; }
+    }),
+    vscode.commands.registerCommand("tua.runLayoutInspector", () =>
+      runLoveProject({ getClient, getServerCommand, layouts: true }),
+    ),
     vscode.commands.registerCommand(COMMANDS.runLoveProject, presentation =>
       runLoveProject({ getClient, getServerCommand, showConsole: presentation?.console === true, instances: presentation?.instances, title: presentation?.title, configurationName: presentation?.configurationName }),
     ),
@@ -147,7 +191,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
     catch (error) { vscode.window.showErrorMessage(error.message); return undefined; }
     if (options.restart) await stopActiveRuns();
     if (shuttingDown) return undefined;
-    lastRun = { configurationName: options.configurationName, instances, title: options.title, showConsole: options.showConsole };
+    lastRun = { layouts: options.layouts, configurationName: options.configurationName, instances, title: options.title, showConsole: options.showConsole };
 
     const capture = options.profileDuration === undefined ? undefined : new ProfileCapture({
       durationSeconds: options.profileDuration,
@@ -188,7 +232,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       showConsole: options.showConsole,
       loveCommand,
       tuaCommand,
-      inspectorEnabled: inspector?.enabled(),
+      inspectorEnabled: options.layouts || inspector?.enabled(),
       profileDuration: options.profileDuration,
       budgetMs: options.budgetMs,
       traceCategories: options.traceCategories,
@@ -225,7 +269,9 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       title: options.title,
       showConsole: options.showConsole,
       activity,
-      inspector,
+      inspector: options.layouts && inspector ? {
+        launch: (session, directory) => inspector.launch(session, directory, true),
+      } : inspector,
       capture,
       replay: options.replayInput,
       replayInputPath: path.join(extensionPath, "assets", "profiler", "input.lua"),
@@ -275,6 +321,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
 
   async function shutdown() {
     shuttingDown = true;
+    comparisonPanel?.dispose();
     await stopActiveRuns();
   }
 
@@ -493,7 +540,7 @@ class LoveProjectTerminal {
     let launchDirectory;
     try {
       this.replayLauncher = this.replay ? createReplayLauncher(this.outputDirectory, this.replayInputPath, this.replay.recording) : undefined;
-      launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory);
+      launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory, false, this.devSourceMaps);
       const settings = vscode.workspace.getConfiguration("tua", vscode.Uri?.file?.(this.cwd));
       const liveOutput = settings.get("console.liveOutput", true);
       if (liveOutput && !launchDirectory && fs.existsSync(path.join(this.outputDirectory, "main.lua"))) {

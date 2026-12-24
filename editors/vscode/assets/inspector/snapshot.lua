@@ -192,7 +192,15 @@ function M.snapshot()
     bytes = bytes - #removed - 1
     budget.truncated = true
   end
-  return '{"version":1,"sequence":' .. sequence .. ',"truncated":' .. tostring(budget.truncated)
+  local layout = ""
+  if M.layouts then
+    local sample = M.layouts.snapshot()
+    if sample then
+      local encoded = encode(sample, { left = 2600 }, {}, 0)
+      if #encoded < 96000 then layout = ',"layouts":' .. encoded end
+    end
+  end
+  return '{"version":1,"sequence":' .. sequence .. layout .. ',"truncated":' .. tostring(budget.truncated)
     .. ',"objects":[' .. table.concat(entries, ",") .. ']}'
 end
 return M

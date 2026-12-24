@@ -10,6 +10,10 @@ Diagnostics, completion, hover, navigation, refactors, formatting, and
 static project inspectors read the same semantic analysis used by `tua check` and `tua build`.
 The optional [live Runtime Inspector](../debugging/inspector.md#live-runtime-inspector) uses a
 separate development-only connection to the running game; it is not an LSP query.
+[Layout inspection](../debugging/inspector.md#inspect-layouts) offers **Run with Layout Inspector** and **Inspect in running game** for checked local constructors. It lets you pick
+a node in the game, read its constraints and open its creation site.
+[Layout Properties](../debugging/inspector.md#layout-properties) shows its box
+model, previews changes and offers a diff for eligible numeric literals.
 Opted-in stores can show [causal traces](../debugging/inspector.md#causal-traces-in-the-runtime-inspector)
 grouped by root and parent with suppression reasons and stat provenance.
 
@@ -122,3 +126,5 @@ Find a specific section or follow an older bookmark.
     - <span id="other-lsp-clients"></span>[Other LSP Clients](protocol.md#other-lsp-clients)
     - <span id="standard-protocol-surface"></span>[Standard Protocol Surface](protocol.md#standard-protocol-surface)
     - <span id="tua-extension-requests"></span>[Tua Extension Requests](protocol.md#tua-extension-requests)
+
+[Compare Layouts](../debugging/inspector.md#compare-responsive-layouts) runs explicit development scenarios in LÖVE. Static editor queries never launch them.

@@ -229,9 +229,10 @@ You can stop after any step. These are independent capabilities, not prerequisit
 | Change game state | Distinguish notification events from acknowledged actions | [events](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/events), [actions](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/actions) |
 | Resume later | Save a plain checkpoint before adding consequential rewards | [checkpoint](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/checkpoint), then [durable](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/durable) |
 
-For visual inspiration, open [Beacon Harbor](../features/dialogue/showcase.md#try-the-love-showcase).
-It combines these features and offers interchangeable renderers. Borrow one adapter
-when you need it; you do not need to copy its controller to use dialogue.
+This tutorial uses [manual drawing](../features/dialogue/showcase.md#draw-dialogue-manually).
+For a screen that adapts to portraits, translated choices and long lines,
+follow [Beacon Harbor's Layout example](../features/dialogue/showcase.md#use-layout-for-a-dialogue-screen).
+You can reuse the panel independently of its story controller.
 
 ## If something does not work
 

@@ -1,0 +1,49 @@
+-- Each visit measures the key legend once. The two flexible regions keep
+-- the score and pause controls pinned to the right edge of the safe area.
+local function create(moveKeyWidth: number)
+  local station = Layout.box({ width = 120 })
+  local cells = Layout.box({ width = 134 })
+  local hull = Layout.box({ width = 138 })
+  local pulse = Layout.box({ minWidth = 158 })
+  local score = Layout.box({ width = 125 })
+  local header = Layout.row({
+    height = 54,
+    children = { station, cells, hull, pulse, score },
+  })
+
+  local moveKey = Layout.box({ width = Layout.fit })
+  moveKey:setContentSize(moveKeyWidth, 16)
+  local move = Layout.box({ minWidth = 40 })
+  local movement = Layout.row({ width = 216, gap = 10, children = { moveKey, move } })
+  local space = Layout.box({ width = 54 })
+  local action = Layout.box({ minWidth = 50 })
+  local pause = Layout.box({ width = 98 })
+  local restart = Layout.box({ width = 74 })
+  local controls = Layout.row({
+    anchor = "bottomLeft",
+    height = 16,
+    children = { movement, space, action, pause, restart },
+  })
+
+  local root = Layout.stack({
+    padding = { left = 22, right = 22, top = 13, bottom = 9 },
+    children = { header, controls },
+  })
+  return {
+    root = root,
+    header = header.bounds,
+    station = station.bounds,
+    cells = cells.bounds,
+    hull = hull.bounds,
+    pulse = pulse.bounds,
+    score = score.bounds,
+    moveKey = moveKey.bounds,
+    move = move.bounds,
+    space = space.bounds,
+    action = action.bounds,
+    pause = pause.bounds,
+    restart = restart.bounds,
+  }
+end
+
+return { create = create }
