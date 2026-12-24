@@ -7,3 +7,6 @@ extension = "tua"
 [diagnostics]
 rules = false
 undefined_variables = true
+
+[test]
+source = "tests"

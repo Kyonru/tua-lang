@@ -7,6 +7,9 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
 
 ### Added
 
+- Script keyboard and mouse input in native LÖVE with [`tua replay`](docs/tooling/replay.md).
+  Check the game's return value in Lua or typed scenarios, save PNG frames
+  and optionally encode a silent video with FFmpeg.
 - Use `scope:spawn(factory)` for independent lifetimes or `scope:spawnBatch`
   to share cleanup across static objects. Both roll back on failure. Map
   LDtk `EntityRef` fields with `refs` to connect placements by ID. Night Shift

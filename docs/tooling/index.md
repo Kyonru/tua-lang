@@ -12,7 +12,8 @@ below to build, check, edit, test, debug and distribute a game.
 | Task | Guide |
 | --- | --- |
 | Initialize, check, build or run from a terminal | [CLI](cli.md) |
-| Run unit tests or runtime scenarios | [Testing](testing.md) |
+| Run unit tests with Busted | [Testing](testing.md) |
+| Script keyboard and mouse input in LÖVE | [Gameplay replay](replay.md) |
 | Format authored source | [Formatter](formatter.md) |
 | Review suspicious code and diagnostic rules | [Linter](linter/index.md) |
 | Configure editor features and queries | [Language Server](lsp/index.md) |

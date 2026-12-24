@@ -126,6 +126,10 @@ profiler, not a correction factor for your game.
 
 ### Record and replay input {#record-and-replay-input}
 
+For a repeatable test with scripted inputs and assertions, use
+[Gameplay replay](../replay.md). The CLI takes a scenario file and cannot
+import a profiler recording.
+
 Select **Record keyboard and mouse input for replay** when starting a capture.
 The report keeps at most 4,096 key, text, mouse, and wheel events with their
 frame numbers; it excludes file drops, joystick objects, and arbitrary event

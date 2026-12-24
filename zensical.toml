@@ -156,6 +156,7 @@ nav = [
     { "Overview" = "tooling/index.md" },
     { "CLI" = "tooling/cli.md" },
     { "Testing" = "tooling/testing.md" },
+    { "Gameplay replay" = "tooling/replay.md" },
     { "Formatter" = "tooling/formatter.md" },
     { "Linter" = [
       { "Overview" = "tooling/linter/index.md" },

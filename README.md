@@ -79,6 +79,9 @@ syntax such as `+=` to ordinary Lua. The generated game uses stock LÖVE.
 Existing `.lua` modules and assets are copied into the build alongside
 compiled Luau files. Optional game helper runtimes are included when referenced.
 
+To check input against the running game, [write a replay scenario](docs/tooling/replay.md)
+and run `tua replay tests/jump.lua --frames 120 --fps 60` from the project folder.
+
 ## Game development
 
 Tua's game systems compose with each other and with your own Lua code.

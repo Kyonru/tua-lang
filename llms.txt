@@ -91,6 +91,13 @@ Never answer with TypeScript, JavaScript, Python, or Markdown.
 
 - A `tua.toml` project normally reads sources below `source`, emits Lua below
   `out`, and may index declaration-only external `type_libraries`.
+- Run scripted keyboard and mouse checks in native LOVE with
+  `tua replay tests/jump.lua --frames 120 --fps 60`. Put typed scenarios in
+  `[test].source` to keep them out of builds. Return a `ReplayScenario<Game>`
+  with optional `setup`, `beforeFrame`, `afterFrame` and required `verify`.
+  Each receives a `ReplayContext<Game>`. Call `ctx.key("space", true)` or
+  `ctx.pointer(x, y, down)` and assert outcomes on `ctx.game`, the value
+  returned by the game's entry module. Frames start at 1 after setup.
 - Opt-in `[[asset_pipelines]]` run before `check`, `build`, and `watch`. Each
   external `command` or built-in importer owns one generated directory below
   the source root and declares regular-file outputs through a version-1 JSON

@@ -1,0 +1,24 @@
+-- Space starts the game. Holding that press must not fire a shot.
+local model = require("state")
+type Game = typeof(model)
+
+local scenario: ReplayScenario<Game> = {
+  beforeFrame = function(ctx: ReplayContext<Game>)
+    if ctx.frame == 1 or ctx.frame == 5 then
+      ctx.key("space", true)
+    elseif ctx.frame == 4 or ctx.frame == 6 then
+      ctx.key("space", false)
+    end
+  end,
+  afterFrame = function(ctx: ReplayContext<Game>)
+    if ctx.frame == 3 then
+      assert(ctx.game.state.shots == 0, "holding the start key fired a shot")
+    end
+  end,
+  verify = function(ctx: ReplayContext<Game>)
+    assert(ctx.game.flow:is("playing"), "the title screen did not close")
+    assert(ctx.game.state.shots == 1, "the second press should fire exactly once")
+  end,
+}
+
+return scenario

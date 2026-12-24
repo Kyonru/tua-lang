@@ -20,6 +20,7 @@ the VS Code extension's bundled server is not added to your `PATH`.
 | Start a level with an LDtk project | [`tua level new`](#level-new) | Creates files in `maps/` and adds a pipeline to `tua.toml`. |
 | Check types and project diagnostics | [`tua check`](#check) | No Lua output; configured asset pipelines may generate their outputs. |
 | Export dialogue source text | [`tua dialogue-extract`](#dialogue-extract) | No; prints JSON to standard output. |
+| Replay a gameplay scenario in LÖVE | [`tua replay`](#replay) | Writes a temporary build, logs and optional captures. |
 | Execute unit tests with Busted | [`tua test`](#test) | Writes temporary test output; configured asset pipelines may generate files. |
 | Apply formatting | [`tua fmt`](#fmt) | Rewrites project Luau and dialogue source. |
 | Check formatting in CI | [`tua fmt --check`](#fmt) | No. |
@@ -88,6 +89,17 @@ Builds fresh temporary output and runs `_spec` files under the configured source
 root with an installed Busted backend. The optional path is source-root-relative.
 Failures map back to Tua source and exit nonzero; the normal build output remains
 unchanged. See [Testing Tua](testing.md) for setup, tags, editor usage, and limits.
+
+## `replay`
+
+```sh
+tua replay tests/jump.lua --frames 120 --fps 60
+tua replay tests/jump.tua --frames 120 --fps 60 --seed 71 --video
+```
+
+Run one Lua or typed scenario against a temporary build in native LÖVE.
+The scenario drives input and checks the result in its required `verify` hook.
+See [Gameplay replay](replay.md) for the scenario API, options and output files.
 
 ## `fmt`
 

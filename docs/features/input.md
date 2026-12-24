@@ -28,6 +28,7 @@ For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#
 | Scroll a menu or zoom smoothly | [Mouse wheel](#mouse-wheel) |
 | Bind keyboard, mouse or controller inputs | [Source strings](#source-strings) |
 | Track pointer movement for aiming | [Pointer position and movement](#pointer-position-and-movement) |
+| Test a sequence of presses against the game | [Gameplay replay](../tooling/replay.md) |
 | Read the complete runtime surface | [Runtime API](#runtime-api) |
 
 === "Luau source"

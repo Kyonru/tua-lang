@@ -59,26 +59,22 @@ tua check --deny-warnings
 tua build
 ```
 
-From the repository root, use fresh output directories and adjust executable paths:
+Run these [gameplay replays](../../../docs/tooling/replay.md) from the example directory.
 
 ```sh
-python3 scripts/love_replay.py --project examples/framework/pause-input \
-  --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario-module scenario --frames 60 --fps 30 --seed 71 \
-  --output /tmp/tua-pause-regression
-
-python3 scripts/love_replay.py --project examples/framework/pause-input \
-  --tua target/release/tua --love /Applications/love.app/Contents/MacOS/love \
-  --scenario-module flow_scenario --frames 130 --fps 30 --seed 71 \
-  --output /tmp/tua-game-flow --video
+tua replay tests/first-shot.tua --frames 12 --fps 60
+tua replay src/scenario.tua --frames 60 --fps 30 --seed 71
+tua replay src/flow_scenario.tua --frames 130 --fps 30 --seed 71 --video
 ```
 
-The first scenario preserves paused movement, advancing UI, held keys across resume,
-no catch-up, practice gating and simultaneous pause/fire checks. It explicitly starts
-playing in setup because normal launch now begins at the title. The second covers
-title/start, explicit resume, focus handling, restart, returning to title, input
-ownership and 100 repeated transition/reset cycles. Scenario modules run only when
-explicitly loaded by the runner. Video capture requires ffmpeg and does not measure FPS.
+- [First shot](tests/first-shot.tua) holds Space through the title transition,
+  checks that no shot fired, then releases and presses again for exactly one shot.
+  It reads the model returned by `main.tua` via `ctx.game`. The configured test
+  directory stays out of ordinary builds.
+- [Pause](src/scenario.tua) checks paused movement, advancing UI, held keys on
+  resume, practice mode and simultaneous pause/fire input.
+- [Game flow](src/flow_scenario.tua) exercises focus, restart, return to title and
+  100 repeated transitions. Omit `--video` to run without FFmpeg.
 
 ## Next steps
 
