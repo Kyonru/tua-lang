@@ -30,12 +30,12 @@ local function stripes(world, z, left, right, width, bottom, top)
   end
 end
 
-local function render(world, camera, width, height)
+local function render(world, camera, width, height, submit)
   local out = g.newCanvas(width, height)
   g.setCanvas(out)
   g.clear(0, 0, 1, 1)
   g.setColor(0.25, 0.5, 0.75)
-  world:draw(camera, "solid")
+  world:draw(camera, "solid", submit)
   assert(g.getCanvas() == out, "the lens restores the caller's canvas")
   assert(math.abs(g.getColor() - 0.25) < 0.01, "the lens restores the caller's color")
   assert(g.getShader() == nil, "the lens restores the caller's shader")
@@ -85,9 +85,53 @@ local function verifyPixelView()
   r, gr, b = pixels:getPixel(4, 4)
   assert(r == 0 and gr == 0 and b == 1, "uncovered pixels keep the caller's background")
   pixels:release()
+  camera:setResolution(30)
+  local allocate = g.newCanvas
+  g.newCanvas = function()
+    error("simulated lens allocation failure")
+  end
+  local ok, message = pcall(world.draw, world, camera, "solid")
+  g.newCanvas = allocate
+  assert(not ok and message:find("simulated lens allocation failure", 1, true), message)
+  camera:setResolution(20)
+  render(world, camera, 120, 80):release()
   camera:setResolution(nil)
   assert(camera.lensCanvases == nil, "turning every lens setting off releases its canvases")
   world:release()
+end
+
+local function verifySkyBlur()
+  local sky = g.newShader([[
+    vec4 position(mat4 projection, vec4 vertex) {
+      vec4 clip = projection * vertex;
+      clip.z = clip.w;
+      return clip;
+    }
+  ]])
+  local function submit(frame)
+    frame:background(function()
+      g.setShader(sky)
+      for x = 0, 119, 2 do
+        g.setColor(x % 4 == 0 and RED or GREEN)
+        g.rectangle("fill", x, 0, 2, 80)
+      end
+    end)
+  end
+  local world = scene.world()
+  for _, projection in ipairs({ "orthographic", "perspective" }) do
+    local camera = scene.camera({ projection = projection, span = 4, fovY = 1 })
+    camera:setViewport(0, 0, 120, 80)
+    local sharp = render(world, camera, 120, 80, submit)
+    assert(contrast(sharp, 40, 10, 109) > 1.5, "the sky starts sharp")
+    sharp:release()
+    camera:setDepthOfField({ focus = 10, range = 0, falloff = 1, blur = 0.05, near = false })
+    local blurred = render(world, camera, 120, 80, submit)
+    assert(contrast(blurred, 40, 10, 109) < 0.5, projection .. " sky is far behind focus")
+    blurred:release()
+    camera:setDepthOfField(nil)
+  end
+  world:release()
+  sky:release()
 end
 
 local function verifyTiltShift(width, height, msaa)
@@ -264,6 +308,7 @@ function love.load()
   local ok, message = pcall(function()
     verifySettings()
     verifyPixelView()
+    verifySkyBlur()
     verifyTiltShift(120, 80, 0)
     verifyTiltShift(120, 80, 4)
     verifyTiltShift(400, 240, 0)

@@ -313,6 +313,16 @@ local function verifyHiker()
   -- Walking onto sea glass collects it and adds a pip.
   hiker = fresh(ground(4, 10.5))
   local glass = SeaGlass.create(island.world, island.glassAsset, island.glassSpots)
+  local spots = island.glassSpots
+  local ridge = glass.pieces[2]
+  local removed = glass.pieces[5]
+  SeaGlass.settle(glass, { spots[2], spots[1], spots[3], spots[4] })
+  assert(glass.total == 4 and glass.pieces[1] == ridge, "a reordered piece keeps its handles")
+  assert(not pcall(island.world.remove, island.world, removed.model), "the old model is gone")
+  assert(not pcall(island.world.remove, island.world, removed.sensor), "the old sensor is gone")
+  SeaGlass.update(glass, Hiker.chest(hiker), 1 / 60)
+  SeaGlass.settle(glass, spots)
+  assert(glass.total == 5 and #glass.pieces == 5, "a new placement creates a pickup")
   local function collect(seconds, spot)
     runFor(Hiker, hiker, sea, seconds, toward(spot.x, spot.z), function(h)
       for _ = 1, SeaGlass.update(glass, Hiker.chest(h), 1 / 60) do
@@ -330,6 +340,15 @@ local function verifyHiker()
   hiker.staminaMax, hiker.stamina = staminaMax, staminaMax
   collect(6, island.glassSpots[3])
   assert(glass.found == 2 and #glass.pieces == 3, "the glass on the cabin roof")
+  local extra = { id = "extra", x = 0, y = 18, z = 0 }
+  SeaGlass.settle(glass, { extra, spots[3], spots[1], spots[2] })
+  assert(glass.total == 4 and glass.found == 2, "collected IDs survive a reorder")
+  assert(#glass.pieces == 2 and glass.pieces[2] == ridge, "only uncollected IDs have sensors")
+  assert(SeaGlass.update(glass, extra, 1 / 60) == 1, "the inserted piece can be collected")
+  SeaGlass.settle(glass, { spots[1], spots[2] })
+  assert(glass.total == 2 and glass.found == 1, "a deleted pickup leaves the count")
+  SeaGlass.settle(glass, {})
+  assert(glass.found == 0 and glass.total == 0 and #glass.pieces == 0)
 
   island.water:release()
   island.world:release()
@@ -632,6 +651,13 @@ local function verifyBoat()
   assert(high - low > 0.01 and high - low < 0.15, "a still boat bobs gently")
   assert(tilt < 0.08, "a still boat in calm water barely tilts")
   assert(boat.wake.count == 0, "the wake fades once the boat stops")
+  -- Leave the water still while the boat experiences a burst of slow frames.
+  local idle = { aboard = false, throttle = 0, steer = 0 }
+  for _ = 1, 30 do
+    Boat.update(boat, idle, water, calm, 0.2)
+    assert(math.abs(boat.y - water:level()) < 0.15, "the hull stays at the surface")
+    assert(math.abs(boat.pitch) < 0.08 and math.abs(boat.roll) < 0.08, "the hull stays upright")
+  end
   -- On swells the hull follows the water under it.
   sea.swells = true
   Sea.apply(water, sea)
@@ -715,9 +741,12 @@ local function verifyReshape()
         label .. ": the water measures the new ground at " .. p.x .. ", " .. p.z
       )
     end
+    local byId = {}
+    for _, spot in ipairs(island.glassSpots) do
+      byId[spot.id] = spot
+    end
     for _, piece in ipairs(glass.pieces) do
-      local spot = island.glassSpots[piece.order]
-      assert(piece.spot == spot, label .. ": the sea glass moves to its new spot")
+      assert(piece.spot == byId[piece.spot.id], label .. ": the sea glass moves to its new spot")
     end
     local beach = island.glassSpots[1]
     assert(
@@ -843,6 +872,17 @@ local function verifyReshape()
     assert(Island.height(p.x, p.z) == p.y, "the slopes match exactly")
   end
   follows("slopes")
+  -- Reproduce a disappearing floor by starting high above the deep bed.
+  local high = { x = deep.x, y = water:level() + 2, z = deep.z }
+  assert(Hiker.leave(hiker, high, false))
+  Menu.accept(menu)
+  assert(hiker.mode == "air", "a reshape cannot leave the hiker grounded in midair")
+  local idle = { x = 0, z = 0, jump = false, hold = false }
+  for _ = 1, 120 do
+    Hiker.update(hiker, idle, water:level(), 1 / 60)
+  end
+  assert(hiker.mode == "swim", "the unsupported hiker falls into the water without input")
+  Menu.accept(menu)
 end
 
 local function verify()

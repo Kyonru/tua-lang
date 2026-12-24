@@ -44,10 +44,11 @@ Without `--terrain`, the level is flat: 32 × 18 cells of 16 world units, with
 the origin at the map's top-left corner, so a placement's `x` and `z` are its
 pixel position in LDtk. That suits a 2D LÖVE game.
 
-A level name uses lowercase letters, digits and underscores, starting with a
-letter. The command never replaces a file: it stops before writing anything
-if one of its files exists, or if `tua.toml` already has a pipeline with that
-name or output.
+Use up to 40 lowercase ASCII letters, digits and underscores for a level
+name. Start with a letter. The command stops before writing if any starter
+file exists or if a pipeline already uses the name. Each pipeline needs its
+own output directory. The command also rejects directories that contain
+another pipeline’s output or sit inside it.
 
 ## Build the harbor example
 
@@ -172,9 +173,9 @@ A height map has one pixel per grid corner, so its size sets the grid: a 45 ×
 size to set when it does not. Black is the world height `min` and white is
 `max`.
 
-A **PNG** height map stays an image. The game decodes it at load, as the
+For a **PNG** height map, `max` must be greater than `min`. The game decodes the image at load, as the
 [Scene3D height map guide](../experimental-3d/surfaces.md#shape-terrain-from-a-height-image)
-recommends, so maps of any size build. The importer copies it beside the
+recommends. The importer copies it beside the
 generated module as `height.png` and reads its red channel, at 8 or 16 bits,
 for its own checks. `level.heightMap` holds the image's path in the game and
 its height range. Pass them to `Scene3D.heightmap` with the grid's spacing
@@ -323,7 +324,7 @@ record with numeric `x` and `z` fields. It also exports the `Placement` and
 
 | Call | Result | Boundary behavior |
 | --- | --- | --- |
-| `level.placed.<prefab>` | For each prefab key the manifest maps to, an array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | A key with nothing placed has an empty array. A misspelled key fails the type check, which names the closest key, and the editor completes the keys. Write keys that are not Lua names in brackets, such as `level.placed["sea-glass"]`. Treat the shared records and arrays as read-only. Use the ID to persist game state. After a [hot reload](../../tooling/hot-reload.md), `placed` and `placements` serve the new arrays; arrays the game kept from before stay as they were. |
+| `level.placed.<prefab>` | For each prefab key the manifest maps to, an array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. Mapped entity references expose target IDs in `refs`. | A key with nothing placed has an empty array. A misspelled key fails the type check. The diagnostic suggests a name when there’s a close match. The editor completes the keys. Write keys that are not Lua names in brackets, such as `level.placed["sea-glass"]`. Treat the shared records and arrays as read-only. Use the ID to persist game state. After a [hot reload](../../tooling/hot-reload.md), `placed` and `placements` serve the new arrays; arrays the game kept from before stay as they were. |
 | `level:placements(prefab: string)` | The same array as `level.placed`, for a key known only at run time. | An unknown prefab yields an empty array. |
 | `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error, and so does a level whose heights are a PNG. |
 | `level.heightMap` | With a PNG height map, a record with the image's `image` path and its `low` and `high` world heights; otherwise nil. | Load the image with `Scene3D.heightmap`. |

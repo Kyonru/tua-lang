@@ -3,6 +3,7 @@
 -- hiker resting by the trail and five pieces of sea glass to find.
 local lowpoly = require("lowpoly")
 local Sea = require("sea")
+local SeaGlass = require("seaglass")
 -- The island's shape, colors, water and placed objects: maps/island.json
 -- names the height and paint images and the objects placed in
 -- maps/island.ldtk, and the level importer bakes them into this module.
@@ -134,7 +135,7 @@ end
 -- Where the sea glass waits, in the order set in LDtk, from easy to hard:
 -- the beach, the ridge among the trees, the cabin roof, the pillar out at
 -- sea and the top of the crag. Each piece rests above what is under it.
-local function glassSpots(world: SceneWorld): { ScenePoint }
+local function glassSpots(world: SceneWorld): { SeaGlass.Spot }
   local pieces: { level.Placement } = {}
   for _, piece in ipairs(level.placed.glass) do
     table.insert(pieces, piece)
@@ -142,9 +143,14 @@ local function glassSpots(world: SceneWorld): { ScenePoint }
   table.sort(pieces, function(a, b)
     return field(a, "Order", 0) < field(b, "Order", 0)
   end)
-  local spots = {}
+  local spots: { SeaGlass.Spot } = {}
   for _, piece in ipairs(pieces) do
-    table.insert(spots, point(piece.x, restingHeight(world, piece.x, piece.z) + 0.6, piece.z))
+    table.insert(spots, {
+      id = piece.id,
+      x = piece.x,
+      y = restingHeight(world, piece.x, piece.z) + 0.6,
+      z = piece.z,
+    })
   end
   return spots
 end
@@ -479,7 +485,7 @@ export type Island = {
   cabin: ScenePoint,
   -- Sea glass: its model and where each piece waits.
   glassAsset: SceneModelAsset,
-  glassSpots: { ScenePoint },
+  glassSpots: { SeaGlass.Spot },
   height: (x: number, z: number) -> number,
   -- The boat keeper's feet on the dock.
   keeper: ScenePoint,

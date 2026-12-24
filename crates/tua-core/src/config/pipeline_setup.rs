@@ -1,5 +1,6 @@
 //! Add an asset pipeline to `tua.toml` text, keeping its comments and layout.
 
+use std::path::Path;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
 /// One `[[asset_pipelines]]` entry to add.
@@ -10,10 +11,16 @@ pub struct NewAssetPipeline<'a> {
     pub output: &'a str,
 }
 
-/// Return `source` with `pipeline` appended to `asset_pipelines`. An empty
-/// `asset_pipelines = []` becomes a `[[asset_pipelines]]` table, and a
-/// non-empty inline array keeps its inline style. Refuses a pipeline whose
-/// name or output another pipeline already uses.
+/// Each pipeline owns its whole directory. Path components ignore internal
+/// dots and trailing separators, but retain a leading dot in relative paths.
+pub fn outputs_overlap(a: &Path, b: &Path) -> bool {
+    let a = a.strip_prefix(".").unwrap_or(a);
+    let b = b.strip_prefix(".").unwrap_or(b);
+    a.starts_with(b) || b.starts_with(a)
+}
+
+/// Append a pipeline, preserving inline arrays with entries or comments.
+/// The plain empty placeholder becomes a readable array of tables.
 pub fn add_asset_pipeline(source: &str, pipeline: &NewAssetPipeline) -> Result<String, String> {
     let mut document = source
         .parse::<DocumentMut>()
@@ -38,9 +45,12 @@ pub fn add_asset_pipeline(source: &str, pipeline: &NewAssetPipeline) -> Result<S
                 pipeline.name
             ));
         }
-        if output.as_deref() == Some(pipeline.output) {
+        if let Some(output) = output
+            .as_deref()
+            .filter(|path| outputs_overlap(Path::new(path), Path::new(pipeline.output)))
+        {
             return Err(format!(
-                "tua.toml already has an asset pipeline writing to `{}`",
+                "tua.toml already has an asset pipeline writing to `{output}`, which overlaps `{}`",
                 pipeline.output
             ));
         }
@@ -49,8 +59,15 @@ pub fn add_asset_pipeline(source: &str, pipeline: &NewAssetPipeline) -> Result<S
     for input in pipeline.inputs {
         inputs.push(*input);
     }
+    let commented_key = document
+        .key("asset_pipelines")
+        .and_then(|key| key.leaf_decor().prefix())
+        .and_then(|prefix| prefix.as_str())
+        .is_some_and(|prefix| prefix.contains('#'));
     match document.get_mut("asset_pipelines") {
-        Some(Item::Value(Value::Array(array))) if !array.is_empty() => {
+        Some(Item::Value(Value::Array(array)))
+            if !array.is_empty() || commented_key || array.to_string().contains('#') =>
+        {
             let mut row = InlineTable::new();
             row.insert("name", pipeline.name.into());
             row.insert("builtin", pipeline.builtin.into());
@@ -113,6 +130,26 @@ mod tests {
         let config = crate::parse_config(&updated).unwrap();
         assert_eq!(config.asset_pipelines.len(), 1);
         assert_eq!(config.asset_pipelines[0].name, "island");
+    }
+
+    #[test]
+    fn empty_arrays_keep_their_comments() {
+        for (before, after) in [("# Keep this pipeline note\n", ""), ("", " # Insert here")] {
+            let source = format!("{before}asset_pipelines = []{after}\n# Next\nout = \"build\"\n");
+            let updated = add_asset_pipeline(&source, &ISLAND).unwrap();
+            assert!(
+                updated.starts_with(&format!("{before}asset_pipelines = [{{")),
+                "{updated}"
+            );
+            assert!(
+                updated.ends_with(&format!("]{after}\n# Next\nout = \"build\"\n")),
+                "{updated}"
+            );
+            assert_eq!(
+                crate::parse_config(&updated).unwrap().asset_pipelines.len(),
+                1
+            );
+        }
     }
 
     #[test]

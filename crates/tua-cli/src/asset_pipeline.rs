@@ -831,10 +831,9 @@ fn run_pipelines(
                         .push(pipeline_error(cwd, pipeline, message));
                     continue;
                 }
-                if let Some((owner, _)) = output_roots
-                    .iter()
-                    .find(|(_, existing)| root.starts_with(existing) || existing.starts_with(&root))
-                {
+                if let Some((owner, _)) = output_roots.iter().find(|(_, existing)| {
+                    tua_core::config::pipeline_setup::outputs_overlap(&root, existing)
+                }) {
                     outcome.diagnostics.push(pipeline_error(
                         cwd,
                         pipeline,

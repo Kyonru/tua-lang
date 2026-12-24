@@ -2,17 +2,19 @@
 -- adds a pip of climbing stamina. The pieces spin and bob in place, cast no
 -- shadow so they never redraw the shadow map, and a sensor sphere at the
 -- hiker's chest collects them.
+export type Spot = ScenePoint & { id: string }
+
 export type Piece = {
   model: SceneModelInstance,
   sensor: ScenePrimitiveInstance,
-  spot: ScenePoint,
-  -- The piece's place in the list of spots it was created from.
-  order: number,
+  spot: Spot,
 }
 
 export type SeaGlass = {
   world: SceneWorld,
+  asset: SceneModelAsset,
   pieces: { Piece },
+  collected: { [string]: boolean },
   total: number,
   found: number,
   reach: SceneSphereMonitor,
@@ -27,26 +29,66 @@ local function point(x: number, y: number, z: number): ScenePoint
   }
 end
 
-local function create(world: SceneWorld, asset: SceneModelAsset, spots: { ScenePoint }): SeaGlass
-  local pieces: { Piece } = {}
-  for order, spot in ipairs(spots) do
-    table.insert(pieces, {
-      model = world:addModel(asset, { position = spot }),
-      sensor = world:addBox({
-        center = spot,
-        size = point(0.6, 0.8, 0.6),
-        visible = false,
-        sensor = true,
-        layer = "pickups",
-      }),
-      spot = spot,
-      order = order,
-    })
-  end
+local function place(glass: SeaGlass, spot: Spot): Piece
   return {
+    model = glass.world:addModel(glass.asset, { position = spot }),
+    sensor = glass.world:addBox({
+      center = spot,
+      size = point(0.6, 0.8, 0.6),
+      visible = false,
+      sensor = true,
+      layer = "pickups",
+    }),
+    spot = spot,
+  }
+end
+
+local function remove(glass: SeaGlass, piece: Piece)
+  glass.world:remove(piece.model)
+  glass.world:remove(piece.sensor)
+end
+
+-- A placement keeps its LDtk ID when moved or reordered. Reuse its handles
+-- and keep only the collected IDs that still belong to this level.
+local function settle(glass: SeaGlass, spots: { Spot })
+  local waiting: { [string]: Piece } = {}
+  for _, piece in ipairs(glass.pieces) do
+    waiting[piece.spot.id] = piece
+  end
+  local pieces: { Piece } = {}
+  local collected: { [string]: boolean } = {}
+  for _, spot in ipairs(spots) do
+    if glass.collected[spot.id] then
+      collected[spot.id] = true
+    else
+      local piece = waiting[spot.id]
+      if piece then
+        waiting[spot.id] = nil
+        piece.spot = spot
+        piece.model:setTransform({ position = spot })
+        piece.sensor:setTransform({ center = spot })
+      else
+        piece = place(glass, spot)
+      end
+      table.insert(pieces, piece)
+    end
+  end
+  for _, piece in pairs(waiting) do
+    remove(glass, piece)
+  end
+  glass.pieces = pieces
+  glass.collected = collected
+  glass.total = #spots
+  glass.found = #spots - #pieces
+end
+
+local function create(world: SceneWorld, asset: SceneModelAsset, spots: { Spot }): SeaGlass
+  local glass: SeaGlass = {
     world = world,
-    pieces = pieces,
-    total = #spots,
+    asset = asset,
+    pieces = {},
+    collected = {},
+    total = 0,
     found = 0,
     reach = world:monitorSphere(0.7, {
       sensors = "only",
@@ -56,6 +98,8 @@ local function create(world: SceneWorld, asset: SceneModelAsset, spots: { SceneP
     }),
     clock = 0,
   }
+  settle(glass, spots)
+  return glass
 end
 
 -- Spin the pieces and collect any the hiker reaches. Returns how many pieces
@@ -73,8 +117,8 @@ local function update(glass: SeaGlass, chest: ScenePoint, dt: number): number
       end
     end
     if taken then
-      glass.world:remove(piece.model)
-      glass.world:remove(piece.sensor)
+      glass.collected[piece.spot.id] = true
+      remove(glass, piece)
       table.remove(glass.pieces, index)
       found = found + 1
     else
@@ -88,16 +132,6 @@ local function update(glass: SeaGlass, chest: ScenePoint, dt: number): number
   end
   glass.found = glass.found + found
   return found
-end
-
--- Move the pieces still waiting to new spots, given in the order the pieces
--- were created, for example after the ground changes shape.
-local function settle(glass: SeaGlass, spots: { ScenePoint })
-  for _, piece in ipairs(glass.pieces) do
-    local spot = spots[piece.order]
-    piece.spot = spot
-    piece.sensor:setTransform({ center = spot })
-  end
 end
 
 return {

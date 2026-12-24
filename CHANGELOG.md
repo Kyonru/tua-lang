@@ -199,6 +199,13 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
 
 ### Fixed
 
+- `tua level new` checks for overlapping output directories, preserves comments
+  on empty pipeline lists and rolls back after a failed ignore-file update.
+  The printed example also works for names like `end`. PNG height maps with
+  equal minimum and maximum heights now report a build error.
+- Scene3D blurs distant skies in orthographic views and recovers from failed
+  lens and shore canvas resizes. The island tracks sea glass across LDtk edits,
+  drops the hiker when support disappears and keeps the boat stable on slow frames.
 - `tua dev` now runs games whose `main` ends with `return`, such as those that
   hand their state to a replay test. It puts its install call on that line,
   before the `return`, instead of refusing to start.

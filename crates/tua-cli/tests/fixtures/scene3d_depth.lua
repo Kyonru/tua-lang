@@ -1403,6 +1403,19 @@ local function verifyShoreWater()
   assert(pond:depthAt(0.5, 0) == 0)
   local bare = capture(camera, false)
   local wet = capture(camera, true)
+  -- An unsuccessful resize must leave the previous depth attachment usable.
+  local larger = g.newCanvas(160, 160)
+  camera:setViewport(0, 0, 160, 160)
+  local allocate = g.newCanvas
+  g.newCanvas = function()
+    error("simulated shore allocation failure")
+  end
+  local ok, message = pcall(world.draw, world, camera, "solid", submit, larger)
+  g.newCanvas = allocate
+  larger:release()
+  camera:setViewport(0, 0, 128, 128)
+  assert(not ok and message:find("simulated shore allocation failure", 1, true), message)
+  world:draw(camera, "solid", submit, target)
   local sandR, sandG, sandB = at(bare, 2, 0)
   local dryR, dryG, dryB = at(wet, 2, 0)
   assert(dryR == sandR and dryG == sandG and dryB == sandB, "dry sand stays untouched")

@@ -667,6 +667,10 @@ mod tests {
 
         for (extra, message) in [
             (
+                json!({"heightMap": {"source": "flat.png", "min": -2, "max": -2}}),
+                "PNG heightMap.max (-2) must be greater than heightMap.min (-2)",
+            ),
+            (
                 json!({"width": 3}),
                 "heightMap has 3 x 2 pixels, one per grid corner, which makes 2 x 1 cells: set width 2 and height 1, or leave both out",
             ),

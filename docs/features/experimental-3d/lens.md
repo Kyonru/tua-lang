@@ -121,7 +121,8 @@ the low-resolution look.
 
 Tilt-shift keeps a horizontal band of the view sharp and blurs above and below
 it. Combined with a high camera and a narrow field of view, the scene looks like
-a small model. The island uses a 32° vertical field of view about 38 units away.
+a small model. The island starts with a 32° vertical field of view and an
+orbit distance of 28 units. Use the mouse wheel to zoom.
 
 ```tua
 camera:setTiltShift({
@@ -210,10 +211,10 @@ canvas's size and contents belong to you.
   chosen resolution, four blur canvases when tilt-shift or depth of field is
   on, and a depth canvas for depth of field. Turning all three settings off
   releases them.
-- The blur runs at a resolution where its largest radius is at most eight
-  pixels: the scene's own resolution for small blurs, or a half, quarter or
-  smaller copy for larger ones. Each pixel takes 12, 24 or 48 samples,
-  depending on that radius.
+- The blur pass targets a radius of eight pixels or less. For larger blurs
+  it halves each dimension until it reaches that target or one sixteenth of
+  the scene resolution. At that limit the radius can exceed eight pixels.
+  Each pixel takes 12, 24 or 48 samples depending on the radius.
 - Depth of field reads the scene's depth. LÖVE 11 cannot read a multisampled
   depth buffer, so the scene renders without multisampling while depth of
   field is on.

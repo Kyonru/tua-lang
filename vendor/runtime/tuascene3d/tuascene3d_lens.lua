@@ -96,6 +96,8 @@ float lensCoc(LENS_HIGHP vec2 uv) {
 #endif
 #ifdef LENS_DEPTH
   LENS_HIGHP float d = lensTexel(depthMap, uv).r;
+  // Clear depth is sky, even when the orthographic far plane is close.
+  if (d >= 1.0) return max(coc, focusBand.w) * cocScale;
   LENS_HIGHP float z = depthScale.y > 0.5 ? depthScale.x / max(1.0 - d, 1e-7) : depthScale.x * d;
   LENS_HIGHP float delta = z - focusBand.x;
   float amount = focusBand.w * clamp((abs(delta) - focusBand.y) * focusBand.z, 0.0, 1.0);
@@ -309,12 +311,12 @@ local function canvas(camera, name, width, height, settings)
   then
     return current
   end
+  local replacement = love.graphics.newCanvas(width, height, settings)
+  canvases[name] = replacement
   if current then
     current:release()
   end
-  current = love.graphics.newCanvas(width, height, settings)
-  canvases[name] = current
-  return current
+  return replacement
 end
 
 function Lens.release(camera)

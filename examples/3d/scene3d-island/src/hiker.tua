@@ -570,6 +570,15 @@ local function ride(hiker: Hiker, feet: ScenePoint, yaw: number, pitch: number, 
   end
 end
 
+-- The ground or wall that held the hiker disappeared during a reshape.
+local function fall(hiker: Hiker)
+  hiker.mode = "air"
+  hiker.wall = nil
+  hiker.pushing = 0
+  hiker.coyote = 0
+  hiker.velocity = point(0, 0, 0)
+end
+
 -- Step off the boat onto ground at `feet`, or into the sea to swim. Returns
 -- false, and keeps the hiker aboard, when the capsule does not fit there.
 local function leave(hiker: Hiker, feet: ScenePoint, swimming: boolean): boolean
@@ -629,6 +638,7 @@ return {
   board = board,
   ride = ride,
   leave = leave,
+  fall = fall,
   addStamina = addStamina,
   chest = chest,
   FLOAT = FLOAT,

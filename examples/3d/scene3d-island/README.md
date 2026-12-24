@@ -177,9 +177,11 @@ hiker's start, the keeper and the mooring move when the game starts again,
 and so do changes to the numbers in `maps/island.json`. Without `tua dev`,
 start the game again. A reshape places the ground, its
 collider, the trees, rocks, cabin, dock and their colliders again, has the
-water measure its depths over the new ground, moves the sea glass, and
-stands the hiker on the new ground unless they are aboard the boat or in
-deep water. The Terrain page reshapes the same way. The drawn facets come from the same
+water measure its depths over the new ground and updates the sea glass by
+LDtk ID. Moving or reordering a collected piece keeps it collected. Deleting
+it removes its stamina pip. A hiker who loses their footing falls until
+they land or start swimming. A rider stays aboard the boat.
+The Terrain page reshapes the same way. The drawn facets come from the same
 heights and split each cell the same way, so the hidden heightfield that
 carries the hiker and answers clicks matches them exactly. A click focuses on the facet under the pointer. Hidden boxes block
 the cabin walls, the chimney, the trees, the rocks and the pillar, and two

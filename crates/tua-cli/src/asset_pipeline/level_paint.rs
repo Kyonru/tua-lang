@@ -96,6 +96,12 @@ pub(super) fn heights(
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
     {
+        if map.min == map.max {
+            return Err(format!(
+                "PNG heightMap.max ({}) must be greater than heightMap.min ({})",
+                map.max, map.min
+            ));
+        }
         let (width, height, bits, red) =
             decode_heights(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let top = if bits == 16 { 65535.0 } else { 255.0 };

@@ -892,13 +892,32 @@ pub fn ensure_gitignore_entries(
         }
     };
 
+    let addition = gitignore_addition(&contents, entries);
+    if addition.is_empty() {
+        return Ok((false, false));
+    }
+    OpenOptions::new()
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(addition.as_bytes()))
+        .map_err(|source| ConfigError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+
+    Ok((false, true))
+}
+
+/// Prepare the missing lines so commands that publish several files can
+/// stage the ignore update before writing any of them.
+pub fn gitignore_addition(contents: &str, entries: &[&str]) -> String {
     let missing = entries
         .iter()
         .copied()
-        .filter(|entry| !gitignore_contains_entry(&contents, entry))
+        .filter(|entry| !gitignore_contains_entry(contents, entry))
         .collect::<Vec<_>>();
     if missing.is_empty() {
-        return Ok((false, false));
+        return String::new();
     }
 
     let newline = if contents.contains("\r\n") {
@@ -929,17 +948,7 @@ pub fn ensure_gitignore_entries(
         addition.push_str(entry);
         addition.push_str(newline);
     }
-
-    OpenOptions::new()
-        .append(true)
-        .open(path)
-        .and_then(|mut file| file.write_all(addition.as_bytes()))
-        .map_err(|source| ConfigError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-
-    Ok((false, true))
+    addition
 }
 
 fn gitignore_contains_entry(contents: &str, expected: &str) -> bool {

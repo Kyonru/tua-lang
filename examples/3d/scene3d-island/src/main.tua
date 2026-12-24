@@ -236,11 +236,13 @@ end
 -- After the ground changes shape, put the sea glass on it and stand the
 -- hiker where they were, on the first surface under them, however steep.
 -- A hiker in the air or the sea moves only if the ground rose past their
--- feet, and water too deep to stand in or the boat leaves them as they are.
+-- feet. A hiker who lost their footing falls until they land or swim.
 -- A tree or rock now in the way lifts them until they fit, to fall from
 -- there.
 local function settle()
   SeaGlass.settle(glass, island.glassSpots)
+  hiker.staminaMax = Hiker.START_STAMINA + glass.found
+  hiker.stamina = math.min(hiker.stamina, hiker.staminaMax)
   if hiker.mode == "ride" then
     return
   end
@@ -255,11 +257,14 @@ local function settle()
     radius = Hiker.RADIUS,
     height = 1.75,
   }, above - feet.y + 3, math.pi / 2, Hiker.FILTER)
+  local onFoot = hiker.mode == "ground" or hiker.mode == "climb"
+  if onFoot then
+    Hiker.fall(hiker)
+  end
   if not support then
     return
   end
   local standing = above - support.gap
-  local onFoot = hiker.mode == "ground" or hiker.mode == "climb"
   if not (onFoot or standing > feet.y) or standing <= island.water:level() - 0.8 then
     return
   end
@@ -270,6 +275,9 @@ local function settle()
       z = feet.z,
     }, false)
     if placed then
+      if lift > 0 then
+        Hiker.fall(hiker)
+      end
       return
     end
   end

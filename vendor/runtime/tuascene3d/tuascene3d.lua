@@ -3496,15 +3496,15 @@ local function shoreDepth(world, target, depthTarget)
   local w, h = target:getDimensions()
   local depth = world.shoreDepth
   if not depth or depth:getWidth() ~= w or depth:getHeight() ~= h then
+    local replacement =
+      love.graphics.newCanvas(w, h, { format = shoreDepthFormat, readable = true, dpiscale = 1 })
+    replacement:setFilter("nearest", "nearest")
+    world.shoreDepth = replacement
     if depth then
       depth:release()
     end
-    depth =
-      love.graphics.newCanvas(w, h, { format = shoreDepthFormat, readable = true, dpiscale = 1 })
-    depth:setFilter("nearest", "nearest")
-    world.shoreDepth = depth
   end
-  return depth
+  return world.shoreDepth
 end
 
 -- Blend each shore surface over the finished opaque layers. The pass reads

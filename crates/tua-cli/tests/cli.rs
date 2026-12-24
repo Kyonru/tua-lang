@@ -530,6 +530,75 @@ fn level_new_starts_a_plain_level_beside_other_pipelines() {
     }
 }
 
+#[test]
+fn level_new_rejects_overlapping_pipeline_roots_before_writing() {
+    let temp = TempDir::new("level-new-overlap");
+    let root = temp.path();
+    fs::create_dir(root.join("src")).unwrap();
+    for output in [
+        "src/generated",
+        "./src/generated/lake",
+        "src/generated/lake/",
+        "src/generated/lake/sub",
+    ] {
+        let config = format!(
+            r#"source = "src"
+[[asset_pipelines]]
+name = "tools"
+builtin = "level"
+inputs = ["maps/other.json"]
+output = "{output}"
+"#
+        );
+        fs::write(root.join(CONFIG_FILE), &config).unwrap();
+        let result = tua()
+            .args(["level", "new", "lake"])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("overlaps"),
+            "{result:?}"
+        );
+        assert_eq!(fs::read_to_string(root.join(CONFIG_FILE)).unwrap(), config);
+        assert!(!root.join("maps").exists());
+        assert!(!root.join(".gitignore").exists());
+    }
+}
+
+#[test]
+fn level_new_can_retry_after_an_ignore_error_and_compile_a_keyword_level() {
+    let temp = TempDir::new("level-new-ignore");
+    let root = temp.path();
+    let config = "source = \"src\"\n";
+    fs::write(root.join(CONFIG_FILE), config).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::create_dir(root.join(".gitignore")).unwrap();
+    let create = || {
+        tua()
+            .args(["level", "new", "end", "--terrain"])
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    let failed = create();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains(".gitignore"));
+    assert_eq!(fs::read_to_string(root.join(CONFIG_FILE)).unwrap(), config);
+    assert!(!root.join("maps").exists());
+
+    fs::remove_dir(root.join(".gitignore")).unwrap();
+    let created = create();
+    assert!(created.status.success(), "{created:?}");
+    let stdout = String::from_utf8(created.stdout).unwrap();
+    let snippet = stdout.split('`').find(|s| s.starts_with("local ")).unwrap();
+    assert!(snippet.contains("generated.end.level"));
+    fs::write(root.join("src/main.tua"), format!("{snippet}\n")).unwrap();
+    let built = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(built.status.success(), "{built:?}");
+}
+
 // A second run, or a maps folder that leads elsewhere, changes nothing.
 #[test]
 fn level_new_never_replaces_a_file() {

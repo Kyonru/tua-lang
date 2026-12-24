@@ -64,10 +64,10 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
     if terrain {
         inputs.push(height.as_str());
     }
-    let config_text =
+    let original_config =
         fs::read_to_string(&config_path).map_err(|error| io_error(&config_path, error))?;
     let config_text = add_asset_pipeline(
-        &config_text,
+        &original_config,
         &NewAssetPipeline {
             name,
             builtin: "level",
@@ -77,29 +77,27 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
     )
     .map_err(CliError::usage)?;
 
-    let maps = root.join("maps");
-    fs::create_dir_all(&maps).map_err(|error| io_error(&maps, error))?;
-    let mut written = Vec::new();
-    for (path, bytes) in &files {
-        let target = root.join(path);
-        if let Err(error) = create(&target, bytes) {
-            for done in written {
-                let _ = fs::remove_file(done);
-            }
-            return Err(error);
-        }
-        written.push(target);
-    }
-    if let Err(error) = crate::atomic_fs::write(&config_path, config_text) {
-        for done in written {
-            let _ = fs::remove_file(done);
-        }
-        return Err(io_error(&config_path, error));
-    }
+    let ignore_path = root.join(".gitignore");
+    reject_symlink_path(&root, &ignore_path).map_err(CliError::usage)?;
+    let original_ignore = match fs::read_to_string(&ignore_path) {
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(io_error(&ignore_path, error)),
+    };
     let ignored = format!("/{generated}/");
-    let (created, updated) =
-        tua_core::ensure_gitignore_entries(&root.join(".gitignore"), &[ignored.as_str()])
-            .map_err(CliError::from_config_error)?;
+    let addition = tua_core::config::gitignore_addition(
+        original_ignore.as_deref().unwrap_or_default(),
+        &[&ignored],
+    );
+
+    publish(
+        &root,
+        &files,
+        &original_config,
+        &config_text,
+        original_ignore,
+        &addition,
+    )?;
 
     let mut lines: Vec<String> = files
         .iter()
@@ -108,7 +106,7 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
     lines.push(format!(
         "added the `{name}` level pipeline to {CONFIG_FILE}"
     ));
-    if created || updated {
+    if !addition.is_empty() {
         lines.push(format!("added {ignored} to .gitignore"));
     }
     lines.push(String::new());
@@ -128,10 +126,74 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
             "  Open {ldtk} in LDtk to place objects, then save."
         ));
     }
+    let binding = if tua_core::is_valid_rename_identifier(name) {
+        name
+    } else {
+        "level"
+    };
     lines.push(format!(
-        "  Read it in a game with `local {name} = require(\"generated.{name}.level\")`."
+        "  Read it in a game with `local {binding} = require(\"generated.{name}.level\")`."
     ));
     Ok(lines.join("\n"))
+}
+
+// Only newly created map files belong to this operation. Publish the config
+// and ignore edits atomically per file, restoring the config on a late error.
+fn publish(
+    root: &Path,
+    files: &[(String, Vec<u8>)],
+    original_config: &str,
+    config_text: &str,
+    original_ignore: Option<String>,
+    addition: &str,
+) -> Result<(), CliError> {
+    let config_path = root.join(CONFIG_FILE);
+    let ignore_path = root.join(".gitignore");
+    let maps = root.join("maps");
+    let new_directory = !maps.exists();
+    fs::create_dir_all(&maps).map_err(|error| io_error(&maps, error))?;
+    let mut written = Vec::new();
+    let mut config_written = false;
+    let result = (|| {
+        for (path, bytes) in files {
+            let target = root.join(path);
+            create(&target, bytes)?;
+            written.push(target);
+        }
+        crate::atomic_fs::write(&config_path, config_text)
+            .map_err(|error| io_error(&config_path, error))?;
+        config_written = true;
+        if addition.is_empty() {
+            return Ok(());
+        }
+        match original_ignore {
+            Some(mut contents) => {
+                contents.push_str(addition);
+                crate::atomic_fs::write(&ignore_path, contents)
+                    .map_err(|error| io_error(&ignore_path, error))
+            }
+            None => create(&ignore_path, addition.as_bytes()),
+        }
+    })();
+
+    if let Err(error) = &result {
+        if config_written {
+            // Keep the inputs if their pipeline could not be removed.
+            crate::atomic_fs::write(&config_path, original_config).map_err(|restore| {
+                CliError::usage(format!(
+                    "{}. Could not restore {CONFIG_FILE}: {restore}. Kept the level files.",
+                    error.message
+                ))
+            })?;
+        }
+        for path in written {
+            let _ = fs::remove_file(path);
+        }
+        if new_directory {
+            let _ = fs::remove_dir(maps);
+        }
+    }
+    result
 }
 
 fn check_name(name: &str) -> Result<(), CliError> {
@@ -143,7 +205,7 @@ fn check_name(name: &str) -> Result<(), CliError> {
         Ok(())
     } else {
         Err(CliError::usage(format!(
-            "`{name}` cannot name a level: use lowercase letters, digits and underscores, starting with a letter, such as `island` or `cave_2`"
+            "`{name}` cannot name a level: use up to 40 lowercase letters, digits and underscores, starting with a letter, such as `island` or `cave_2`"
         )))
     }
 }
@@ -533,7 +595,36 @@ mod tests {
     use super::{check_name, iid, starter_height, HIGH, LOW};
 
     #[test]
+    fn a_late_ignore_failure_restores_the_config_and_removes_only_new_files() {
+        use std::fs;
+        let temp =
+            crate::atomic_fs::DirectoryStage::new(&std::env::temp_dir().join("level-new")).unwrap();
+        let root = temp.path();
+        let config = "source = \"src\"\n";
+        fs::write(root.join(super::CONFIG_FILE), config).unwrap();
+        // A file appeared since preflight saw no ignore file.
+        fs::write(root.join(".gitignore"), "user edits").unwrap();
+        let files = [("maps/lake.json".to_string(), b"{}".to_vec())];
+        let result = super::publish(root, &files, config, "updated", None, "/src/generated/\n");
+        assert!(result.unwrap_err().message.contains(".gitignore"));
+        assert_eq!(
+            fs::read_to_string(root.join(super::CONFIG_FILE)).unwrap(),
+            config
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(".gitignore")).unwrap(),
+            "user edits"
+        );
+        assert!(!root.join("maps").exists());
+    }
+
+    #[test]
     fn level_names_suit_module_paths_and_ldtk() {
+        assert!(check_name(&"a".repeat(40)).is_ok());
+        assert!(check_name(&"a".repeat(41))
+            .unwrap_err()
+            .message
+            .contains("40"));
         for good in ["island", "cave_2", "a"] {
             assert!(check_name(good).is_ok(), "{good}");
         }
