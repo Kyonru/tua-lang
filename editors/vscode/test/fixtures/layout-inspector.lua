@@ -106,6 +106,14 @@ assert(pick(22) == firstId, "explicit draw order")
 assert(pick(51) == secondId, "respect clip")
 assert(pick(15) == secondId, "respect presented bounds")
 assert(clicks == 0 and presented == 3 and outlined > 0)
+assert(layouts.command("guides", 255))
+local draws = outlined
+love.graphics.present()
+assert(outlined > draws and layouts.snapshot().guides == 255)
+assert(layouts.command("guides", 0))
+draws = outlined
+love.graphics.present()
+assert(outlined == draws and calls == before)
 local baseline = outlined
 layouts.reset()
 love.graphics.present()

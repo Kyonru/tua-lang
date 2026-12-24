@@ -9,6 +9,7 @@ local modules = weak("k")
 local serial, frame, picked = 0, 0, 0
 local selected, picking, installed, pickLimited = nil, false, false, false
 local request
+local guides = 134
 local waiting = weak("k")
 local maxRoots, maxRows, maxDepth, maxVisits = 16, 80, 24, 512
 
@@ -165,6 +166,7 @@ end
 
 function M.reset()
   request = nil
+  guides = 134
   selected, picking, M.changed = nil, false, false
   expanded = weak("k")
   pickLimited = false
@@ -175,7 +177,9 @@ function M.command(action, id)
   if action ~= "open" and action ~= "close" then
     pickLimited = false
   end
-  if action == "locate" then
+  if action == "guides" and id >= 0 and id <= 255 then
+    guides = id
+  elseif action == "locate" then
     request = id
   elseif action == "clear" then
     selected, picking = nil, false
@@ -342,6 +346,7 @@ function M.snapshot()
     end
   end
   return {
+    guides = guides,
     request = lookup,
     catalogue = catalogue,
     searchLimited = searchLimited,
@@ -420,34 +425,96 @@ local function pick(x, y)
   picked = picked + 1
 end
 
+local function enabled(flag)
+  return guides % (flag * 2) >= flag
+end
+
 local function outline(g, node)
   local shown, clip = presentation(node)
-  local r = shown or node.bounds
+  local bounds = node.bounds
+  local r = enabled(128) and shown or bounds
+  local dx, dy = r.x - bounds.x, r.y - bounds.y
+  local function stroke(x, y, w, h, red, green, blue)
+    -- A dark keyline keeps the guides visible against bright artwork.
+    g.setLineWidth(4)
+    g.setColor(0, 0, 0, 0.85)
+    g.rectangle("line", x, y, w, h)
+    g.setLineWidth(2)
+    g.setColor(red, green, blue)
+    g.rectangle("line", x, y, w, h)
+  end
+  local function scissor(rect)
+    if rect then
+      if enabled(32) then
+        stroke(rect.x, rect.y, rect.width, rect.height, 1, 0.5, 1)
+      end
+      g.intersectScissor(rect.x, rect.y, rect.width, rect.height)
+    end
+  end
   local parent = node.parent
   while parent do
     local _, ancestor = presentation(parent)
-    if ancestor then
-      g.intersectScissor(ancestor.x, ancestor.y, ancestor.width, ancestor.height)
-    end
+    scissor(ancestor)
     parent = parent.parent
   end
-  if clip then
-    g.intersectScissor(clip.x, clip.y, clip.width, clip.height)
+  scissor(clip)
+  local info = node.describe and node:describe()
+  if info and enabled(1) then
+    local w, h = info.width.available, info.height.available
+    local p = node.parent
+    if p and (p.kind == "row" or p.kind == "wrap") then
+      w = bounds.width
+    elseif p and p.kind == "column" then
+      h = bounds.height
+    end
+    local ax = bounds.width > 0 and (info.anchorX - bounds.x) / bounds.width or 0
+    local ay = bounds.height > 0 and (info.anchorY - bounds.y) / bounds.height or 0
+    stroke(info.anchorX + dx - ax * w, info.anchorY + dy - ay * h, w, h, 0.5, 1, 0.6)
   end
-  g.setColor(0.12, 0.78, 1, 0.18)
-  g.rectangle("fill", r.x, r.y, r.width, r.height)
-  g.setColor(0.12, 0.78, 1)
-  g.setLineWidth(2)
-  g.rectangle("line", r.x, r.y, r.width, r.height)
-  if node.top + node.left + node.right + node.bottom > 0 then
-    g.setColor(1, 0.76, 0.2)
-    g.rectangle(
-      "line",
-      r.x + node.left,
-      r.y + node.top,
-      math.max(0, r.width - node.left - node.right),
-      math.max(0, r.height - node.top - node.bottom)
-    )
+  if enabled(2) then
+    g.setColor(0.12, 0.78, 1, 0.18)
+    g.rectangle("fill", r.x, r.y, r.width, r.height)
+    stroke(r.x, r.y, r.width, r.height, 0.12, 0.78, 1)
+  end
+  if enabled(4) and info and node.top + node.left + node.right + node.bottom > 0 then
+    local inner = info.inner
+    stroke(inner.x + dx, inner.y + dy, inner.width, inner.height, 1, 0.76, 0.2)
+  end
+  if enabled(8) and node.gap > 0 and node.children then
+    local prior
+    g.setColor(1, 0.75, 0.25, 0.6)
+    for i = 1, math.min(#node.children, maxVisits) do
+      local child = node.children[i]
+      if child.visible then
+        local b = child.bounds
+        if prior then
+          if node.kind == "column" then
+            g.rectangle("fill", r.x, b.y + dy - node.gap, r.width, node.gap)
+          elseif node.kind == "row" or (node.kind == "wrap" and child.lineY == prior.lineY) then
+            g.rectangle("fill", b.x + dx - node.gap, b.y + dy, node.gap, b.height)
+          end
+        end
+        prior = child
+      end
+    end
+  end
+  if info and enabled(16) then
+    stroke(info.anchorX + dx - 4, info.anchorY + dy - 4, 8, 8, 1, 1, 1)
+  end
+  if info and enabled(64) then
+    local function mark(axis, horizontal)
+      if axis.shortfall <= 0 then
+        return
+      end
+      local start = axis.limit == "available" and axis.available or axis.assigned
+      if horizontal then
+        stroke(r.x + start, r.y, axis.shortfall, r.height, 1, 0.3, 0.25)
+      else
+        stroke(r.x, r.y + start, r.width, axis.shortfall, 1, 0.3, 0.25)
+      end
+    end
+    mark(info.width, true)
+    mark(info.height, false)
   end
 end
 

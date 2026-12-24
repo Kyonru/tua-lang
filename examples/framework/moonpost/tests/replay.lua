@@ -41,6 +41,10 @@ end
 local function beforeFrame(ctx)
   local frame = ctx.frame
   local id, hover, window, offset, cursor, mark, scroll, sent, message, closing = game.snapshot()
+  if window == "pause" and resumeY then
+    local _, y = game.layoutPresentation[board.resume].bounds:center()
+    assert(math.abs(y - resumeY) < 0.01, "picker follows the presented Resume button")
+  end
   if frame == 4 then
     assert(id == 3 and actions == "Send to Wildwood")
     ctx.pointer(cards["North Light"].x, cards["North Light"].y, false)
@@ -65,6 +69,7 @@ local function beforeFrame(ctx)
     click(ctx, board.book.bounds:center())
   elseif frame == 15 then
     assert(window == "album" and offset < -50 and cellY)
+    assert(game.layoutPresentation[board.stamps].clip:contains(cellX, cellY))
     assert(board.stamps:indexAt(cellX, cellY - offset, scroll))
     love.wheelmoved(0, -4)
   elseif frame == 16 then

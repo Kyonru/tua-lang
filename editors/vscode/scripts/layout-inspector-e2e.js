@@ -119,6 +119,10 @@ end
   assert.equal(selection.children[0].label, "Width +64 px");
   assert.equal(selection.children[0].description, "260 min · 196 free");
   assert(selection.origin.path.endsWith("src/main.tua"));
+  assert.equal(selection.children[1].label, "Creation site");
+  assert.equal(selection.children[2].label, "Box model");
+  entry.connection.layout("guides", 255);
+  await until("all guides", () => sample()?.guides === 255);
   fs.writeFileSync(path.join(output, "widen.test"), "");
   await until("resize", () => sample()?.detail?.availableWidth === 260);
   assert.equal(sample().detail.overflowX, 0);

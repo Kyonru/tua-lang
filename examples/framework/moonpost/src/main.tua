@@ -51,9 +51,34 @@ local function choose(i: number)
   Letters.selectCard()
   refresh()
 end
+-- Reuse window-space rectangles for the moving modal and its controls.
+local presented: { [LayoutNode]: { bounds: LayoutRect, clip: LayoutRect?, order: number } } = {}
+local function present(node: LayoutNode, order: number)
+  local view = presented[node]
+  if not view then
+    view = { bounds = Layout.rect(0, 0, 0, 0), clip = nil :: LayoutRect?, order = order }
+    presented[node] = view
+  end
+  local b = node.bounds
+  Layout.rect(b.x, b.y + offset, b.width, b.height, view.bounds)
+end
+local stampClip = Layout.rect(0, 0, 0, 0)
 local function arrange(dt: number)
   local w, h = g.getDimensions()
   board.arrange(w, h, hover or selected, dt)
+  if window == "pause" then
+    present(board.menu, 1)
+    present(board.pauseTitle, 2)
+    present(board.resume, 2)
+    present(board.quit, 2)
+  elseif window == "album" then
+    present(board.album, 1)
+    present(board.albumTitle, 2)
+    present(board.stamps, 2)
+    present(board.apply, 2)
+    local v = board.stamps.viewport
+    presented[board.stamps].clip = Layout.rect(v.x, v.y + offset, v.width, v.height, stampClip)
+  end
 end
 
 function love.load()
@@ -323,6 +348,7 @@ function love.quit()
   body:release()
 end
 return {
+  layoutPresentation = presented,
   board = board,
   snapshot = function()
     return selected, hover, window, offset, cursor, mark, scroll, Letters.sent(), message, closing

@@ -71,3 +71,7 @@ python3 scripts/love_replay.py \
   --tua target/debug/tua --love "$(command -v love)" \
   --frames 90 --fps 30 --capture --output target/moonpost
 ```
+
+Use **Tua: Run with Layout Inspector**. Open the pause menu and use **Pick
+in game** on Resume. The inspector follows the translated menu and clips
+the stamp grid to the album viewport.

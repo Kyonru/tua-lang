@@ -166,8 +166,15 @@ A scroll range alone does not tell the editor whether scrolling is enabled.
 **Creation site** follows a unique unchanged declaration after line edits.
 If the editor cannot identify it safely, restart the game with fresh maps.
 
+Expand **Box model** for sizes, padding and the last pass. In **Layout guides…**
+use Space to toggle guides and Enter to confirm. Green shows the parent slot,
+cyan the bounds, gold the padding or gaps between siblings in a row, column
+or wrap line, white the anchor, pink the clip and red the shortfall.
+Switch off **Presented position** to inspect the target during translation.
+[Moonpost](../layout.md#run-moonpost) supplies moving menu and album rectangles.
+
 **Layout** is the target box. **On screen** reports a supplied presentation
-rectangle. Press **Space** in the playground to animate between widths.
+rectangle when it differs. Press **Space** in the playground to animate between widths.
 The **Last root pass** counts belong to the whole arrangement. A cache hit
 can still report overflow. The group shows the sample frame. Hover over a
 node to see which frame last arranged its root.

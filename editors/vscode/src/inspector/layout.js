@@ -21,6 +21,7 @@ function readLayouts(sample, describe) {
     .filter(item => validId(item?.id) && typeof item.kind === "string")
     .map(item => ({ id: item.id, origin: describe?.({ id: item.id, source: item.source, line: item.line, kind: "layouts", constructor: item.kind }) }));
   return {
+    guides: Number.isInteger(sample.guides) ? sample.guides : 134,
     state: sample.state, request: sample.request, catalogue, searchLimited: sample.searchLimited === true,
     rows, frame: sample.frame, selected: rows.has(sample.selected) ? sample.selected : undefined,
     picking: sample.picking === true, picked: Number.isSafeInteger(sample.picked) ? sample.picked : 0,
@@ -46,8 +47,13 @@ function details(prefix, data, origin) {
     row(axis, `${dimension} +${number(excess)} px`,
       `${number(need)} ${cause} · ${number(limit)} ${reservation ? "free" : info.limit}`, "warning");
   }
+  const primary = result.splice(0);
+  if (origin) primary.push({
+    id: prefix + "/source", label: "Creation site", description: origin.file + ":" + origin.line,
+    icon: "go-to-file", command: "tua.inspector.goToSource", arguments: [{ origin }],
+  });
   row("target", "Layout", box(data.target), "symbol-ruler");
-  if (data.presented) row("presented", "On screen", box(data.presented), "eye");
+  if (data.presented && box(data.presented) !== box(data.target)) row("presented", "On screen", box(data.presented), "eye");
   if (data.clip) row("clip", "Clip", box(data.clip), "screen-normal");
   for (const dimension of ["Width", "Height"]) {
     const low = data["min" + dimension], high = data["max" + dimension];
@@ -65,11 +71,9 @@ function details(prefix, data, origin) {
   row("anchor", "Anchor", number(data.anchorX) + ", " + number(data.anchorY));
   row("pass", "Last root pass", data.measured === 0 && data.arranged === 0 && data.visited === 1
     ? "Cached · 0 measured" : `${number(data.visited)} visited · ${number(data.measured)} measured · ${number(data.arranged)} arranged`);
-  if (origin) result.push({
-    id: prefix + "/source", label: "Creation site", description: `${origin.file}:${origin.line}`,
-    icon: "go-to-file", command: "tua.inspector.goToSource", arguments: [{ origin }],
-  });
-  return result;
+  primary.push({ id: prefix + "/model", label: "Box model", description: size(data.target),
+    icon: "symbol-ruler", children: result });
+  return primary;
 }
 
 function layoutGroup(entry, prefix) {
@@ -98,6 +102,7 @@ function layoutGroup(entry, prefix) {
   }
   if (live) {
     if (!sample.picking) group.children.push(action("Pick in game", "inspect", "pick"));
+    if (sample.selected) group.children.push(action("Layout guides…", "settings-gear", "guides"));
     if (sample.picking || sample.selected) group.children.push(action(sample.picking ? "Cancel picking" : "Clear highlight", "close", "clear"));
   }
   const nodes = new Map();

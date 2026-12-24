@@ -356,9 +356,9 @@ shared records, dynamic inputs, project replacements and lexical shadows.
 
 **High · Runtime Inspector and development overlay**
 
-- [ ] Keep the hierarchy navigable. Prioritize the cause, source action
+- [x] Keep the hierarchy navigable. Prioritize the cause, source action
   and box model. Collapse duplicate bounds and secondary counters.
-- [ ] Toggle guides for parent slots, bounds, padding, gaps, anchors,
+- [x] Toggle guides for parent slots, bounds, padding, gaps, anchors,
   clips, overflow and presented positions. Show translated Moonpost
   panels using the game's actual presentation data.
 

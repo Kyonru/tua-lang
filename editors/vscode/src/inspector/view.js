@@ -40,6 +40,7 @@ class InspectorTree {
   getTreeItem(node) {
     const item = new vscode.TreeItem(node.label, node.expandable || node.children?.length ? (node.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed) : vscode.TreeItemCollapsibleState.None);
     item.id = node.id; item.description = node.description;
+    item.accessibilityInformation = { label: [node.label, node.description].filter(Boolean).join(", ") };
     item.tooltip = node.tooltip || node.description || node.label;
     if (node.origin) item.contextValue = "tuaRuntimeObject.source";
     if (node.icon) item.iconPath = new vscode.ThemeIcon(node.icon);
@@ -168,10 +169,19 @@ function registerRuntimeInspector(context, activity) {
     await vscode.commands.executeCommand("tua.inspector.focus");
     if (!entry.connection?.layout("select", choice.id)) return vscode.window.showInformationMessage("Player disconnected.");
   }
-  function layoutAction(key, action, id) {
+  async function layoutAction(key, action, id) {
     const entry = tree.entry();
     if (!entry || key !== `inspector:${entry.session.id}:layouts:${entry.connectionGeneration}`) return;
     if (entry.status === "connected" && entry.options.categories.includes("layouts")) {
+      if (action === "guides") {
+        const mask = entry.snapshot.layouts.guides;
+        const labels = ["Parent slot", "Bounds", "Padding", "Gaps", "Anchor", "Clips", "Overflow", "Presented position"];
+        const picked = await vscode.window.showQuickPick(labels.map((label, i) => ({
+          label, flag: 1 << i, picked: Boolean(mask & (1 << i)),
+        })), { title: "Layout guides", canPickMany: true, placeHolder: "Choose overlays for the selected box" });
+        if (!picked || entry !== tree.entry() || key !== "inspector:" + entry.session.id + ":layouts:" + entry.connectionGeneration) return;
+        id = picked.reduce((bits, option) => bits | option.flag, 0);
+      }
       entry.connection?.layout(action, id);
     }
   }
