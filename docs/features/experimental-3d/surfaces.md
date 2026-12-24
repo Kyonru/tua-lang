@@ -193,11 +193,11 @@ To place objects over the same ground in LDtk, give the PNG to the [level import
 
 ### Choose how hard the terrain steps
 
-`terrace = { step, hardness, base }` raises shelves every `step` world units above `base`. `hardness` decides how the ground rises from one shelf to the next:
+`terrace = { step, hardness, base }` raises shelves every `step` world units above `base`. The shelves follow the ground's contour lines, and neighboring shelves meet halfway between their heights. `hardness` decides how the ground gets from one shelf to the next:
 
 - **0** keeps the painted slope.
-- **1** makes each shelf flat and puts the whole rise between two neighboring pixels, as a cliff.
-- **In between**, the rise takes the middle `1 - hardness` of each step, and the rest of the step is flat.
+- **1** makes each shelf flat and joins it to the next with a vertical wall on the halfway line.
+- **In between**, a ramp takes the middle `1 - hardness` of each step, and the rest of the step is flat.
 
 Ground below `base` stays as painted, which keeps a beach running smoothly into the sea. `base` defaults to `low`.
 
@@ -213,9 +213,28 @@ local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
 })
 ```
 
-![The island height map drawn with terraces of hardness 0, 0.6 and 1, each above a cross-section through the summit](../../assets/experimental-3d/terrain/terrace-hardness.png)
+![The island height map drawn by groundMesh with terraces of hardness 0, 0.6 and 1, each above a cross-section of its collider through the summit](../../assets/experimental-3d/terrain/terrace-hardness.png)
 
-Terraces change the stored heights, so walking, climbing, `surface` and raycasts all follow the drawn shelves. A cliff can be no narrower than one pixel: where the painted ground climbs more than one step per pixel, the shelves have no room and the slope stays a slope, as on the crag above. Use a finer image, or a wider `step`, for sharper cliffs. `scripts/render-terrain-figures.py` redraws this figure from the island example's height map.
+Draw terraced ground with [`Scene3D.groundMesh`](#color-the-ground). It cuts the painted ground along the contour lines, so the edge of a shelf curves with the hill rather than following the grid. Each wall takes the cliff color of the band above it, every other shelf a little darker, like layers of rock. Where the painted ground climbs several steps within a pixel, as on the crag above, the shelves crowd into narrow rings; use a wider `step` for broader shelves. `scripts/render-terrain-figures.py` redraws this figure from the island example's height map.
+
+The field that `Scene3D.heightmap` returns is the collider, and it follows the drawn shelves: walking, climbing, `surface` and raycasts stop at the walls and stand on the shelves. It samples the terraced ground `detail` times per pixel along each axis, 4 by default, so a wall stands within a quarter of a pixel of where it is drawn. `field:grid()` reports that finer grid. Memory and build time grow with the square of `detail`: from the island's 45 × 45 map, the terraced collider has 177 × 177 corners and takes about 9 ms to build on a Mac.
+
+#### Mix slopes, ramps and walls
+
+`hardnessMap` gives each grid corner its own hardness. It is a grayscale image the size of the height image, read like it: a path, image data or a decoded PGM. Black keeps the painted slope, the terrace's `hardness` makes its ramps, and white makes vertical walls. Values in between blend the two nearest shapes, so a cliff can fade into a ramp, and a ramp into a slope, across a few pixels. Paint black where walls must not stand, such as along a trail.
+
+```tua
+local ground = Scene3D.heightmap(imageData "assets/island-height.png", {
+  low = -2.4,
+  high = 10.8,
+  terrace = {
+    step = 1.2,
+    hardness = 0.6,
+    base = 0.3,
+    hardnessMap = imageData "assets/island-hardness.png",
+  },
+})
+```
 
 ### Color the ground
 
@@ -269,17 +288,18 @@ world:addTerrain(ground, nil, {
 The bands run from lowest to highest. A facet belongs to the first band whose `top` is above its center, and only the last band may leave out `top`. Within its band, a facet takes:
 
 1. **The band's `cliff` color** when the facet is steeper than `cliffAngle`. The angle is in radians and defaults to π/4, the default walking limit, so by default the ground looks like a cliff where it is too steep to walk up. A band without a cliff color keeps its color on any slope, like a beach or a snowfield.
-2. **A painted color** where the `paint` image has an opaque pixel over the facet's center.
-3. **The band's `speckle` color** on about `share` of its other facets. The choice depends only on each facet's place in the grid, so every run and every platform speckles the same facets.
-4. **The band's `color`** everywhere else.
+2. **The band's `speckle` color** on about `share` of its other facets. The choice depends only on each facet's place in the grid, so every run and every platform speckles the same facets.
+3. **The band's `color`** everywhere else.
+
+The `paint` image draws over every facet that is not a cliff, pixel by pixel, in a layer just above the ground. A trail keeps the shape it was painted with instead of following the facets, and pixels with alpha below one half are clear. The layer belongs to the mesh asset: a model draws it as one more part that casts no shadow. With `paintEdges = "facet"`, a facet takes the painted pixel over its center instead, for paint as chunky as the facets.
 
 ![The island's ground colored by height bands, then with cliff colors and a speckle, then with a painted trail](../../assets/experimental-3d/terrain/ground-colors.png)
 
-Paint trails, fields and plazas on a transparent PNG in the exact colors to draw. The image stretches over the whole map, whatever its size. Give it a few pixels per grid cell, so the centers of a cell's two facets land on different pixels: the island paints four pixels to a world unit. Paint skips steep facets, so a trail can cross a crag without coloring its walls. `paint` is image data or a path; the constructor reads a path and releases it.
+Paint trails, fields and plazas on a transparent PNG in the exact colors to draw. The image stretches over the whole map, whatever its size, so it can hold as much detail as you paint into it. Paint much finer than the camera shows can shimmer as the camera moves: from its usual distance, the island's camera shows about four pixels of paint to a world unit. Paint skips steep facets, so a trail can cross a crag without coloring its walls. `paint` is image data or a path; the constructor reads a path and releases it.
 
 A [level manifest](../levels/authoring.md#color-the-ground-and-preview-it-in-ldtk) can hold the same style as JSON, hand it to the game as `level.ground`, and draw it into a top-down preview to place objects over in LDtk.
 
-The facets split each cell along the same diagonal as the collision surface, so the ground the player stands on is the ground they see. Each facet has its own three vertices and a normal for flat lighting, so the island's 44 × 44 cells make 11,616 vertices. The mesh owns the small palette texture it creates, and `mesh:release()` releases both.
+The facets split each cell along the same diagonal as the collision surface, so the ground the player stands on is the ground they see. Each facet has its own three vertices and a normal for flat lighting, so the island's 44 × 44 cells make 11,616 vertices. Terraces cut the facets into more pieces: with hardness 0.6, the island's ground has 20,820 vertices and its paint layer 2,646, built in about 19 ms on a Mac. The mesh owns the small palette texture and the paint layer it creates, and `mesh:release()` releases them.
 
 ### Reshape the ground while the game runs
 

@@ -352,8 +352,10 @@
 
 ---@class SceneTerrace
 ---@field step number world height between shelves
----@field hardness number 0 keeps the painted slope; 1 makes flat shelves joined by cliffs
+---@field hardness number 0 keeps the painted slope; 1 makes flat shelves joined by vertical walls; between, shelves joined by ramps
 ---@field base? number height of the lowest shelf; heights below it stay as painted (default low)
+---@field hardnessMap? string|ImageData|SceneHeightRaster grayscale image the size of the height image giving each grid corner's hardness: black keeps the painted slope, the terrace's hardness makes its ramps and white makes vertical walls
+---@field detail? number collision samples per pixel along each axis, a whole number from 1 to 16 (default 4)
 
 ---@class SceneHeightmapSettings
 ---@field low number world height of black
@@ -376,7 +378,8 @@
 ---@class SceneGroundStyle
 ---@field bands SceneGroundBand[] height bands from lowest to highest, chosen by each facet's center
 ---@field cliffAngle? number slope in radians above which a band uses its cliff color (default pi/4)
----@field paint? string|ImageData image stretched over the map; opaque pixels color the gentle facets under them
+---@field paint? string|ImageData image stretched over the map; opaque pixels color the gentle ground under them
+---@field paintEdges? "pixel"|"facet" "pixel" (default) draws the paint pixel by pixel in a layer over the ground; "facet" colors each facet with the pixel under its center
 
 ---@class SceneHeightRaster
 ---@field width number
@@ -2962,12 +2965,31 @@ local function groundMesh(field, style)
   data:release()
   local buffer = love.graphics.newMesh(meshFormat, built.rows, "triangles", "static")
   buffer:setTexture(palette)
-  return setmetatable({
+  local asset = setmetatable({
     buffer = buffer,
     extent = built.extent,
     opaque = true,
     palette = palette,
   }, MeshAsset)
+  -- Paint drawn by pixel: a cutout layer over the ground, which a model
+  -- draws as one more part.
+  if built.overlay then
+    local paint = love.graphics.newImage(built.paint)
+    paint:setFilter("nearest", "nearest")
+    local layer = love.graphics.newMesh(meshFormat, built.overlay, "triangles", "static")
+    layer:setTexture(paint)
+    local e = built.extent
+    asset.overlay = setmetatable({
+      buffer = layer,
+      extent = { x = e.x, y = e.y + 0.02, z = e.z },
+      opaque = false,
+      palette = paint,
+    }, MeshAsset)
+    if built.ownsPaint then
+      built.paint:release()
+    end
+  end
+  return asset
 end
 
 ---@param spec SceneFoliageSpec
@@ -2981,10 +3003,15 @@ function MeshAsset:release()
     self.buffer:release()
     self.buffer, self.bindRows, self.uploaded = nil, nil, nil
   end
-  -- A ground mesh owns the palette it made; other meshes borrow their image.
+  -- A ground mesh owns the palette it made, and its paint layer; other
+  -- meshes borrow their image.
   if self.palette then
     self.palette:release()
     self.palette = nil
+  end
+  if self.overlay then
+    self.overlay:release()
+    self.overlay = nil
   end
 end
 

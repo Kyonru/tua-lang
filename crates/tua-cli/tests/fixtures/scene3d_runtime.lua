@@ -382,6 +382,44 @@ do
     assert(based[i] == expected, "heights below base stay as painted")
   end
 
+  -- Between pixels, terraces follow contour lines. The collider samples
+  -- them `detail` times per pixel, four by default, so a hardness 1 wall
+  -- stands on the halfway line between two shelves.
+  local walled = scene.heightmap(ramp, { low = 0, high = 8, terrace = { step = 4, hardness = 1 } })
+  local fine = walled:grid()
+  assert(fine.cellsX == 32 and fine.cellsZ == 4 and fine.spacingX == 0.25 and fine.originX == -4)
+  assert(walled:surface(-2.25, -0.5) == 0, "below the halfway line, the lower shelf")
+  assert(walled:surface(-1.75, -0.5) == 4, "above it, the upper shelf")
+  local coarse = scene.heightmap(ramp, {
+    low = 0,
+    high = 8,
+    terrace = { step = 4, hardness = 1, detail = 1 },
+  })
+  assert(coarse:grid().cellsX == 8 and coarse:surface(-2, -0.5) == 4)
+  local flat = scene.heightmap(ramp, { low = 0, high = 8, terrace = { step = 4, hardness = 0 } })
+  assert(flat:grid().cellsX == 8, "hardness 0 everywhere needs no finer collider")
+
+  -- A hardness map gives each corner its own hardness: here the left half
+  -- keeps its painted slope and the right half has vertical walls.
+  local halves = { width = 9, height = 2, maxValue = 255 }
+  function halves:get(column)
+    return column < 4 and 0 or 255
+  end
+  local mixed = heights({ step = 4, hardness = 1, hardnessMap = halves })
+  local split = { 0, 1, 2, 3, 4, 4, 8, 8, 8 }
+  for i, expected in ipairs(split) do
+    assert(math.abs(mixed[i] - expected) < 1e-9, "a hardness map mixes slopes and walls")
+  end
+  -- A corner as hard as the terrace's ramps is ramped like them.
+  local even = { width = 9, height = 2, maxValue = 2 }
+  function even:get()
+    return 1
+  end
+  local mapped = heights({ step = 4, hardness = 0.5, hardnessMap = even })
+  for i, expected in ipairs(ramped) do
+    assert(math.abs(mapped[i] - expected) < 1e-9, "map hardness equal to the ramps' hardness")
+  end
+
   local function rejects(source, settings, text)
     local ok, message = pcall(scene.heightmap, source, settings)
     assert(not ok and tostring(message):find(text, 1, true), tostring(message))
@@ -390,6 +428,15 @@ do
   rejects(raster, { low = 0, high = 1, spacing = 0 }, "spacing")
   rejects(raster, { low = 0, high = 1, terrace = { step = 0, hardness = 0 } }, "step")
   rejects(raster, { low = 0, high = 1, terrace = { step = 1, hardness = 1.5 } }, "hardness")
+  for _, detail in ipairs({ 0, 1.5, 17 }) do
+    local terrace = { step = 1, hardness = 1, detail = detail }
+    rejects(raster, { low = 0, high = 1, terrace = terrace }, "detail")
+  end
+  rejects(
+    ramp,
+    { low = 0, high = 8, terrace = { step = 4, hardness = 1, hardnessMap = raster } },
+    "hardnessMap must be 9 x 2 pixels"
+  )
   rejects(
     { width = 1, height = 1, maxValue = 1, get = raster.get },
     { low = 0, high = 1 },
@@ -509,11 +556,66 @@ do
     end
     return TRAIL[1], TRAIL[2], TRAIL[3], 1
   end
-  local painted = facetColors(scene.groundMesh(strip, { bands = bands, paint = paint }))
+  local painted =
+    facetColors(scene.groundMesh(strip, { bands = bands, paint = paint, paintEdges = "facet" }))
   assert(same(painted[1], TRAIL) and same(painted[2], TRAIL))
   assert(same(painted[3], SAND) and same(painted[4], SAND), "transparent paint")
   assert(same(painted[5], ROCK), "paint leaves cliffs alone")
   assert(same(painted[6], TRAIL), "paint covers bands without a cliff color")
+
+  -- By pixel, the default, the facets keep their colors and a cutout layer
+  -- covers the gentle facets near painted pixels. Its corners sample the
+  -- paint where they stand, a little above the ground.
+  local layered = scene.groundMesh(strip, { bands = bands, paint = paint })
+  local under = facetColors(layered)
+  assert(same(under[1], SAND) and same(under[6], SNOW), "pixel paint leaves the facets alone")
+  local layer = assert(layered.overlay, "pixel paint makes a layer")
+  assert(layer.opaque == false and layer.buffer.texture.data == paint)
+  assert(#layer.buffer.rows == 15, "every facet but the cliff")
+  for _, row in ipairs(layer.buffer.rows) do
+    assert(math.abs(row[4] - row[1] / 3) < 1e-12 and math.abs(row[5] - row[3]) < 1e-12)
+    assert(row[7] > 0, "the layer lies on gentle facets")
+  end
+  assert(math.abs(layer.buffer.rows[1][2] - 0.02) < 1e-12, "the layer floats above the ground")
+  local clear = {}
+  function clear:getDimensions()
+    return 3, 1
+  end
+  function clear:getPixel()
+    return 0, 0, 0, 0
+  end
+  assert(scene.groundMesh(strip, { bands = bands, paint = clear }).overlay == nil)
+  local paintImage = layer.palette
+  layered:release()
+  assert(released[#released] == paintImage, "releasing the ground releases its layer's image")
+  assert(layered.overlay == nil and layer.buffer == nil, "and the layer")
+
+  -- A terraced field draws its shelves along contour lines from the painted
+  -- heights, with a wall on each halfway line that faces downhill.
+  local ramp = { width = 9, height = 2, maxValue = 8 }
+  function ramp:get(column)
+    return column
+  end
+  local stepped = scene.heightmap(ramp, { low = 0, high = 8, terrace = { step = 4, hardness = 1 } })
+  local terraced = scene.groundMesh(stepped, { bands = { { color = GRASS, cliff = ROCK } } })
+  local walls, wallHeights = 0, {}
+  for first = 1, #terraced.buffer.rows, 3 do
+    local row = terraced.buffer.rows[first]
+    if row[7] == 0 then
+      walls = walls + 1
+      assert(row[6] == -1 and row[8] == 0, "walls face downhill")
+      for corner = first, first + 2 do
+        local r = terraced.buffer.rows[corner]
+        wallHeights[("%g:%g"):format(r[1], r[2])] = true
+      end
+    else
+      assert(row[7] == 1, "with hardness 1 every shelf is flat")
+    end
+  end
+  assert(walls == 4, "two walls of two triangles, not " .. walls)
+  for _, key in ipairs({ "-2:0", "-2:4", "2:4", "2:8" }) do
+    assert(wallHeights[key], "a wall from shelf to shelf at " .. key)
+  end
 
   -- A speckle recolors about its share of a band, the same facets each time,
   -- with no row or column left a single color.
@@ -578,6 +680,7 @@ do
   rejects(strip, { bands = { { color = SAND, speckle = { color = SNOW, share = 2 } } } }, "share")
   rejects(strip, { bands = bands, cliffAngle = 0 }, "cliffAngle")
   rejects(strip, { bands = bands, paint = 7 }, "paint")
+  rejects(strip, { bands = bands, paintEdges = "round" }, "paintEdges")
   love = previousLove
 end
 local ground = scene.world()

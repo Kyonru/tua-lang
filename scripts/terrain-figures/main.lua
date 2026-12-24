@@ -4,7 +4,8 @@
 --   love scripts/terrain-figures <output folder> <runtime folder> <height PNG> <paint PNG>
 --
 -- terrace-hardness.png shows one height map with terraces of three
--- hardnesses, each above a cross-section through the summit.
+-- hardnesses, drawn by Scene3D.groundMesh, each above a cross-section of
+-- the collider through the summit.
 -- ground-colors.png builds the island's ground colors up in three steps:
 -- height bands, then cliffs and speckles, then the painted trail.
 local Scene3D
@@ -47,10 +48,16 @@ local function readImage(path)
   return love.image.newImageData(love.filesystem.newFileData(bytes, "height.png"))
 end
 
-local function renderView(field, target)
+local function renderView(field, ramp, target)
   local world = Scene3D.world({ lighting = "daylight" })
   world.sun:setDirection({ x = 0.7, y = -0.5, z = 0.2 })
-  world:addTerrain(field, { color = GROUND })
+  local mesh = Scene3D.groundMesh(field, {
+    bands = { { color = GROUND, cliff = { 0.62, 0.58, 0.56 } } },
+    cliffAngle = math.rad(52),
+  })
+  world:addModel({ parts = { { mesh = mesh, material = { ramp = ramp } } } }, {
+    position = { x = 0, y = 0, z = 0 },
+  })
   world:addBox({
     center = { x = 0, y = -1.5, z = 0 },
     size = { x = 400, y = 3, z = 400 },
@@ -64,6 +71,7 @@ local function renderView(field, target)
   love.graphics.setCanvas()
   world:draw(camera, "solid", nil, target)
   world:release()
+  mesh:release()
 end
 
 -- The island's bands. `detail` adds the cliff colors and the speckle.
@@ -155,7 +163,7 @@ local function save(canvas, path)
   file:close()
 end
 
-local function terraceHardness(heights, output)
+local function terraceHardness(heights, ramp, output)
   local width = MARGIN * 2 + PANEL_WIDTH * #HARDNESS + GAP * (#HARDNESS - 1)
   local height = MARGIN * 2 + LABEL + VIEW_HEIGHT + GAP + SECTION_HEIGHT + LABEL
   local sheet = love.graphics.newCanvas(width, height, { msaa = 4 })
@@ -171,7 +179,7 @@ local function terraceHardness(heights, output)
         base = TERRACE_BASE,
       },
     })
-    renderView(field, view)
+    renderView(field, ramp, view)
     local left = MARGIN + (index - 1) * (PANEL_WIDTH + GAP)
     love.graphics.setCanvas(sheet)
     if index == 1 then
@@ -197,7 +205,7 @@ local function terraceHardness(heights, output)
   save(sheet, output .. "/terrace-hardness.png")
 end
 
-local function groundColors(heights, paint, output)
+local function groundColors(heights, paint, ramp, output)
   local steps = {
     {
       label = "bands by height",
@@ -216,13 +224,6 @@ local function groundColors(heights, paint, output)
   local height = MARGIN * 2 + LABEL + VIEW_HEIGHT
   local sheet = love.graphics.newCanvas(width, height)
   local view = love.graphics.newCanvas(PANEL_WIDTH, VIEW_HEIGHT)
-  local rampData = love.image.newImageData(4, 1)
-  rampData:setPixel(0, 0, 0.74, 0.70, 0.9, 1)
-  rampData:setPixel(1, 0, 0.86, 0.83, 0.93, 1)
-  rampData:setPixel(2, 0, 0.97, 0.95, 0.95, 1)
-  rampData:setPixel(3, 0, 1, 1, 1, 1)
-  local ramp = love.graphics.newImage(rampData)
-  ramp:setFilter("nearest", "nearest")
   local field = Scene3D.heightmap(heights, { low = LOW, high = HIGH })
   for index, step in ipairs(steps) do
     renderGround(field, step.style, ramp, view)
@@ -264,7 +265,15 @@ function love.load()
   fonts.title = love.graphics.newFont(16)
   fonts.label = love.graphics.newFont(12)
   local heights = readImage(heightPath)
-  terraceHardness(heights, output)
-  groundColors(heights, readImage(paintPath), output)
+  -- The painted diffuse ramp both figures light the ground with.
+  local rampData = love.image.newImageData(4, 1)
+  rampData:setPixel(0, 0, 0.74, 0.70, 0.9, 1)
+  rampData:setPixel(1, 0, 0.86, 0.83, 0.93, 1)
+  rampData:setPixel(2, 0, 0.97, 0.95, 0.95, 1)
+  rampData:setPixel(3, 0, 1, 1, 1, 1)
+  local ramp = love.graphics.newImage(rampData)
+  ramp:setFilter("nearest", "nearest")
+  terraceHardness(heights, ramp, output)
+  groundColors(heights, readImage(paintPath), ramp, output)
   love.event.quit()
 end

@@ -168,6 +168,19 @@ function Sun:add(asset, pose, overrides)
     end
     model.parts[i] = { mesh = mesh, material = material, foliage = foliage }
   end
+  -- A ground mesh's paint layer draws as one more part, cut out where the
+  -- paint is clear, casting no shadow of its own.
+  for i = 1, #parts do
+    local layer = model.parts[i].mesh.overlay
+    if layer then
+      local material = {}
+      for key, value in pairs(model.parts[i].material) do
+        material[key] = value
+      end
+      material.castShadow = false
+      model.parts[#model.parts + 1] = { mesh = layer, material = material }
+    end
+  end
   model:setTransform(pose)
   self.models[#self.models + 1] = model
   return model

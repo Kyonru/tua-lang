@@ -98,15 +98,17 @@ Each image pixel is one grid corner. The grid size comes from the image.
 | `spacing?` | `number` | World units between neighboring pixels; defaults to 1. |
 | `originX?` | `number` | World X of the top-left pixel; defaults to centering the map. |
 | `originZ?` | `number` | World Z of the top-left pixel; defaults to centering the map. |
-| `terrace?` | [`SceneTerrace`](#sceneterrace) | Shelves applied before drawing and collision. |
+| `terrace?` | [`SceneTerrace`](#sceneterrace) | Shelves along contour lines, for drawing and collision. |
 
 ## SceneTerrace {#sceneterrace}
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `step` | `number` | World height between shelves. |
-| `hardness` | `number` | From 0, the painted slope, to 1, flat shelves joined by cliffs. |
+| `hardness` | `number` | From 0, the painted slope, to 1, flat shelves joined by vertical walls. In between, shelves joined by ramps. With a `hardnessMap`, the hardness of its ramps. |
 | `base?` | `number` | Height of the lowest shelf; lower ground stays as painted. Defaults to `low`. |
+| `hardnessMap?` | `string\|ImageData\|`[`SceneHeightRaster`](#sceneheightraster) | A grayscale image the size of the height image that gives each grid corner its own hardness. Black keeps the painted slope, white makes vertical walls. |
+| `detail?` | `number` | Collision samples per pixel along each axis, a whole number from 1 to 16. Defaults to 4. |
 
 ## SceneHeightRaster {#sceneheightraster}
 
@@ -121,13 +123,14 @@ The decoded image returned by `PGM.decode` or a `builtin = "pgm"` pipeline.
 
 ## SceneGroundStyle {#scenegroundstyle}
 
-The colors of a [`Scene3D.groundMesh`](../reference.md#module-factories). Each facet takes one color from the band under its center.
+The colors of a [`Scene3D.groundMesh`](../reference.md#module-factories). Each facet takes one color from the band under its center, and paint draws over the gentle ones.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `bands` | [`{ SceneGroundBand }`](#scenegroundband) | Height bands from lowest to highest; at least one. |
 | `cliffAngle?` | `number` | Slope in radians above which a band with a cliff color uses it. Defaults to π/4. |
-| `paint?` | `string\|ImageData` | An image stretched over the map. Its opaque pixels color the gentle facets under them. |
+| `paint?` | `string\|ImageData` | An image stretched over the map. Its opaque pixels color the gentle ground under them. |
+| `paintEdges?` | `"pixel"\|"facet"` | `"pixel"`, the default, draws the paint pixel by pixel in a layer over the ground. `"facet"` colors each facet with the pixel under its center. |
 
 ## SceneGroundBand {#scenegroundband}
 

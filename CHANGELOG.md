@@ -145,6 +145,11 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
 - When a type error lists the valid table keys or string literals, such as
   input action names, it ends with the closest one, as in
   `Did you mean "jump"?`.
+- Mix smooth slopes, ramps and vertical walls on one Scene3D terrain with
+  `terrace.hardnessMap`, a grayscale image that gives each grid corner its
+  own hardness. With hardness 1, shelves now meet at vertical walls, which
+  `Scene3D.groundMesh` draws in the cliff color, every other shelf a little
+  darker. `terrace.detail` sets how finely the collider follows them.
 - Add `pond:setTerrain(field)`, which has a water surface measure its depths,
   foam and ripples over another heightfield. Under `tua dev`, saving the
   island example's height or paint image now reshapes the running island in
@@ -164,6 +169,16 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
 
 ### Changed
 
+- Scene3D terraces follow the ground's contour lines instead of the height
+  map's grid, so a shelf's edge curves with the hill and steep slopes such
+  as the island's crag become stacked tiers. Heights at the height map's
+  pixels are unchanged. The collider samples the terraced ground four times
+  per pixel along each axis, so `field:grid()` and `field:corners` of a
+  terraced field report that finer grid.
+- `Scene3D.groundMesh` draws `paint` pixel by pixel in a cutout layer over
+  the ground, so a trail keeps the shape it was painted with. A model draws
+  the layer as one more part that casts no shadow. Set
+  `paintEdges = "facet"` to color whole facets as before.
 - Scene3D views are right-handed, like glTF models and LDtk maps. A camera
   that looks along −Z has +X on its right, and a straight-down view keeps
   north (−Z) at the top. A new camera looks along −Z. Earlier views mirrored

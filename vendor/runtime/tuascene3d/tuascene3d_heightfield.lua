@@ -314,6 +314,107 @@ local function isRecord(v)
   return kind == "table" or kind == "userdata"
 end
 
+-- A grayscale image's red channel as values from 0 to 1, row by row. The
+-- source is a path, LÖVE image data or a decoded PGM; `what` names it in
+-- errors.
+local function grayscale(source, what)
+  local owned = false
+  if type(source) == "string" then
+    assert(love and love.image, what .. " needs love.image to read " .. source)
+    source = love.image.newImageData(source)
+    owned = true
+  end
+  local width, height, read
+  if isRecord(source) and type(source.getPixel) == "function" then
+    width, height = source:getDimensions()
+    read = function(column, row)
+      local red = source:getPixel(column, row)
+      return red
+    end
+  elseif isRecord(source) and type(source.get) == "function" then
+    local top = source.maxValue
+    assert(finite(top) and top > 0, what .. " expects a PGM with a positive maxValue")
+    width, height = source.width, source.height
+    read = function(column, row)
+      return source:get(column, row) / top
+    end
+  else
+    error(what .. " expects an image path, image data or a decoded PGM")
+  end
+  assert(
+    finite(width)
+      and finite(height)
+      and width % 1 == 0
+      and height % 1 == 0
+      and width >= 2
+      and height >= 2,
+    what .. " needs an image at least 2 pixels wide and tall"
+  )
+  local values = {}
+  for row = 0, height - 1 do
+    for column = 0, width - 1 do
+      values[row * width + column + 1] = read(column, row)
+    end
+  end
+  if owned then
+    source:release()
+  end
+  return values, width, height
+end
+
+-- Terraces follow contour lines. Every grid corner has a hardness, and
+-- each hardness blends three shapes of the ground: the painted slope (0),
+-- ramps of the terrace's own hardness, and flat shelves joined by vertical
+-- walls (1). A point stands at
+--
+--   painted + vertical * (shelf - painted) + graded * (ramped - painted)
+--
+-- where `vertical` and `graded` are the shares of the last two shapes. Each
+-- shelf meets the next halfway between their heights, so a vertical wall
+-- stands on that halfway line, `vertical * step` tall.
+
+-- The terraced fields' painted grids and shares, for drawing them.
+local terraces = setmetatable({}, { __mode = "k" })
+
+local function shelfIndex(h, shape)
+  return math.floor((h - shape.base) / shape.step + 0.5)
+end
+
+-- The nearest shelf. Ground at or below `base` keeps its painted slope.
+local function shelfHeight(h, shape)
+  if h <= shape.base then
+    return h
+  end
+  return shape.base + shelfIndex(h, shape) * shape.step
+end
+
+-- A point's height on shelf `shelf`, from its painted height and shares.
+-- The caller picks the shelf, so a point on a halfway line can belong to
+-- the shelf on either side of a wall.
+local function mixedHeight(h, vertical, graded, shelf, shape)
+  local y = h
+  if vertical > 0 and h > shape.base then
+    y = y + vertical * (shelf - h)
+  end
+  if graded > 0 then
+    y = y + graded * (terraced(h, shape.step, shape.hardness, shape.base) - h)
+  end
+  return y
+end
+
+-- The vertical and graded shares of a corner of hardness `k`, for terraces
+-- whose ramps have hardness `ramps`.
+local function shares(k, ramps)
+  if ramps >= 1 or ramps <= 0 then
+    return k, 0
+  end
+  if k <= ramps then
+    return 0, k / ramps
+  end
+  local vertical = (k - ramps) / (1 - ramps)
+  return vertical, 1 - vertical
+end
+
 -- A grayscale height image as a heightfield. The source is a path, LÖVE image
 -- data or a decoded PGM. Each pixel is a grid corner: columns run along +X and
 -- rows along +Z from the top-left corner, and the red channel maps black to
@@ -330,52 +431,29 @@ local function fromImage(source, settings)
     spacing = 1
   end
   assert(finite(spacing) and spacing > 0, "heightmap spacing must be finite and positive")
-  local terrace, step, hardness, base = settings.terrace, nil, 0, low
+  local terrace, shape, detail = settings.terrace, nil, 1
   if terrace ~= nil then
     assert(type(terrace) == "table", "terrace must be a table with step and hardness")
-    step, hardness = terrace.step, terrace.hardness
-    if terrace.base ~= nil then
-      base = terrace.base
+    shape = { step = terrace.step, hardness = terrace.hardness, base = terrace.base }
+    if shape.base == nil then
+      shape.base = low
     end
-    assert(finite(step) and step > 0, "terrace step must be finite and positive")
+    assert(finite(shape.step) and shape.step > 0, "terrace step must be finite and positive")
     assert(
-      finite(hardness) and hardness >= 0 and hardness <= 1,
+      finite(shape.hardness) and shape.hardness >= 0 and shape.hardness <= 1,
       "terrace hardness must be from 0 to 1"
     )
-    assert(finite(base), "terrace base must be finite")
-  end
-  local owned = false
-  if type(source) == "string" then
-    assert(love and love.image, "heightmap needs love.image to read " .. source)
-    source = love.image.newImageData(source)
-    owned = true
-  end
-  local width, height, read
-  if isRecord(source) and type(source.getPixel) == "function" then
-    width, height = source:getDimensions()
-    read = function(column, row)
-      local red = source:getPixel(column, row)
-      return red
+    assert(finite(shape.base), "terrace base must be finite")
+    detail = terrace.detail
+    if detail == nil then
+      detail = 4
     end
-  elseif isRecord(source) and type(source.get) == "function" then
-    local top = source.maxValue
-    assert(finite(top) and top > 0, "heightmap expects a PGM with a positive maxValue")
-    width, height = source.width, source.height
-    read = function(column, row)
-      return source:get(column, row) / top
-    end
-  else
-    error("heightmap expects an image path, image data or a decoded PGM")
+    assert(
+      finite(detail) and detail >= 1 and detail <= 16 and detail % 1 == 0,
+      "terrace detail must be a whole number from 1 to 16"
+    )
   end
-  assert(
-    finite(width)
-      and finite(height)
-      and width % 1 == 0
-      and height % 1 == 0
-      and width >= 2
-      and height >= 2,
-    "heightmap needs an image at least 2 pixels wide and tall"
-  )
+  local values, width, height = grayscale(source, "heightmap")
   local originX, originZ = settings.originX, settings.originZ
   if originX == nil then
     originX = -(width - 1) * spacing / 2
@@ -383,27 +461,86 @@ local function fromImage(source, settings)
   if originZ == nil then
     originZ = -(height - 1) * spacing / 2
   end
-  local samples, range = {}, high - low
-  for row = 0, height - 1 do
-    for column = 0, width - 1 do
-      local y = low + read(column, row) * range
-      if step then
-        y = terraced(y, step, hardness, base)
-      end
-      samples[row * width + column + 1] = y
-    end
+  local painted, range = {}, high - low
+  for i = 1, #values do
+    painted[i] = low + values[i] * range
   end
-  if owned then
-    source:release()
-  end
-  return create({
+  local grid = {
     originX = originX,
     originZ = originZ,
     cellsX = width - 1,
     cellsZ = height - 1,
     spacingX = spacing,
     spacingZ = spacing,
-  }, samples)
+  }
+  if not shape then
+    return create(grid, painted)
+  end
+
+  local hardness
+  if terrace.hardnessMap ~= nil then
+    local mapWidth, mapHeight
+    hardness, mapWidth, mapHeight = grayscale(terrace.hardnessMap, "terrace hardnessMap")
+    assert(
+      mapWidth == width and mapHeight == height,
+      ("terrace hardnessMap must be %d x %d pixels, the size of the height image, not %d x %d"):format(
+        width,
+        height,
+        mapWidth,
+        mapHeight
+      )
+    )
+  end
+  local vertical, graded, shaped = {}, {}, false
+  for i = 1, #painted do
+    local v, g = shares(hardness and hardness[i] or shape.hardness, shape.hardness)
+    vertical[i], graded[i] = v, g
+    shaped = shaped or v > 0 or g > 0
+  end
+  if not shaped then
+    return create(grid, painted)
+  end
+
+  -- The collider samples the terraced ground `detail` times per pixel, so
+  -- walls stand within a fraction of a pixel of where they are drawn.
+  local fine = {
+    originX = originX,
+    originZ = originZ,
+    cellsX = grid.cellsX * detail,
+    cellsZ = grid.cellsZ * detail,
+    spacingX = spacing / detail,
+    spacingZ = spacing / detail,
+  }
+  local samples = {}
+  for row = 0, fine.cellsZ do
+    local j = math.min(grid.cellsZ - 1, math.floor(row / detail))
+    local fz = row / detail - j
+    for column = 0, fine.cellsX do
+      local i = math.min(grid.cellsX - 1, math.floor(column / detail))
+      local fx = column / detail - i
+      -- The same B-C diagonal as every other query.
+      local a = j * width + i + 1
+      local b, c, d = a + 1, a + width, a + width + 1
+      local wa, wb, wc, wd = 1 - fx - fz, fx, fz, 0
+      if fx + fz > 1 then
+        wa, wb, wc, wd = 0, 1 - fz, 1 - fx, fx + fz - 1
+      end
+      local h = wa * painted[a] + wb * painted[b] + wc * painted[c] + wd * painted[d]
+      local v = wa * vertical[a] + wb * vertical[b] + wc * vertical[c] + wd * vertical[d]
+      local g = wa * graded[a] + wb * graded[b] + wc * graded[c] + wd * graded[d]
+      samples[row * (fine.cellsX + 1) + column + 1] =
+        mixedHeight(h, v, g, shelfHeight(h, shape), shape)
+    end
+  end
+  local field = create(fine, samples)
+  terraces[field] = {
+    grid = grid,
+    heights = painted,
+    vertical = vertical,
+    graded = graded,
+    shape = shape,
+  }
+  return field
 end
 
 -- Ground styling. Each facet takes one flat color: the cliff color of the
@@ -468,6 +605,169 @@ local function speckle(i, j, half)
   return h / PRIME
 end
 
+-- How far the paint layer floats above the facets under it.
+local PAINT_LIFT = 0.02
+
+local function lerpCorner(p, q, t, h)
+  return {
+    x = p.x + (q.x - p.x) * t,
+    z = p.z + (q.z - p.z) * t,
+    h = h,
+    v = p.v + (q.v - p.v) * t,
+    g = p.g + (q.g - p.g) * t,
+  }
+end
+
+-- The part of a convex polygon where sign * (h - limit) >= 0. Each corner
+-- has a position, a painted height `h` and shares `v` and `g`.
+local function clip(polygon, limit, sign)
+  local out = {}
+  local count = #polygon
+  for index = 1, count do
+    local p, q = polygon[index], polygon[index % count + 1]
+    local dp, dq = sign * (p.h - limit), sign * (q.h - limit)
+    if dp >= 0 then
+      out[#out + 1] = p
+    end
+    if (dp >= 0) ~= (dq >= 0) then
+      out[#out + 1] = lerpCorner(p, q, dp / (dp - dq), limit)
+    end
+  end
+  return out
+end
+
+-- Cut each painted triangle of a terraced field at the halfway lines
+-- between shelves and where ramps start and stop, so every piece is flat or
+-- evenly sloped. `facet(roll, a, b, c)` receives each piece's triangles,
+-- with the piece's speckle roll. `wall(top, k, normal, a, b, c, d)`
+-- receives each wall on a halfway line, as tall as its vertical share:
+-- `top` is the shelf above it and `k` that shelf's number.
+local function contour(terrace, facet, wall)
+  local grid, shape = terrace.grid, terrace.shape
+  local heights, vertical, graded = terrace.heights, terrace.vertical, terrace.graded
+  local step, base = shape.step, shape.base
+  local offsets = { -0.5 }
+  if shape.hardness > 0 and shape.hardness < 1 then
+    local ramp = (1 - shape.hardness) / 2
+    offsets = { -0.5 - ramp, -0.5, -0.5 + ramp }
+  end
+
+  local function polygon(corners, shelf, roll)
+    if #corners < 3 then
+      return
+    end
+    local points = {}
+    for index, corner in ipairs(corners) do
+      points[index] =
+        { corner.x, mixedHeight(corner.h, corner.v, corner.g, shelf, shape), corner.z }
+    end
+    for index = 2, #points - 1 do
+      facet(roll, points[1], points[index], points[index + 1])
+    end
+  end
+
+  local function triangle(i, j, half, a, b, c)
+    local low, high = math.min(a.h, b.h, c.h), math.max(a.h, b.h, c.h)
+    local corners = { a, b, c }
+    local cuts = {}
+    if low < base and base < high then
+      cuts[#cuts + 1] = base
+    end
+    if high > base then
+      for k = math.max(0, shelfIndex(math.max(low, base), shape)), shelfIndex(high, shape) + 1 do
+        for _, offset in ipairs(offsets) do
+          local line = base + (k + offset) * step
+          if line > base and low < line and line < high then
+            cuts[#cuts + 1] = line
+          end
+        end
+      end
+    end
+    table.sort(cuts)
+    local bottom = -math.huge
+    for index = 1, #cuts + 1 do
+      local top = cuts[index] or math.huge
+      if top > bottom then
+        local piece = corners
+        if bottom > -math.huge then
+          piece = clip(piece, bottom, 1)
+        end
+        if top < math.huge then
+          piece = clip(piece, top, -1)
+        end
+        local middle = (math.max(bottom, low) + math.min(top, high)) / 2
+        local number = math.max(0, shelfIndex(middle, shape) + 1)
+        polygon(piece, shelfHeight(middle, shape), speckle(i, j, half + 2 * number))
+        bottom = top
+      end
+    end
+
+    if high <= base or math.max(a.v, b.v, c.v) <= 0.01 then
+      return
+    end
+    -- Walls face downhill, along the painted slope.
+    local ux, uh, uz = b.x - a.x, b.h - a.h, b.z - a.z
+    local vx, vh, vz = c.x - a.x, c.h - a.h, c.z - a.z
+    local nx, ny, nz = uh * vz - uz * vh, uz * vx - ux * vz, ux * vh - uh * vx
+    if ny < 0 then
+      nx, nz = -nx, -nz
+    end
+    local flat = math.sqrt(nx * nx + nz * nz)
+    if flat < 1e-12 then
+      return
+    end
+    local normal = { nx / flat, 0, nz / flat }
+    -- A corner on a halfway line counts as above it, so a line through
+    -- corners puts its wall on exactly one of the triangles that meet there.
+    for k = math.max(1, shelfIndex(math.max(low, base), shape) + 1), shelfIndex(high, shape) do
+      local line = base + (k - 0.5) * step
+      if low < line and line <= high then
+        local ends = {}
+        for index = 1, 3 do
+          local p, q = corners[index], corners[index % 3 + 1]
+          if (p.h < line) ~= (q.h < line) then
+            ends[#ends + 1] = lerpCorner(p, q, (line - p.h) / (q.h - p.h), line)
+          end
+        end
+        local p, q = ends[1], ends[2]
+        if
+          #ends == 2
+          and math.max(p.v, q.v) > 0.01
+          and math.abs(p.x - q.x) + math.abs(p.z - q.z) > 1e-9
+        then
+          local upper, lower = base + k * step, base + (k - 1) * step
+          local pFoot = { p.x, mixedHeight(line, p.v, p.g, lower, shape), p.z }
+          local qFoot = { q.x, mixedHeight(line, q.v, q.g, lower, shape), q.z }
+          local qTop = { q.x, mixedHeight(line, q.v, q.g, upper, shape), q.z }
+          local pTop = { p.x, mixedHeight(line, p.v, p.g, upper, shape), p.z }
+          wall(upper, k, normal, pFoot, qFoot, qTop, pTop)
+        end
+      end
+    end
+  end
+
+  local columns = grid.cellsX + 1
+  local function corner(index, x, z)
+    return { x = x, z = z, h = heights[index], v = vertical[index], g = graded[index] }
+  end
+  for j = 0, grid.cellsZ - 1 do
+    for i = 0, grid.cellsX - 1 do
+      local x0, z0 = grid.originX + i * grid.spacingX, grid.originZ + j * grid.spacingZ
+      local x1, z1 = x0 + grid.spacingX, z0 + grid.spacingZ
+      local first = j * columns + i + 1
+      local c00, c10 = corner(first, x0, z0), corner(first + 1, x1, z0)
+      local c01, c11 = corner(first + columns, x0, z1), corner(first + columns + 1, x1, z1)
+      -- The same B-C diagonal as the collider.
+      triangle(i, j, 0, c00, c10, c01)
+      triangle(i, j, 1, c10, c11, c01)
+    end
+  end
+end
+
+local function shade(color, amount)
+  return { color[1] * amount, color[2] * amount, color[3] * amount }
+end
+
 local function ground(field, style)
   local grid = assert(fields[field], "groundMesh expects a Scene3D heightfield")
   assert(type(style) == "table", "groundMesh expects a style with bands")
@@ -481,6 +781,11 @@ local function ground(field, style)
     "groundMesh cliffAngle must be in radians, above 0 and at most pi/2"
   )
   local steep = math.cos(cliffAngle)
+  local edges = style.paintEdges
+  if edges == nil then
+    edges = "pixel"
+  end
+  assert(edges == "pixel" or edges == "facet", 'groundMesh paintEdges must be "pixel" or "facet"')
   local paint, owned = style.paint, false
   if type(paint) == "string" then
     assert(love and love.image, "groundMesh needs love.image to read " .. paint)
@@ -495,6 +800,22 @@ local function ground(field, style)
     )
     paintWidth, paintHeight = paint:getDimensions()
   end
+  local byPixel = paint ~= nil and edges == "pixel"
+
+  -- The paint stretches over the painted grid, which a terraced field keeps
+  -- beside its finer collider.
+  local terrace = terraces[field]
+  local area = terrace and terrace.grid
+    or {
+      originX = grid.ox,
+      originZ = grid.oz,
+      cellsX = grid.cellsX,
+      cellsZ = grid.cellsZ,
+      spacingX = grid.sx,
+      spacingZ = grid.sz,
+    }
+  local ox, oz = area.originX, area.originZ
+  local spanX, spanZ = area.cellsX * area.spacingX, area.cellsZ * area.spacingZ
 
   local colors, keys = {}, {}
   local function swatch(color)
@@ -511,77 +832,152 @@ local function ground(field, style)
     return index
   end
 
-  local cellsX, cellsZ, ox, oz, sx, sz =
-    grid.cellsX, grid.cellsZ, grid.ox, grid.oz, grid.sx, grid.sz
-  local heights, stride = grid.heights, grid.cellsX + 1
-  local spanX, spanZ = cellsX * sx, cellsZ * sz
-  local facets = {}
-  local function facet(i, j, half, ax, ay, az, bx, by, bz, cx, cy, cz)
-    local ux, uy, uz = bx - ax, by - ay, bz - az
-    local vx, vy, vz = cx - ax, cy - ay, cz - az
+  local function bandAt(y)
+    for _, candidate in ipairs(bands) do
+      if y < candidate.top then
+        return candidate
+      end
+    end
+    return bands[#bands]
+  end
+
+  local facets, layer = {}, {}
+  local extent = { x = 0, y = 0, z = 0 }
+  local function push(color, nx, ny, nz, a, b, c)
+    facets[#facets + 1] =
+      { swatch(color), nx, ny, nz, a[1], a[2], a[3], b[1], b[2], b[3], c[1], c[2], c[3] }
+    for _, p in ipairs({ a, b, c }) do
+      extent.x = math.max(extent.x, math.abs(p[1]))
+      extent.y = math.max(extent.y, math.abs(p[2]))
+      extent.z = math.max(extent.z, math.abs(p[3]))
+    end
+  end
+
+  -- A facet takes its band's cliff color when steep, else the paint under
+  -- its center (unless the paint draws in a layer by pixel), else its
+  -- speckle or band color.
+  local function facet(roll, a, b, c)
+    local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+    local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
     local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
     local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if length < 1e-12 then
+      return
+    end
     if ny < 0 then
       nx, ny, nz = -nx, -ny, -nz
     end
     nx, ny, nz = nx / length, ny / length, nz / length
-    local mx, my, mz = (ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3
-    local band = bands[#bands]
-    for _, candidate in ipairs(bands) do
-      if my < candidate.top then
-        band = candidate
-        break
-      end
-    end
+    local mx, my, mz = (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3, (a[3] + b[3] + c[3]) / 3
+    local band = bandAt(my)
+    local cliff = band.cliff and ny < steep
     local color
-    if band.cliff and ny < steep then
+    if cliff then
       color = band.cliff
     end
-    if not color and paint then
-      local column = math.min(paintWidth - 1, math.floor((mx - ox) / spanX * paintWidth))
-      local row = math.min(paintHeight - 1, math.floor((mz - oz) / spanZ * paintHeight))
-      local r, g, b, a = paint:getPixel(column, row)
-      if a >= 0.5 then
+    if not color and paint and not byPixel then
+      local u, v = (mx - ox) / spanX, (mz - oz) / spanZ
+      local column = math.max(0, math.min(paintWidth - 1, math.floor(u * paintWidth)))
+      local row = math.max(0, math.min(paintHeight - 1, math.floor(v * paintHeight)))
+      local r, g, b, alpha = paint:getPixel(column, row)
+      if alpha >= 0.5 then
         color = { r, g, b }
       end
     end
-    if not color and band.speckle and speckle(i, j, half) < band.share then
+    if not color and band.speckle and roll < band.share then
       color = band.speckle
     end
-    facets[#facets + 1] = {
-      swatch(color or band.color),
-      nx,
-      ny,
-      nz,
-      ax,
-      ay,
-      az,
-      bx,
-      by,
-      bz,
-      cx,
-      cy,
-      cz,
-    }
-  end
-
-  local extent = { x = 0, y = 0, z = 0 }
-  for j = 0, cellsZ - 1 do
-    for i = 0, cellsX - 1 do
-      local a = j * stride + i + 1
-      local x0, z0 = ox + i * sx, oz + j * sz
-      local x1, z1 = x0 + sx, z0 + sz
-      local y00, y10, y01, y11 =
-        heights[a], heights[a + 1], heights[a + stride], heights[a + stride + 1]
-      -- The same B-C diagonal as the collision surface.
-      facet(i, j, 0, x0, y00, z0, x1, y10, z0, x0, y01, z1)
-      facet(i, j, 1, x1, y10, z0, x1, y11, z1, x0, y01, z1)
-      extent.x = math.max(extent.x, math.abs(x0), math.abs(x1))
-      extent.z = math.max(extent.z, math.abs(z0), math.abs(z1))
-      extent.y = math.max(extent.y, math.abs(y00), math.abs(y10), math.abs(y01), math.abs(y11))
+    push(color or band.color, nx, ny, nz, a, b, c)
+    if byPixel and not cliff then
+      layer[#layer + 1] = { nx, ny, nz, a, b, c }
     end
   end
-  if owned then
+
+  -- A wall takes the cliff color of the band of the shelf above it, or a
+  -- darker band color, alternately darker from shelf to shelf like layers
+  -- of rock.
+  local function wall(top, k, normal, a, b, c, d)
+    local band = bandAt(top - 1e-6)
+    local rock = band.cliff or shade(band.color, 0.8)
+    if k % 2 == 1 then
+      rock = shade(rock, 0.88)
+    end
+    push(rock, normal[1], normal[2], normal[3], a, b, c)
+    push(rock, normal[1], normal[2], normal[3], a, c, d)
+  end
+
+  if terrace then
+    contour(terrace, facet, wall)
+  else
+    local cellsX, cellsZ, sx, sz = grid.cellsX, grid.cellsZ, grid.sx, grid.sz
+    local heights, stride = grid.heights, grid.cellsX + 1
+    for j = 0, cellsZ - 1 do
+      for i = 0, cellsX - 1 do
+        local a = j * stride + i + 1
+        local x0, z0 = grid.ox + i * sx, grid.oz + j * sz
+        local x1, z1 = x0 + sx, z0 + sz
+        local c00, c10 = { x0, heights[a], z0 }, { x1, heights[a + 1], z0 }
+        local c01, c11 = { x0, heights[a + stride], z1 }, { x1, heights[a + stride + 1], z1 }
+        -- The same B-C diagonal as the collision surface.
+        facet(speckle(i, j, 0), c00, c10, c01)
+        facet(speckle(i, j, 1), c10, c11, c01)
+      end
+    end
+  end
+
+  -- The paint layer: the gentle facets near painted pixels, again, each
+  -- corner sampling the paint where it stands.
+  local overlay
+  if byPixel then
+    local cellsX, cellsZ = area.cellsX, area.cellsZ
+    local stride = cellsX + 3
+    local covered, last = {}, -1
+    for row = 0, paintHeight - 1 do
+      local j = math.floor((row + 0.5) / paintHeight * cellsZ)
+      for column = 0, paintWidth - 1 do
+        local _, _, _, alpha = paint:getPixel(column, row)
+        if alpha >= 0.5 then
+          local cell = (j + 1) * stride + math.floor((column + 0.5) / paintWidth * cellsX) + 1
+          if cell ~= last then
+            last = cell
+            for dj = -1, 1 do
+              for di = -1, 1 do
+                covered[cell + dj * stride + di] = true
+              end
+            end
+          end
+        end
+      end
+    end
+    local function near(a, b, c)
+      local i0 = math.floor((math.min(a[1], b[1], c[1]) - ox) / spanX * cellsX)
+      local i1 = math.floor((math.max(a[1], b[1], c[1]) - ox) / spanX * cellsX)
+      local j0 = math.floor((math.min(a[3], b[3], c[3]) - oz) / spanZ * cellsZ)
+      local j1 = math.floor((math.max(a[3], b[3], c[3]) - oz) / spanZ * cellsZ)
+      for j = math.max(-1, j0), math.min(cellsZ, j1) do
+        for i = math.max(-1, i0), math.min(cellsX, i1) do
+          if covered[(j + 1) * stride + i + 1] then
+            return true
+          end
+        end
+      end
+      return false
+    end
+    overlay = {}
+    for _, t in ipairs(layer) do
+      if near(t[4], t[5], t[6]) then
+        for corner = 4, 6 do
+          local p = t[corner]
+          local u, v = (p[1] - ox) / spanX, (p[3] - oz) / spanZ
+          overlay[#overlay + 1] = { p[1], p[2] + PAINT_LIFT, p[3], u, v, t[1], t[2], t[3] }
+        end
+      end
+    end
+    if #overlay == 0 then
+      overlay = nil
+    end
+  end
+  if owned and not overlay then
     paint:release()
   end
 
@@ -598,7 +994,16 @@ local function ground(field, style)
       rows[#rows + 1] = { f[k], f[k + 1], f[k + 2], u, v, f[2], f[3], f[4] }
     end
   end
-  return { rows = rows, colors = colors, width = width, height = height, extent = extent }
+  return {
+    rows = rows,
+    colors = colors,
+    width = width,
+    height = height,
+    extent = extent,
+    overlay = overlay,
+    paint = overlay and paint,
+    ownsPaint = owned and overlay ~= nil,
+  }
 end
 
 return {

@@ -1314,6 +1314,57 @@ local function verifyDaylightTerrain()
   target:release()
 end
 
+-- Ground paint draws pixel by pixel: one red pixel of four over a single
+-- cell colors the cell's first quarter. By facet, the cell's two facets take
+-- the clear pixels under their centers instead. The paint layer draws as
+-- one more part of the model and casts no shadow of its own.
+local function verifyGroundPaint()
+  local world = scene.world({ lighting = "daylight" })
+  local field = scene.heightfield({
+    originX = -2,
+    originZ = -2,
+    cellsX = 1,
+    cellsZ = 1,
+    spacingX = 4,
+    spacingZ = 4,
+  }, { 0, 0, 0, 0 })
+  local paint = love.image.newImageData(4, 1)
+  paint:setPixel(0, 0, 1, 0, 0, 1)
+  local style = { bands = { { color = { 0, 1, 0 } } }, paint = paint }
+  local camera = facingPlusZ({ projection = "orthographic", span = 5 })
+  camera:setViewport(0, 0, 64, 64)
+  camera:lookAt({ x = 0, y = 5, z = 0 }, { x = 0, y = 0, z = 0 })
+  world.sun:setDirection({ x = 0, y = -1, z = 0 })
+  local target = g.newCanvas(64, 64)
+  local function colorAt(mesh, x)
+    local model = world:addModel({ parts = { { mesh = mesh } } }, {
+      position = { x = 0, y = 0, z = 0 },
+    })
+    world:draw(camera, "solid", nil, target)
+    local pixels = target:newImageData()
+    local screen = camera:project({ x = x, y = 0, z = 0 })
+    local red, green = pixels:getPixel(math.floor(screen.x), math.floor(screen.y))
+    pixels:release()
+    world:remove(model)
+    return red, green, model
+  end
+  local byPixel = scene.groundMesh(field, style)
+  local red, green, model = colorAt(byPixel, -1.5)
+  assert(red > green + 0.3, "the painted quarter is red")
+  assert(#model.parts == 2 and model.parts[2].material.castShadow == false)
+  red, green = colorAt(byPixel, 0.5)
+  assert(green > red + 0.3, "the rest of the cell keeps its band color")
+  style.paintEdges = "facet"
+  local byFacet = scene.groundMesh(field, style)
+  red, green = colorAt(byFacet, -1.5)
+  assert(green > red + 0.3, "by facet, the clear pixels under the facets' centers")
+  byPixel:release()
+  byFacet:release()
+  paint:release()
+  target:release()
+  world:release()
+end
+
 -- A slanted sun casts a block's shadow onto flat ground. Each shadow filter
 -- darkens the same ground, and a model that stops casting leaves no shadow.
 local function verifyShoreWater()
@@ -1892,6 +1943,7 @@ function love.load()
     verifyShoreWaves()
     verifyEffects()
     verifyDaylightTerrain()
+    verifyGroundPaint()
     verifyShadowSettings()
     verifyLiveGeometry()
     verifyPaint()
