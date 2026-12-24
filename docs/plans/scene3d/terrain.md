@@ -160,7 +160,8 @@ own commit.
   reaches the running island in about 0.97 s and a saved paint image in
   about 0.84 s. The preview is written at the default PNG compression: the
   best compression saved 3% of its size and took about 0.25 s longer in a
-  debug build.
+  debug build. LDtk redraws a regenerated preview while the project is
+  open, and logs "Image updated: preview.png".
 
 ### 5. Starter and tutorial
 
@@ -203,6 +204,24 @@ own commit.
   switches between the painted terraces, even ones and none, and between
   paint by pixel and by facet.
 
+### 7. Ground texture in LDtk (implemented)
+
+- The shape stays in the height map and the Terrain layer; the texture
+  drawn on it moves into LDtk layers. `ldtk.paint` names Tiles, IntGrid and
+  Auto layers, and the importer draws their saved tiles into `ground.png`
+  in LDtk's layer order, with flips, opacity and layer offsets, over the
+  manifest's base paint. It reads the tiles LDtk saved and runs no rules
+  itself, so every rule option LDtk offers works.
+- A drawing from any image editor works as a tileset. LDtk watches tileset
+  images and redraws them when they change, and `tua dev` rebuilds the
+  level, so an edit in Krita reaches both.
+- The preview leaves the painted layers out, because LDtk draws them over
+  it, live, before the level is saved.
+- `tua level new --terrain` adds an empty Ground layer with path tiles and
+  rules for edges and corners. The island's Drawing layer stamps its trail
+  image, and its Ground layer paints a path to the south beach with the
+  same tiles.
+
 ## Later, with evidence
 
 - Copy an image-only change without rebuilding the project's code, which
@@ -218,6 +237,8 @@ own commit.
   than two cells. Mapped IntGrid layers must share the level's grid today.
 - Mipmapped or filtered paint, if paint much finer than the screen shimmers
   in practice.
+- Tilesets whose tile size differs from their layer's grid, which LDtk
+  draws scaled. The importer asks for one size today.
 - Larger worlds: chunked terrain and distance detail, measured on the
   handheld first.
 
@@ -225,6 +246,3 @@ own commit.
 
 - Whether terraces should leave the seabed smooth by default, or always
   start at `base`.
-- Whether LDtk redraws a regenerated background while it is open. It
-  watches the file and logs "Changed on disk" when `tua` rewrites it; whether
-  the canvas updates without reopening the project is unconfirmed.
