@@ -19,6 +19,19 @@ Tua bundles `tualayout.lua` when you use `Layout`. In plain Lua, use
 If your project supplies its own `tualayout.lua`, the implicit `Layout`
 and an explicit `require("tualayout")` use that module's interface.
 
+Choose a rectangle for a single panel. Use a [tree](#arrange-a-toolbar)
+when changing a label should move its neighbors. To try the first example
+without LÖVE, put it in `src/main.tua` in a [Tua project](cli.md#init)
+with `out = "build"`. Run from the output directory so Lua can find the
+bundled module.
+
+```sh
+tua build
+(cd build && lua main.lua)
+```
+
+The assertions pass silently. Try changing the expected center to see a failure.
+
 ## Center a pause panel
 
 ```tua
@@ -53,13 +66,6 @@ assert(body.x == 188 and body.y == 80)
 The first region takes up to the available length. The gap uses up to
 what remains. The second region can be empty. Points in the gap belong to
 neither region.
-
-After arrangement, call `node:describe()` to read just one box without
-running measurement. It returns `nil` for an unarranged node. Compare
-`width.required` (content with padding), `width.requested` (preferred),
-`width.assigned` and `width.available`. A positive `width.shortfall`
-identifies a local constraint in `width.limit`. Height works the same way.
-Use `Layout.inspect` for a complete pass and its measurement counters.
 
 ## Arrange a toolbar
 
@@ -668,6 +674,10 @@ of a flexible child on the fitted axis, avoiding a circular calculation.
 | Operation | Effect on the next arrangement |
 | --- | --- |
 | `box:setContentSize(w, h)` | Supply a size for a box without a callback. Defaults to zero |
+| `node:setWidth(value, minimum?, maximum?)` | Replace the width and its limits. Keep the height |
+| `node:setHeight(value, minimum?, maximum?)` | Replace the height and its limits. Keep the width |
+| `node:setPadding(padding)` | Replace all four edges with a number or [insets](#divide-a-region) |
+| `group:setGap(gap)` | Change spacing in a row, column, wrap or grid |
 | `node:setConstraints(options)` | Replace the width, height and their minimum and maximum limits |
 | `node:invalidate()` | Recalculate a subtree using the latest supplied sizes |
 | `node:setVisible(false)` | Exclude the subtree and its gap, and clear its bounds to zero |
@@ -715,7 +725,12 @@ assert(header:arrange(area, stats))
 assert(text.bounds.x == 40)
 ```
 
-Use `icon:setWidth(32)` to keep the height unchanged. `setWidth(value, minimum?, maximum?)`
+Use `icon:setWidth(32)` to keep the height unchanged. For a flexible label
+that needs at least 80 px, use `label:setWidth(Layout.fill, 80)`.
+`label:setWidth(80, 100)` would fix the width at 80 while requiring at least
+100. The checker flags this contradiction when both values are literals.
+
+`setWidth(value, minimum?, maximum?)`
 and `setHeight(value, minimum?, maximum?)` replace one axis, including its
 limits. Pass `Layout.fill` to restore fill. `header:setGap(12)` changes
 spacing in a row, column, wrap or grid. For a fan use `spacing` at creation.
@@ -766,6 +781,12 @@ to avoid keeping a node for every item.
 In VS Code or VSCodium, choose [Run with Layout Inspector](debugging/inspector.md#inspect-layouts)
 to pick a box in the game and see which constraint caused an overflow.
 
+To check one box after `root:arrange(viewport)`, call `node:describe()`.
+It returns `nil` for an unarranged node and never calls your measurement
+function. For example, after the [toolbar arrangement](#arrange-a-toolbar),
+read `local info = name:describe()`. If `info` exists, `info.width.assigned`
+is the label's actual width. Check `info.width.shortfall` for a local problem.
+
 For a report in game code, call `Layout.inspect(root, viewport)` **in place of**
 `root:arrange(viewport)` for that pass. It arranges the tree and returns
 a report. Calling both in sequence measures the second, usually cached pass.
@@ -811,7 +832,10 @@ of its item count.
 | `node`, `kind`, `parentIndex` | Original node reference, layout kind and one-based parent index. The root has no parent index |
 | `bounds`, `inner`, `gap` | Copied outer and padded rectangles, plus the configured gap |
 | `anchorX`, `anchorY` | Anchor in viewport coordinates. Along a row or column's running axis this marks the start of the child |
-| `width`, `height` | Effective `mode` (fixed, fit or fill), `minimum`, optional `maximum`, fill `weight`, `requested` and `available` |
+| `width`, `height` | Each axis has `mode` (fixed, fit or fill), `minimum`, optional `maximum` and fill `weight` |
+| `width.required`, `width.requested` | Content with padding and preferred width before distributing remaining space |
+| `width.assigned`, `width.available` | Actual width and space after sibling reservations |
+| `width.shortfall`, `width.limit` | Positive local excess and its cause. Check the limit only when shortfall is positive. Height has the same fields |
 | `overflowX`, `overflowY` | Local excess on each axis. Check the parent when a child's minimum forces the whole row to overflow |
 | `measured`, `arranged` | Number of measurement visits and whether placement wrote this node's bounds during this pass |
 
@@ -820,6 +844,9 @@ at the minimum, which can be zero. **Available** starts at the viewport or
 parent's inner size. Rows and columns subtract sibling requests and gaps on
 their running axis. Grid, fan and arc children use slot dimensions. Wrapped
 items use the assigned share capped at the inner width and the line height.
+The `limit` field distinguishes a reservation that exceeds available space
+(`available`) from content constrained by a fixed value (`fixed`), cap
+(`maximum`), weighted allocation (`share`) or the assigned box (`assigned`).
 Read `bounds` for the actual result after allocation.
 
 Press **R** to invalidate the playground tree. Recalculated nodes flash gold.

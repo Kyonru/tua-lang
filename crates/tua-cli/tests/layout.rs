@@ -191,6 +191,9 @@ fn layout_direct_options_preserve_open_records_and_shadowing() {
     };
     let result = check(
         r#"
+local actual = Layout.box()
+actual:setWidth(80, 100)
+actual:setHeight(90, 20, 60)
 local a = Layout.box({ widht = 160 })
 local b = Layout.row({ spacing = 16 })
 local c = Layout.box({ align = "left" })
@@ -213,6 +216,8 @@ return a,b,c,d,e,f
         "positive weight",
         "minWidth 240",
         "retained children",
+        "setWidth fixed value is below the minimum",
+        "setHeight fixed value exceeds the maximum",
     ] {
         assert!(report.contains(needle), "{report}");
     }
@@ -220,6 +225,9 @@ return a,b,c,d,e,f
         r#"
 local opts = { width = 20, extra = 4 }
 local hud = Layout.box(opts)
+hud:setWidth(Layout.fill, 80)
+local custom = { setWidth = function(self: any, a: number, b: number) return a + b end }
+custom:setWidth(80, 100)
 local Layout = { box = function(options: any) return options end }
 return hud, Layout.box({ widht = 1 })
 "#,

@@ -29,6 +29,28 @@ inline std::optional<double> number(const AstExpr* expression)
     return std::nullopt;
 }
 
+// Type-check the receiver separately. A user object may also have setWidth.
+inline const char* invalidSetter(const AstExprCall& call)
+{
+    if (!call.self || call.args.size == 0 || call.args.size > 3)
+        return nullptr;
+    const auto member = call.func->as<AstExprIndexName>();
+    if (!member || (member->index != "setWidth" && member->index != "setHeight"))
+        return nullptr;
+    const auto fixed = number(call.args.data[0]);
+    const auto minimum = call.args.size > 1 ? number(call.args.data[1]) : std::nullopt;
+    const auto maximum = call.args.size > 2 ? number(call.args.data[2]) : std::nullopt;
+    if ((fixed && *fixed < 0) || (minimum && *minimum < 0) || (maximum && *maximum < 0))
+        return "sizes and limits must be nonnegative";
+    if (minimum && maximum && *minimum > *maximum)
+        return "minimum exceeds maximum";
+    if (fixed && minimum && *fixed < *minimum)
+        return "fixed value is below the minimum (second argument)";
+    if (fixed && maximum && *fixed > *maximum)
+        return "fixed value exceeds the maximum (third argument)";
+    return nullptr;
+}
+
 inline void check(const AstExprCall& call, std::vector<Finding>& findings)
 {
     if (call.self || call.args.size != 1 || findings.size() >= 128)

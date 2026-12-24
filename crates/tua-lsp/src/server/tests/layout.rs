@@ -211,7 +211,7 @@ fn layout_options_show_shared_diagnostics_fixes_and_sizing_help() {
         "tua.toml",
         "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
     );
-    let source = "local hud = Layout.box({ widht = 16, height = Layout.fit })\nhud:setConstraints({ width = 125 })\nreturn hud\n";
+    let source = "local hud = Layout.box({ widht = 16, height = Layout.fit })\nhud:setConstraints({ width = 125 })\nhud:setWidth(80, 100)\nreturn hud\n";
     project.write("src/main.tua", source);
     let uri = project.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -222,6 +222,8 @@ fn layout_options_show_shared_diagnostics_fixes_and_sizing_help() {
     server.send(hover_request(3, &uri, source, "setConstraints"));
     assert_hover_contains(server.output(), 3, "resets height");
     server.send(code_action_request(4, &uri, 0, 25, 0, 30, vec![]));
+    server.send(hover_request(5, &uri, source, "setWidth"));
+    assert_hover_contains(server.output(), 5, "setWidth(value, minimum?, maximum?)");
     let actions = response_with_id(server.output(), 4);
     assert!(actions.to_string().contains("Use `width`"), "{actions}");
 }

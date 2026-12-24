@@ -557,6 +557,7 @@ struct Preflight : AstVisitor
     std::vector<PreferredModuleShadow> preferredShadows;
     std::vector<tua_editor::AuthoredSelfAssignment> selfAssignments;
     size_t functionDepth = 0;
+    bool checkLayoutSetters = false;
     std::vector<tua_layout::Finding> layoutFindings;
     std::vector<tua_stock_string::Call> stockStringCalls;
     bool runtimeTypeCalls = false;
@@ -1049,7 +1050,10 @@ struct Preflight : AstVisitor
                         runtimeGlobals->unknownGlobalWrite = true;
                 }
             if (!stockLuaSource && preferredModules.count("Layout") && (!replacements || !replacements->contains("Layout")))
+            {
                 tua_layout::check(*node, layoutFindings);
+                checkLayoutSetters |= tua_layout::invalidSetter(*node) != nullptr;
+            }
             if (auto call = tua_stock_string::capture(*node))
                 stockStringCalls.push_back(std::move(*call));
             runtimeTypeCalls |= tua_runtime_type::mayInvoke(*node);
@@ -1097,6 +1101,7 @@ struct ValidatedSource
     std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
     std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
     std::shared_ptr<const std::vector<tua_editor::AuthoredSelfAssignment>> selfAssignments;
+    bool checkLayoutSetters = false;
     std::vector<tua_layout::Finding> layoutFindings;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
@@ -1160,6 +1165,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         runtimeGlobals->collectTopLevel(*result.root);
         validated.runtimeGlobals = std::move(runtimeGlobals);
     }
+    validated.checkLayoutSetters = visitor.checkLayoutSetters;
     validated.layoutFindings = std::move(visitor.layoutFindings);
     validated.replacementUses = std::move(visitor.replacementUses);
     validated.globalWrites = std::move(visitor.globalWrites);
@@ -3617,6 +3623,40 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     SourceModule* source = frontend.getSourceModule(entry);
     if (!module || !source)
         throw std::runtime_error("No checked entry module");
+    if (production && nativeGame && roles.value(entry, "authored") == "authored")
+        if (const auto validated = session.validated.find("authored:" + entry);
+            validated != session.validated.end() && validated->second.checkLayoutSetters &&
+            !tua_stock_string::hasWrite(response.at("projectGlobalWrites"), "Layout"))
+        {
+            // Only visit modules containing a contradictory literal setter.
+            // Resolve its receiver in the checked AST before projection remaps diagnostics.
+            struct CheckSetters final : AstVisitor
+            {
+                std::function<bool(AstExprCall*)> check;
+                bool visit(AstExprCall* call) override { return check(call); }
+            } visitor;
+            unsigned remaining = 128;
+            visitor.check = [&](AstExprCall* call) {
+                if (!remaining || cancellation->requested())
+                    return false;
+                if (const auto reason = tua_layout::invalidSetter(*call))
+                {
+                    const auto member = call->func->as<AstExprIndexName>();
+                    const auto receiver = module->astTypes.find(member->expr);
+                    const auto owner = receiver ? tua_editor::layoutFieldOwner(frontend.globals, *receiver, member->index.value) : nullptr;
+                    if (owner && std::string_view(owner) == "LayoutNode")
+                    {
+                        auto item = diagnostic(entry, "domain", call->location, std::string(member->index.value) + " " + reason);
+                        item["code"] = "TL5013";
+                        item["severity"] = "error";
+                        diagnostics.push_back(std::move(item));
+                        --remaining;
+                    }
+                }
+                return true;
+            };
+            source->root->visit(&visitor);
+        }
     if (inspectRequested && roles.value(entry, "authored") == "authored" && !cancellation->requested())
     {
         auto found = session.gameInspections.find(entry);
