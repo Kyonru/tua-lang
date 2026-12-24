@@ -6,6 +6,43 @@ const { promisify } = require("node:util");
 const execute = promisify(require("node:child_process").execFile);
 const { luaString } = require("./launcher");
 
+function dirtyInputs(workspace, layout) {
+  const cwd = layout.configDirectory;
+  const files = [layout.configPath || path.join(cwd, "tua.toml"),
+    path.join(cwd, "tests", "layout-preview.json"), path.join(cwd, "tests", "layout-preview.lua")];
+  return workspace.textDocuments.filter(doc => {
+    if (!doc.isDirty || doc.uri.scheme !== "file") return false;
+    const file = doc.uri.fsPath;
+    if (files.some(input => path.relative(input, file) === "")) return true;
+    const relative = path.relative(layout.sourceDirectory, file);
+    return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep);
+  });
+}
+
+async function prepareComparison({ workspace, window }, layout) {
+  const inputs = dirtyInputs(workspace, layout);
+  if (!inputs.length) return "ready";
+  const files = inputs.map(doc => path.relative(layout.configDirectory, doc.uri.fsPath)).join(", ");
+  const answer = await window.showQuickPick([
+    { label: "Save and compare", detail: files, action: "save" },
+    { label: "Compare saved version", detail: "Exclude unsaved changes from this comparison.", action: "disk" },
+    { label: "Cancel" },
+  ], { title: "Compare Layouts", placeHolder: "Unsaved changes in " + files });
+  if (answer?.action === "disk") return "disk";
+  if (answer?.action !== "save") return;
+  for (const doc of inputs) {
+    if (doc.isDirty && (doc.isClosed || !await doc.save())) {
+      window.showWarningMessage("Comparison cancelled. Could not save " + doc.uri.fsPath);
+      return;
+    }
+  }
+  if (dirtyInputs(workspace, layout).length) {
+    window.showWarningMessage("Layout inputs changed during save. Compare again when ready.");
+    return;
+  }
+  return "ready";
+}
+
 function validateCases(cases) {
   if (!Array.isArray(cases) || cases.length < 2 || cases.length > 8) throw Error("Provide 2 to 8 layout cases.");
   const ids = new Set();
@@ -117,7 +154,7 @@ function describeBox(node) {
   return bounds + (overflow.length ? " (" + overflow.join(", ") + " px)" : "");
 }
 
-function captureHtml(captures, changes) {
+function captureHtml(captures, changes, savedOnly = false) {
   const views = captures.map(c => {
     const delta = changes?.find(change => change.id === c.id);
     const affected = (delta?.bounds || []).map(item => {
@@ -150,7 +187,7 @@ h2{font-size:1.1em}figure{position:relative;margin:0;overflow:hidden}img{display
 section{min-width:0;scroll-margin-top:12px}a{color:var(--vscode-textLink-foreground,inherit)}figure a{position:absolute;outline:3px dashed #ff8f30;outline-offset:-4px;box-shadow:inset 0 0 0 5px #20180e}
 :focus,:target{outline:2px solid var(--vscode-focusBorder,currentColor)}summary{cursor:pointer}ul{padding-left:16px}li,td{overflow-wrap:anywhere}
 table{width:100%;text-align:left}td,th{padding:4px;border-bottom:1px solid var(--vscode-panel-border)}td+td{white-space:nowrap}</style></head>
-<body>${summary}<main>${views.join("")}</main></body></html>`;
+<body>${savedOnly ? "<p><strong>Saved version only.</strong> Unsaved edits are excluded.</p>" : ""}${summary}<main>${views.join("")}</main></body></html>`;
 }
 
-module.exports = { compareLayouts, captureLayouts, captureHtml, validateCases, parseBounds };
+module.exports = { prepareComparison, dirtyInputs, compareLayouts, captureLayouts, captureHtml, validateCases, parseBounds };

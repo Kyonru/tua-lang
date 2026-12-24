@@ -57,3 +57,38 @@ test("changed overflow is visible even if the rectangle stays put", () => {
   assert.match(html, /1 box<\/li>/);
   assert.match(html, /350, 90 \(height \+12 px\) → 10, 20, 350, 90/);
 });
+
+test("comparison prompts for dirty inputs and saves only the selected project", async () => {
+  const { prepareComparison } = require("../../src/inspector/layout-captures");
+  const path = require("node:path");
+  const root = path.resolve("game");
+  const layout = { configDirectory: root, sourceDirectory: path.join(root, "src") };
+  let action;
+  const warnings = [];
+  const window = {
+    showQuickPick: items => items.find(item => item.action === action),
+    showWarningMessage: message => warnings.push(message),
+  };
+  const workspace = { textDocuments: ["src/main.tua", "tests/layout-preview.json", "tests/layout-preview.lua",
+    "tua.toml", "../other/src/main.tua", "src-old/test.tua", "README.md"].map(file => ({
+    uri: { scheme: "file", fsPath: path.join(root, file) }, isDirty: true,
+    async save() { this.isDirty = false; return true; },
+  })) };
+  const prepare = () => prepareComparison({ workspace, window }, layout);
+  assert.equal(await prepare(), undefined);
+  action = "disk";
+  assert.equal(await prepare(), "disk");
+  assert.ok(workspace.textDocuments.every(doc => doc.isDirty));
+  assert.match(captureHtml([], [], true), /Saved version only/);
+  action = "save";
+  assert.equal(await prepare(), "ready");
+  assert.deepEqual(workspace.textDocuments.map(doc => doc.isDirty), [false, false, false, false, true, true, true]);
+  action = undefined;
+  assert.equal(await prepare(), "ready");
+  const source = workspace.textDocuments[0];
+  source.isDirty = true;
+  source.save = async () => false;
+  action = "save";
+  assert.equal(await prepare(), undefined);
+  assert.match(warnings[0], /Could not save/);
+});

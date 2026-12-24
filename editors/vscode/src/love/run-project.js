@@ -54,9 +54,11 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
         return vscode.window.showInformationMessage("Add tests/layout-preview.json and tests/layout-preview.lua. The Moonpost example includes both.");
       }
       if (comparing || shuttingDown) return;
-      const { captureLayouts, captureHtml, compareLayouts } = require("../inspector/layout-captures");
+      const { captureLayouts, captureHtml, compareLayouts, prepareComparison, dirtyInputs } = require("../inspector/layout-captures");
       try {
         comparing = true;
+        const mode = await prepareComparison(vscode, layout);
+        if (!mode || shuttingDown || !vscode.workspace.isTrusted) return;
         const captures = await vscode.window.withProgress({
           location: vscode.ProgressLocation.Notification, title: "Comparing layouts", cancellable: true,
         }, async (progress, token) => {
@@ -77,7 +79,8 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
           comparisonPanel.reveal(comparisonPanel.viewColumn);
         }
         const changes = layoutBaseline?.cwd === cwd ? compareLayouts(layoutBaseline.views, captures) : undefined;
-        comparisonPanel.webview.html = captureHtml(captures, changes);
+        const savedOnly = mode === "disk" || dirtyInputs(vscode.workspace, layout).length > 0;
+        comparisonPanel.webview.html = captureHtml(captures, changes, savedOnly);
         if (!changes) layoutBaseline = { cwd, views: captures.map(({ frame, ...facts }) => facts) };
       } catch (error) {
         if (error.name !== "AbortError") await vscode.window.showErrorMessage("Layout comparison failed. " + error.message.slice(0, 500));

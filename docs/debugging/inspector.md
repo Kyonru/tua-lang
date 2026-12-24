@@ -214,7 +214,10 @@ built-in definition again before applying.
 
 Open [Moonpost](../layout.md#run-moonpost) and run **Tua: Compare Layouts**
 in a trusted workspace. It builds once, then runs a private copy in a fresh
-LÖVE process per case. Each read-only frame uses real fonts and actual drawing.
+LÖVE process per case. If a source file, project configuration or preview
+input has unsaved edits, choose **Save and compare**, **Compare saved version**
+or **Cancel**. A saved-only comparison flags the excluded edits.
+Each read-only frame uses real fonts and actual drawing.
 Dashed outlines link to the overflowing box paths. Expand the list below a
 frame to compare positions and sizes. A visible text effect or custom draw
 outside a box can still escape geometry checks.
