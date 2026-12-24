@@ -6,6 +6,7 @@ nav = [
     { "Headless layout helpers" = [
       { "Overview" = "plans/headless-layout.md" },
       { "Design reference" = "plans/headless-layout-design.md" },
+      { "Developer experience audit" = "plans/headless-layout-audit.md" },
     ] },
     { "Dialogue" = "plans/tdialogue.md" },
     { "Game Console and logging" = "plans/runtime-logging.md" },

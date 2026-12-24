@@ -8,6 +8,8 @@ icon: lucide/layout-dashboard
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
 The feature branch implements [F8.1–F8.11](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
 The editor integration is [opt-in](../debugging/inspector.md#inspect-layouts).
+The [developer experience audit](headless-layout-audit.md) informs the
+[proposed F8.12–F8.19 milestones](#developer-experience).
 
 Let a game describe where things belong and draw them however it likes.
 The first useful result should be a centered pause panel that stays centered
@@ -295,6 +297,124 @@ covers draw order, clips, input suppression, removal and a 1,000-child
 column. With the category off, no layout sampler or constructor wrapper
 loads. The ordinary 60-frame playground replay passed and its guide
 frame matched the original capture byte for byte.
+
+## Developer experience
+
+**Proposed work.** The [audit](headless-layout-audit.md) records the
+reproductions, screenshots and design references. Start with reliable
+inspection and source navigation. Evaluate the later API and editing ideas
+against real game workflows before committing to them.
+
+### F8.12 · Explain sizing and keep source links accurate {#f8-12}
+
+**Essential · Layout runtime and Runtime Inspector**
+
+- [ ] Distinguish required content, preferred size, assigned bounds and
+  available space. Report the limiting constraint and the affected axis.
+  Keep the calculation shared, read-only and bounded to the sampled nodes.
+- [ ] Show virtual counts and scroll extent separately from child count.
+  Distinguish local overflow from a descendant's failed fit. Preserve
+  `arrange` semantics and avoid materializing virtual cells.
+- [ ] Track the source version used for a run. Remap unambiguous edits
+  and flag stale locations when the declaration cannot be identified.
+
+**Verify** the playground's 368 px card needs 432 px, its 64 px warning
+clears at that width, and inserting a line above the box never opens its
+sibling. Test a measured fill box, fixed height, weighted siblings and
+a 10,000-item inventory with a genuinely overflowing footer.
+
+### F8.13 · Launch and inspect from source {#f8-13}
+
+**Essential · VS Code extension and language server**
+
+- [ ] Offer **Run with Layout Inspector** for one session. Preserve user
+  settings, reveal the group and explain when a restart is required.
+  Distinguish disabled inspection, an unarranged tree and rectangles alone.
+- [ ] Offer **Inspect in running game** for compiler-confirmed constructors.
+  Locate collapsed nodes with bounded requests and let the developer
+  choose between repeated instances or players.
+
+**Verify** a fresh profile can launch the playground, select a box from
+source, pick it in game and return to the declaration. Test a shadowing
+local, an unavailable player and a disconnected session.
+
+### F8.14 · Catch mistakes while authoring {#f8-14}
+
+**Essential · Shared analysis, language server and editor**
+
+- [ ] Diagnose misspelled and unsupported keys and contradictory literal
+  options on confirmed built-ins. Offer targeted fixes such as `widht`
+  to `width` and `spacing` to `gap`.
+- [ ] Explain fit, fill, fixed dimensions and the reset behavior of
+  `setConstraints` in hover examples. Add optional snippets for the
+  [common layout tasks](headless-layout-audit.md#show-the-consequences-of-an-edit).
+
+**Verify** CLI and editor diagnostics agree for every audit probe. Preserve
+shared records, dynamic inputs, project replacements and lexical shadows.
+
+### F8.15 · Visualize the box model {#f8-15}
+
+**High · Runtime Inspector and development overlay**
+
+- [ ] Keep the hierarchy navigable. Prioritize the cause, source action
+  and box model. Collapse duplicate bounds and secondary counters.
+- [ ] Toggle guides for parent slots, bounds, padding, gaps, anchors,
+  clips, overflow and presented positions. Show translated Moonpost
+  panels using the game's actual presentation data.
+
+**Verify** selection during animation, clipped controls, keyboard navigation,
+high contrast and a 300 px sidebar. Sampling must leave layout counters intact.
+
+### F8.16 · Evaluate names and partial updates {#f8-16}
+
+**High · Layout API and editor**
+
+- [ ] Infer names from source first. Try optional debug labels for dynamic
+  instances that share a constructor.
+- [ ] Prototype `setWidth`, `setHeight`, `setGap` and `setPadding` in a
+  responsive HUD. Keep the existing full replacement behavior of
+  `setConstraints` and document the distinction.
+
+**Verify** a width-only edit preserves height and unrelated branches.
+Compare allocation and measurement counts with the existing API. Keep
+inspector-only metadata out of ordinary game builds.
+
+### F8.17 · Compare responsive layouts and locales {#f8-17}
+
+**High · Editor previews and native replay tools**
+
+- [ ] Start with two read-only captures of the same scene at different
+  viewport sizes. Add locale and font-scale comparisons with per-view
+  overflow markers and a path to the affected node.
+- [ ] Use explicitly launched, isolated development scenarios and real
+  runtime text measurement. Keep static source assistance independent.
+
+**Verify** a wide and narrow localized dialogue, a longer translation
+and a font change. Opening a source file alone must never run project code.
+
+### F8.18 · Try temporary property changes {#f8-18}
+
+**Medium · Development runtime and inspector**
+
+- [ ] Start with one dimension on a selected node. Display the original
+  value, temporary override and **Reset**. Evaluate limits, padding, gaps,
+  alignment, fill weight and visibility once reset works reliably.
+
+**Verify** reset, reload and disconnect discard overrides without writing
+source. Confirm ordinary releases contain no editing hooks.
+
+### F8.19 · Apply reviewed edits and check visual regressions {#f8-19}
+
+**Medium · Editor workspace edits and replay tools**
+
+- [ ] Offer **Apply to source** only for unambiguous literals with a
+  current source mapping. Preview the diff and support normal editor undo.
+- [ ] Compare reproducible captures across the viewport and locale cases
+  from [F8.17](#f8-17). Retain evidence of changed bounds and visuals.
+
+**Verify** applying and undoing one literal edit. Reject stale mappings,
+computed expressions and ambiguous instances. Detect a deliberate layout
+regression and confirm restoring the original clears the comparison.
 
 ## Performance checks {#performance}
 

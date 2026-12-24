@@ -289,9 +289,14 @@ results rather than maintaining a second parser.
   ranges are available for hex maps in `Hex.search` and for square maps in
   `Grid.search`.
 - Target [headless layout helpers](docs/plans/headless-layout.md) for 1.1 or
-  later. Start with reusable rectangles and measure the cost of cached layouts
-  against hand-positioned game interfaces. Games own drawing and interaction.
-  General UI widgets are deferred.
+  later. Follow the [developer experience audit](docs/plans/headless-layout-audit.md)
+  and [F8.12–F8.19 plan](docs/plans/headless-layout.md#developer-experience).
+  First fix misleading overflow reports and stale source jumps. Make layout
+  inspection available in one launch and flag authoring mistakes in the CLI
+  and editor. Verify the full workflow in a fresh editor profile and measure
+  layout costs on lower-power hardware. Then evaluate visual guides, partial
+  updates, responsive previews and reversible edits. Games keep control of
+  drawing and interaction. General UI widgets remain deferred.
 - Shape Scene3D ground from painted height PNGs and place objects over it in
   LDtk, following the [terrain plan](docs/plans/scene3d-terrain.md).
 - Measure cheaper Scene3D skinning before any native backend. The
