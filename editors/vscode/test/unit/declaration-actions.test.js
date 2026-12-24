@@ -71,3 +71,19 @@ test("code actions require a compiler-confirmed builtin and discard stale respon
   response = [{ uri: "tua:/builtins/store.tua" }]; stale = true;
   assert.deepEqual(await provider.provideCodeActions(document, range, {}, {}), []);
 });
+
+test("layout actions require a checked member definition and ignore shadows", async () => {
+  const source = "local hud = Layout.row({ gap = 8 })";
+  const document = { version: 1, getText: () => source, offsetAt: p => p.character, positionAt: character => ({ line: 0, character }),
+    uri: { scheme: "file", fsPath: "/game.tua", toString: () => "file:///game.tua" } };
+  let uri = "tua:/builtins/Layout.row.luau";
+  registerDeclarationActions({ isTuaDocument: () => true, getClient: () => ({ async sendRequest(_, params) {
+    assert.equal(params.position.character, source.indexOf("row"));
+    return [{ uri }];
+  } }) });
+  const range = { start: { line: 0, character: 21 } };
+  const actions = () => provider.provideCodeActions(document, range, {}, {});
+  assert.equal((await actions())[0].title, "Inspect in running game");
+  uri = "file:///replacement.tua";
+  assert.deepEqual(await actions(), []);
+});

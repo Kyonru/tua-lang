@@ -327,10 +327,10 @@ a 10,000-item inventory with a genuinely overflowing footer.
 
 **Essential · VS Code extension and language server**
 
-- [ ] Offer **Run with Layout Inspector** for one session. Preserve user
+- [x] Offer **Run with Layout Inspector** for one session. Preserve user
   settings, reveal the group and explain when a restart is required.
   Distinguish disabled inspection, an unarranged tree and rectangles alone.
-- [ ] Offer **Inspect in running game** for compiler-confirmed constructors.
+- [x] Offer **Inspect in running game** for compiler-confirmed constructors.
   Locate collapsed nodes with bounded requests and let the developer
   choose between repeated instances or players.
 

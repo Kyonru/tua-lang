@@ -8,6 +8,7 @@ local records, nodes, roots, expanded = weak("k"), weak("v"), weak("v"), weak("k
 local modules = weak("k")
 local serial, frame, picked = 0, 0, 0
 local selected, picking, installed, pickLimited = nil, false, false, false
+local request
 local waiting = weak("k")
 local maxRoots, maxRows, maxDepth, maxVisits = 16, 80, 24, 512
 
@@ -163,6 +164,7 @@ local function pathTo(node)
 end
 
 function M.reset()
+  request = nil
   selected, picking, M.changed = nil, false, false
   expanded = weak("k")
   pickLimited = false
@@ -173,7 +175,9 @@ function M.command(action, id)
   if action ~= "open" and action ~= "close" then
     pickLimited = false
   end
-  if action == "clear" then
+  if action == "locate" then
+    request = id
+  elseif action == "clear" then
     selected, picking = nil, false
   elseif action == "pick" then
     selected, picking = nil, true
@@ -189,6 +193,10 @@ function M.command(action, id)
       selected = nil
     end
   elseif node and action == "select" and pathTo(node) then
+    local path = pathTo(node)
+    for i = 2, #path do
+      expanded[path[i]] = true
+    end
     selected, picking = id, false
   else
     return false
@@ -302,10 +310,42 @@ function M.snapshot()
       add(path[i], records[path[#path]].frame)
     end
   end
-  if #rows == 0 and not picking then
-    return
+  -- One-shot lookup, independent of expanded branches. Never send game data.
+  local lookup, catalogue, searchLimited = request, nil, false
+  request = nil
+  if lookup then
+    catalogue = {}
+    local count = 0
+    local function scan(node, depth)
+      if count >= maxVisits or #catalogue >= maxRows or depth > maxDepth then
+        searchLimited = true
+        return
+      end
+      count = count + 1
+      local meta = records[node]
+      if meta and node.visible and type(node.fits) == "boolean" then
+        catalogue[#catalogue + 1] = { id = meta.id, line = meta.line, source = meta.source, kind = node.kind }
+        if node.children then
+          for _, child in ipairs(node.children) do
+            scan(child, depth + 1)
+            if searchLimited then
+              break
+            end
+          end
+        end
+      end
+    end
+    for i = 1, maxRoots do
+      if roots[i] and not roots[i].parent then
+        scan(roots[i], 1)
+      end
+    end
   end
   return {
+    request = lookup,
+    catalogue = catalogue,
+    searchLimited = searchLimited,
+    state = serial > 0 and "unarranged" or next(modules) and "rectangles" or "unused",
     rows = rows,
     frame = frame,
     selected = selected,

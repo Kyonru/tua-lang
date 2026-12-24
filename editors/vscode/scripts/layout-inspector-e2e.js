@@ -27,7 +27,7 @@ const origins = new RuntimeOrigins(loadSourceMapForGeneratedPath);
 const inspector = new InspectorSessions({
   capture: entry => origins.capture(entry),
   describeObject: (entry, object) => origins.describe(entry, object),
-  activity, enabled: () => true, options: () => ({ categories: ["layouts"], updateInterval: 100 }),
+  activity, enabled: () => false, options: () => ({ categories: [], updateInterval: 100 }),
   assetsDirectory: path.resolve(__dirname, "../assets/inspector"),
 });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -74,7 +74,8 @@ function love.update(dt)
 end
 ` + main.slice(at));
   const session = activity.begin({ title: "Layout", cwd: temp });
-  const launch = await inspector.launch(session, output);
+  assert.equal(await inspector.launch(session, output), undefined);
+  const launch = await inspector.launch(session, output, true);
   const entry = inspector.entries.get(session.id);
   game = spawn(process.env.TUA_LOVE || "/Applications/love.app/Contents/MacOS/love", [launch], { cwd: temp });
   game.on("error", error => { logs += String(error); });
@@ -93,6 +94,11 @@ end
   const root = [...sample().rows.values()][0];
   assert.equal(root.origin?.name, "card");
   assert.equal(root.origin.generated, false);
+  const lookup = await inspector.locate(entry);
+  const match = lookup.sample.catalogue.find(item => item.origin?.name === "destination");
+  assert(match && !lookup.sample.searchLimited);
+  entry.connection.layout("select", match.id);
+  await until("select collapsed", () => sample()?.selected === match.id && sample()?.rows.size === 3);
   entry.connection.layout("select", root.id);
   await until("card size", () => sample()?.detail?.width?.required === 432);
   assert.equal(sample().detail.width.shortfall, 64);

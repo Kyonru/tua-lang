@@ -1030,6 +1030,12 @@
         "icon": "$(arrow-swap)"
       },
       {
+        "command": "tua.runLayoutInspector",
+        "title": "Run with Layout Inspector",
+        "category": "Tua",
+        "icon": "$(layout)"
+      },
+      {
         "command": "tua.runLoveProject",
         "title": "Run LOVE Project",
         "category": "Tua",
@@ -2325,6 +2331,11 @@
           "group": "navigation@3"
         },
         {
+          "command": "tua.runLayoutInspector",
+          "when": "view == tua.inspector",
+          "group": "navigation@1"
+        },
+        {
           "command": "tua.inspector.enable",
           "when": "view == tua.inspector && !config.tua.runtimeInspector.enabled",
           "group": "navigation@3"
@@ -2734,12 +2745,12 @@
     "viewsWelcome": [
       {
         "view": "tua.inspector",
-        "contents": "Inspect live entities, state machines, behavior runners, signal activity, object pools, stores, input, audio, and dialogue players.\n[Enable Runtime Inspection](command:tua.inspector.enable)\nApplies to new local development runs. No inspector code is added to packaged games.",
+        "contents": "[Run with Layout Inspector](command:tua.runLayoutInspector)\nInspect live layouts, entities, state machines, behavior runners, signal activity, object pools, stores, input, audio, and dialogue players.\n[Enable Runtime Inspection](command:tua.inspector.enable)\nApplies to new local development runs. No inspector code is added to packaged games.",
         "when": "!config.tua.runtimeInspector.enabled"
       },
       {
         "view": "tua.inspector",
-        "contents": "Inspection is enabled. Launch a Run, Hot reload, or Debug configuration, then select a player here.",
+        "contents": "[Run with Layout Inspector](command:tua.runLayoutInspector)\nInspection is enabled. Launch a Run, Hot reload, or Debug configuration, then select a player here.",
         "when": "config.tua.runtimeInspector.enabled"
       }
     ]

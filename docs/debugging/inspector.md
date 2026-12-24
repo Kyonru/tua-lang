@@ -125,9 +125,10 @@ a label moves when the window shrinks. The inspector reads the last
 arrangement of a [retained Layout tree](../layout.md#arrange-a-toolbar).
 You can keep the game's own debug guides off.
 
-1. [Enable Runtime Inspection](#enable-and-connect). Open the gear menu,
-   choose **Configure Runtime Inspection** and add **Layouts**. Finish
-   the prompts and start a new run.
+1. In a trusted project, run **Tua: Run with Layout Inspector**.
+   This enables Layouts for the new run without changing settings.
+   To include layouts in regular launches, enable Runtime Inspection and
+   add **Layouts** in **Configure Runtime Inspection**, then restart.
 2. Expand a root under **Layouts**, then click a node to outline it in
    the game. Cyan marks the box. Gold marks the inside edge of its padding.
 3. To work in the other direction, choose **Pick in game** and click a
@@ -136,6 +137,13 @@ You can keep the game's own debug guides off.
    **Clear highlight** to return to normal interaction.
 4. Open **Creation site** to jump to the constructor. Enable
    `emit_maps = true` in `tua.toml` to navigate to the original source.
+
+For a direct local declaration such as `local hud = Layout.row(...)`, open
+Quick Fix and choose **Inspect in running game**. Pick a player or instance
+if several match. The inspector searches up to 80 arranged nodes per player,
+including collapsed branches. For a larger scene use **Pick in game**.
+A rectangle has no retained tree. Construct a box or group and call
+`root:arrange(viewport)` before inspecting it.
 
 ### Diagnose a narrow card
 

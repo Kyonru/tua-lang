@@ -7,7 +7,7 @@ const KINDS = { stateMachine: "states", objectPool: "pools", store: "stores", in
 // The caller must confirm the helper's definition with the language server.
 function declarationAt(source, offset) {
   const masked = maskSource(source);
-  const pattern = /\blocal\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*(stateMachine|objectPool|store|input)\s*\(/g;
+  const pattern = /\blocal\s+([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*(stateMachine|objectPool|store|input|Layout\.(?:box|row|column|stack|wrap|grid|fan|arc))\s*\(/g;
   let match, result;
   while ((match = pattern.exec(masked)) && match.index <= offset) {
     const opening = pattern.lastIndex - 1;
@@ -17,9 +17,9 @@ function declarationAt(source, offset) {
       else if (masked[end] === ")") depth--;
     }
     if (depth || offset >= end) continue;
-    result = { name: match[1], helper: match[2], kind: KINDS[match[2]],
+    result = { name: match[1], helper: match[2], kind: KINDS[match[2]] || "layouts",
       start: match.index, end, nameOffset: match.index + match[0].indexOf(match[1], 5),
-      helperOffset: opening - masked.slice(match.index, opening).match(/\s*$/)[0].length - match[2].length };
+      helperOffset: opening - masked.slice(match.index, opening).match(/\s*$/)[0].length - match[2].split(".").at(-1).length };
   }
   return result;
 }

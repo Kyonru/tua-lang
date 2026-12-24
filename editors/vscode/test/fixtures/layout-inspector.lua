@@ -116,6 +116,7 @@ assert(layouts.command("select", secondId))
 root:remove(second)
 root:arrange(viewport)
 assert(not layouts.snapshot().selected and not layouts.command("select", secondId))
+assert(layouts.command("close", rootId))
 local many = {}
 for i = 1, 1000 do
   many[i] = Layout.box()

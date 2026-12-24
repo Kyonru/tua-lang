@@ -127,7 +127,47 @@ function registerRuntimeInspector(context, activity) {
   });
   const tree = new InspectorTree(sessions);
   const view = vscode.window.createTreeView("tua.inspector", { treeDataProvider: tree, showCollapseAll: true });
-  let toolbarState, lastSelection;
+  let toolbarState, lastSelection, revealed;
+  async function inspectLayout(target) {
+    const players = [...sessions.entries.values()].filter(entry => entry.session.active &&
+      entry.status === "connected" && entry.options.categories.includes("layouts"));
+    if (!players.length) {
+      const choice = await vscode.window.showInformationMessage("No connected player is inspecting layouts. Start a new run to enable it.", "Run with Layout Inspector");
+      if (choice) await vscode.commands.executeCommand("tua.runLayoutInspector");
+      return;
+    }
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(target.path));
+    const version = document.version;
+    const results = await Promise.all(players.map(entry => sessions.locate(entry)));
+    const choices = [];
+    for (const result of results) {
+      if (!result) continue;
+      for (const item of result.sample.catalogue) {
+        if (item.origin?.path !== target.path || item.origin.generated) continue;
+        const site = currentOrigin(item.origin, document.getText());
+        if (site?.name === target.name && site.line === target.line) {
+          choices.push({ label: result.entry.session.title + " · " + target.name + " #" + item.id,
+            description: site.file, result, id: item.id });
+        }
+      }
+    }
+    const limited = results.some(result => !result || result.sample.searchLimited || result.sample.limited);
+    if (!choices.length) return vscode.window.showInformationMessage(limited
+      ? "Layout search limited or disconnected. Use Pick in game to select the box."
+      : "No visible arranged instance matches. Check source maps and restart after editing.");
+    const choice = choices.length === 1 && !limited ? choices[0] : await vscode.window.showQuickPick(choices,
+      { placeHolder: limited ? "Partial results · choose an instance" : "Choose a running layout" });
+    if (!choice) return;
+    const { entry, generation } = choice.result;
+    if (document.version !== version || generation !== entry.connectionGeneration || entry.status !== "connected" || !entry.session.active) {
+      return vscode.window.showInformationMessage("Source or player changed. Inspect again.");
+    }
+    if (tree.entry() !== entry) tree.entry()?.connection?.layout("clear");
+    tree.selected = entry.session.id;
+    lastSelection = undefined;
+    await vscode.commands.executeCommand("tua.inspector.focus");
+    if (!entry.connection?.layout("select", choice.id)) return vscode.window.showInformationMessage("Player disconnected.");
+  }
   function layoutAction(key, action, id) {
     const entry = tree.entry();
     if (!entry || key !== `inspector:${entry.session.id}:layouts:${entry.connectionGeneration}`) return;
@@ -137,6 +177,12 @@ function registerRuntimeInspector(context, activity) {
   }
   tree.requestLayout = layoutAction;
   const refresh = (updateTree = true) => {
+    const fresh = [...sessions.entries.values()].find(item => item.layouts && !item.focused && item.session.active);
+    if (fresh) {
+      fresh.focused = true;
+      tree.selected = fresh.session.id;
+      void vscode.commands.executeCommand("tua.inspector.focus");
+    }
     const entry = tree.entry();
     const nextState = inspectorToolbarState(entry);
     if (toolbarState?.canControl !== nextState.canControl) void vscode.commands.executeCommand("setContext", "tua.inspectorCanControl", nextState.canControl);
@@ -145,11 +191,16 @@ function registerRuntimeInspector(context, activity) {
     view.description = entry?.session.title;
     if (entry) {
       const age = entry.received ? Math.floor((Date.now() - entry.received) / 1000) : undefined;
-      const status = !enabled() ? "Inspection disabled" : !entry.session.active ? "Ended · last snapshot" : entry.paused ? "Updates paused" : entry.status === "connected" ? "Live" : entry.status === "waiting" ? "Connecting" : entry.status;
+      const status = !enabled() && !entry.layouts ? "Inspection disabled" : !entry.session.active ? "Ended · last snapshot" : entry.paused ? "Updates paused" : entry.status === "connected" ? "Live" : entry.status === "waiting" ? "Connecting" : entry.status;
       view.message = `${status}${age === undefined || (status === "Live" && age < 2) ? "" : ` · updated ${age}s ago`}`;
     } else view.message = enabled() ? (options().categories.length ? "Launch a Tua run to inspect live runtime objects." : "No inspection categories selected. Use Configure Runtime Inspection.") : undefined;
     if (updateTree) tree.changed.fire();
     const sample = entry?.snapshot?.layouts;
+    if (sample && entry.layouts && revealed !== entry) {
+      revealed = entry;
+      const group = layoutGroup(entry, "inspector:" + entry.session.id);
+      void view.reveal(group, { expand: true, focus: false }).then(undefined, () => {});
+    }
     const selection = nextState.canControl && sample?.selected
       ? `${entry.session.id}:${entry.connectionGeneration}:${sample.selected}:${sample.picked}` : undefined;
     if (selection && selection !== lastSelection) {
@@ -232,6 +283,7 @@ function registerRuntimeInspector(context, activity) {
     }),
     vscode.commands.registerCommand("tua.inspector.forDeclaration", async target => {
       if (!target?.path || !target.kind) return;
+      if (target.kind === "layouts" && vscode.workspace.isTrusted) return inspectLayout(target);
       if (!enabled()) {
         const action = await vscode.window.showInformationMessage("Runtime inspection is disabled. Enable it, then start a new Tua run to inspect this declaration.", "Enable Runtime Inspection");
         if (action) await setEnabled(true);

@@ -196,7 +196,7 @@ function M.snapshot()
   if M.layouts then
     local sample = M.layouts.snapshot()
     if sample then
-      local encoded = encode(sample, { left = 1800 }, {}, 0)
+      local encoded = encode(sample, { left = 2600 }, {}, 0)
       if #encoded < 96000 then layout = ',"layouts":' .. encoded end
     end
   end

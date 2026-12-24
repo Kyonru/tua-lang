@@ -19,11 +19,12 @@ class InspectorSessions {
   }
   subscribe(fn) { this.events.on("change", fn); return { dispose: () => this.events.off("change", fn) }; }
   changed() { if (!this.disposed) this.events.emit("change"); }
-  async launch(session, outputDirectory) {
-    if (!session?.active || !this.enabled() || this.disposed) return undefined;
+  async launch(session, outputDirectory, layouts = false) {
+    if (!session?.active || (!layouts && !this.enabled()) || this.disposed) return undefined;
     const options = normalizeOptions(this.options());
+    if (layouts) options.categories = this.enabled() ? [...new Set([...options.categories, "layouts"])] : ["layouts"];
     if (!options.categories.length) return undefined;
-    const entry = { session, outputDirectory, options, status: "waiting", paused: false };
+    const entry = { session, outputDirectory, options, layouts, status: "waiting", paused: false };
     this.entries.set(session.id, entry); this.changed();
     try {
       if (options.categories.includes("layouts")) this.capture?.(entry);
@@ -42,7 +43,7 @@ class InspectorSessions {
         },
         onStatus: status => { if (status === "connected") { entry.connectionGeneration = (entry.connectionGeneration || 0) + 1; entry.previousSnapshot = undefined; entry.snapshot = undefined; } entry.status = status; this.changed(); },
       });
-      if (this.disposed || !session.active || !this.enabled()) { this.close(entry); return undefined; }
+      if (this.disposed || !session.active || (!layouts && !this.enabled())) { this.close(entry); return undefined; }
       entry.launcher = createLauncher(outputDirectory, this.assetsDirectory, entry.connection, options);
       return entry.launcher.directory;
     } catch (error) {
@@ -50,6 +51,24 @@ class InspectorSessions {
       this.reportError(`Runtime inspector unavailable: ${error.message}. The game will run without inspection.`);
       return undefined;
     }
+  }
+  locate(entry) {
+    const request = this.requestId = (this.requestId || 0) + 1;
+    const generation = entry.connectionGeneration;
+    return new Promise(resolve => {
+      const finish = result => {
+        clearTimeout(timer);
+        subscription.dispose();
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(), 2500);
+      const subscription = this.subscribe(() => {
+        if (entry.status !== "connected" || entry.connectionGeneration !== generation) return finish();
+        const sample = entry.snapshot?.layouts;
+        if (sample?.request === request) finish({ entry, generation, sample });
+      });
+      if (!entry.connection?.layout("locate", request)) finish();
+    });
   }
   close(entry) {
     entry.connection?.dispose(); entry.connection = undefined;

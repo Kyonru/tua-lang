@@ -17,7 +17,11 @@ function readLayouts(sample, describe) {
     const origin = describe?.({ id: item.id, source: item.source, line: item.line, kind: "layouts", constructor: item.kind });
     rows.set(item.id, { ...item, origin });
   }
+  const catalogue = Object.values(sample.catalogue || {}).slice(0, 80)
+    .filter(item => validId(item?.id) && typeof item.kind === "string")
+    .map(item => ({ id: item.id, origin: describe?.({ id: item.id, source: item.source, line: item.line, kind: "layouts", constructor: item.kind }) }));
   return {
+    state: sample.state, request: sample.request, catalogue, searchLimited: sample.searchLimited === true,
     rows, frame: sample.frame, selected: rows.has(sample.selected) ? sample.selected : undefined,
     picking: sample.picking === true, picked: Number.isSafeInteger(sample.picked) ? sample.picked : 0,
     limited: sample.limited === true, pickLimited: sample.pickLimited === true, detail: sample.detail,
@@ -70,7 +74,13 @@ function details(prefix, data, origin) {
 
 function layoutGroup(entry, prefix) {
   const sample = entry.snapshot.layouts;
-  if (!sample?.rows?.size && !sample?.picking) return;
+  if (!sample) {
+    if (entry.status === "connected" && entry.options && !entry.options.categories.includes("layouts")) {
+      return { id: prefix + ":layouts:off", label: "Layouts disabled", description: "Run with Layout Inspector",
+        icon: "layout", command: "tua.runLayoutInspector" };
+    }
+    return;
+  }
   const key = prefix + ":layouts:" + entry.connectionGeneration;
   const live = entry.status === "connected" && entry.session.active;
   const group = {
@@ -79,6 +89,12 @@ function layoutGroup(entry, prefix) {
   };
   function action(label, icon, verb) {
     return { id: key + "/" + verb, label, icon, command: "tua.inspector.layout", arguments: [key, verb, 0] };
+  }
+  if (!sample.rows.size) {
+    const label = sample.state === "unarranged" ? "Call root:arrange(viewport) on a visible tree"
+      : sample.state === "rectangles" ? "Rectangles alone have no retained tree" : "Waiting for Layout";
+    group.children.push({ id: key + "/empty", label, icon: "info" });
+    return group;
   }
   if (live) {
     if (!sample.picking) group.children.push(action("Pick in game", "inspect", "pick"));

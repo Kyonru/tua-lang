@@ -45,6 +45,9 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
   let lastReplay;
   let lastCpuProfile;
   const disposables = [
+    vscode.commands.registerCommand("tua.runLayoutInspector", () =>
+      runLoveProject({ getClient, getServerCommand, layouts: true }),
+    ),
     vscode.commands.registerCommand(COMMANDS.runLoveProject, presentation =>
       runLoveProject({ getClient, getServerCommand, showConsole: presentation?.console === true, instances: presentation?.instances, title: presentation?.title, configurationName: presentation?.configurationName }),
     ),
@@ -147,7 +150,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
     catch (error) { vscode.window.showErrorMessage(error.message); return undefined; }
     if (options.restart) await stopActiveRuns();
     if (shuttingDown) return undefined;
-    lastRun = { configurationName: options.configurationName, instances, title: options.title, showConsole: options.showConsole };
+    lastRun = { layouts: options.layouts, configurationName: options.configurationName, instances, title: options.title, showConsole: options.showConsole };
 
     const capture = options.profileDuration === undefined ? undefined : new ProfileCapture({
       durationSeconds: options.profileDuration,
@@ -188,7 +191,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       showConsole: options.showConsole,
       loveCommand,
       tuaCommand,
-      inspectorEnabled: inspector?.enabled(),
+      inspectorEnabled: options.layouts || inspector?.enabled(),
       profileDuration: options.profileDuration,
       budgetMs: options.budgetMs,
       traceCategories: options.traceCategories,
@@ -225,7 +228,9 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       title: options.title,
       showConsole: options.showConsole,
       activity,
-      inspector,
+      inspector: options.layouts && inspector ? {
+        launch: (session, directory) => inspector.launch(session, directory, true),
+      } : inspector,
       capture,
       replay: options.replayInput,
       replayInputPath: path.join(extensionPath, "assets", "profiler", "input.lua"),

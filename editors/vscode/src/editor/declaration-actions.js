@@ -4,6 +4,10 @@ const { STATUS_SELECTOR } = require("../constants");
 const { declarationAt } = require("./declaration-target");
 
 function actionsFor(target) {
+  if (target.kind === "layouts") return [
+    { title: "Inspect in running game", command: "tua.inspector.forDeclaration", arguments: [target] },
+    { title: "Run with Layout Inspector", command: "tua.runLayoutInspector" },
+  ];
   const actions = [];
   if (target.helper === "stateMachine") actions.push({ title: `Preview ${target.name} State Machine`, command: "tua.previewStateMachine", arguments: [target] });
   if (target.helper === "objectPool") actions.push({ title: `Explore ${target.name} Object Pool`, command: "tua.showObjectPoolExplorer", arguments: [target] });
@@ -25,7 +29,7 @@ function registerDeclarationActions({ getClient, isTuaDocument }) {
         textDocument: { uri: document.uri.toString() }, position: { line: helperPosition.line, character: helperPosition.character },
       });
       const locations = Array.isArray(result) ? result : [result];
-      if (!locations.some(location => (location?.uri || location?.targetUri) === `tua:/builtins/${declaration.helper}.tua`)) return;
+      if (!locations.some(location => (location?.uri || location?.targetUri) === `tua:/builtins/${declaration.helper}.${declaration.kind === "layouts" ? "luau" : "tua"}`)) return;
     } catch { return; }
     if (token?.isCancellationRequested || version !== document.version) return;
     const namePosition = document.positionAt(declaration.nameOffset);
@@ -44,7 +48,7 @@ function registerDeclarationActions({ getClient, isTuaDocument }) {
     vscode.commands.registerCommand("tua.declaration.tools", async () => {
       const editor = vscode.window.activeTextEditor;
       const target = editor && await targetAt(editor.document, editor.selection.active);
-      if (!target) return vscode.window.showInformationMessage("Place the cursor inside a local stateMachine, input, store, or objectPool declaration.");
+      if (!target) return vscode.window.showInformationMessage("Place the cursor inside a local Layout, stateMachine, input, store, or objectPool declaration.");
       const picked = await vscode.window.showQuickPick(actionsFor(target).map(action => ({ label: action.title, action })), { placeHolder: `Tools for ${target.name}` });
       if (picked) await vscode.commands.executeCommand(picked.action.command, ...picked.action.arguments);
     }),
