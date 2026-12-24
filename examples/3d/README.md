@@ -1,6 +1,6 @@
 # Experimental 3D examples
 
-These examples use Tua's [experimental Scene3D API](../../docs/experimental-3d/index.md)
+These examples use Tua's [experimental Scene3D API](../../docs/features/experimental-3d/index.md)
 with stock LÖVE 11.x. Some imported-model examples also require Python 3.9 or
 later. Open an individual project folder and run `tua check`, `tua build`
 and `love build` (or `tua dev`).

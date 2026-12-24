@@ -17,15 +17,15 @@ These pages are available in the local documentation preview. Consult the
 
 ## Feature development
 
-- [Headless layout helpers](headless-layout.md) — F8 milestones for HUDs,
-  dialogue, inventories and animated card hands. The [design reference](headless-layout-design.md)
+- [Headless layout helpers](headless-layout/index.md) — F8 milestones for HUDs,
+  dialogue, inventories and animated card hands. The [design reference](headless-layout/design.md)
   covers the proposed API and worked examples.
 - [Dialogue](tdialogue.md)
 - [Game Console and logging](runtime-logging.md)
-- [Shader Graph](shader-graph.md)
+- [Shader Graph](shader-graph/index.md)
 - [Tua GPU](tua-gpu.md) — compile typed Luau shaders to LÖVE GLSL.
-- [Scene3D](3d-support.md)
-- [Terrain from height textures](scene3d-terrain.md)
+- [Scene3D](scene3d/index.md)
+- [Terrain from height textures](scene3d/terrain.md)
 - [Prefabs and programmable objects](programmable-objects.md)
 
 ## Learning and compatibility

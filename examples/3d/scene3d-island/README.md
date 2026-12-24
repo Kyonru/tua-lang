@@ -12,7 +12,7 @@ the waterline climbs the beach and falls back unevenly, and a swimmer or the
 boat rides them. Wave caps drift with them, foam rings the sand, the dock
 posts and the rocks, and the boat leaves a foam wake.
 Everything is built in code from flat-colored triangles. The scene shows the Scene3D
-[pixel view, tilt-shift and depth of field](../../../docs/experimental-3d/lens.md),
+[pixel view, tilt-shift and depth of field](../../../docs/features/experimental-3d/lens.md),
 and it plays with a keyboard and mouse or a gamepad, including on a handheld.
 
 ![The island in a pixel view with tilt-shift](../../../docs/assets/experimental-3d/lens/lens-tilt-shift.png)
@@ -127,7 +127,7 @@ boat stays where it was.
 
 A window 480 pixels tall or less starts with Handheld, and a larger one with
 Dynamic. Changing a single setting shows the profile as Custom. See
-[Choose shadow quality](../../../docs/experimental-3d/surfaces.md#choose-shadow-quality)
+[Choose shadow quality](../../../docs/features/experimental-3d/surfaces.md#choose-shadow-quality)
 for what each setting costs.
 
 ## Files
@@ -154,7 +154,7 @@ for what each setting costs.
 | `src/hud.tua` | Draws settings panels, the page tabs, the hint strip, the stamina pips, the status line, prompts and the conversation panel |
 | `src/main.tua` | Input, the settings pages, talking, boarding and driving, the camera that follows the hiker, and focus easing |
 
-The [level importer](../../../docs/level-authoring.md) bakes
+The [level importer](../../../docs/features/levels/authoring.md) bakes
 `maps/island.json` into `src/generated/island/`: the level module, the
 images beside it and `preview.png`, the island seen from above.
 `Scene3D.heightmap` reads the island's shape from `maps/island-height.png`.

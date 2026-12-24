@@ -6,9 +6,9 @@ icon: lucide/folder-git-2
 
 Learn how Tua is built, how releases work and where to contribute.
 
-- [Releases](../releases.md) covers release compatibility, distribution and
+- [Releases](releases.md) covers release compatibility, distribution and
   verification of artifacts.
-- [Architecture](../architecture.md) explains crate ownership, shared compiler
+- [Architecture](architecture.md) explains crate ownership, shared compiler
   analysis, editor requests and build flows.
 
 The [Tua repository](https://github.com/Kyonru/tua-lang) contains the source

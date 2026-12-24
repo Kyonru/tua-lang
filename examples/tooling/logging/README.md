@@ -35,9 +35,9 @@ session output and separate file histories. The `fail` argument triggers the
 deliberate failure after start. The `smoke` argument emits a burst, records a
 caught exception, draws the overlay once and exits.
 
-See the [logging overview](../../../docs/debugging/logs.md),
-[Game Console guide](../../../docs/debugging/logging/console.md), and
-[logging API reference](../../../docs/debugging/logging/reference.md).
+See the [logging overview](../../../docs/tooling/debugging/logging/index.md),
+[Game Console guide](../../../docs/tooling/debugging/logging/console.md), and
+[logging API reference](../../../docs/tooling/debugging/logging/reference.md).
 Run the isolated native smoke test with the installed tools:
 
 ```sh

@@ -36,7 +36,7 @@ capabilities when they fit the workflow.
 
 ## F5 · Collision and physics {#f5-collision-and-physics}
 
-**Implemented, with local qualification.** [Collision and Physics](../collision/index.md)
+**Implemented, with local qualification.** [Collision and Physics](../features/collision/index.md)
 provide an independent portable kinematic world and a thin LÖVE native
 integration. Both have typed layers and owners, opt-in runtime inclusion,
 reusable outputs, debug drawing and explicit cleanup. The AABB shape
@@ -88,7 +88,7 @@ against the reference approaches before committing to optimizations.
 - [x] Playable top-down/platformer and rigid-body workshops, with native
   replay checks and ECS owner removal in the collision workshop.
 - [x] Collision groups, reciprocal layer masks, one-way ledges, moving
-  platforms and a [character controller](../collision/kinematic.md#platforms-and-character-movement)
+  platforms and a [character controller](../features/collision/kinematic.md#platforms-and-character-movement)
   with buffered jumps and coyote time.
 - [x] Native replay of horizontal, vertical and diagonal rides, a drop
   from a descending lift onto a lower one-way shelf and a second drop
@@ -131,7 +131,7 @@ workload, with no universal performance claim.
 
 ## F6 · Prefabs and level integration {#f6-prefabs-and-level-integration}
 
-**Implemented, with local qualification.** [Night Shift](../levels/prefabs.md)
+**Implemented, with local qualification.** [Night Shift](../features/levels/prefabs.md)
 uses typed module factories, child scopes with rollback and same-layer LDtk
 entity references. [Measurements and the API decision](programmable-objects.md#night-shift-results)
 cover lifetime and rendering costs. Named declarations and a dedicated
@@ -150,9 +150,9 @@ local enemy = Enemy.spawn(level, world, {
 })
 ```
 
-The [level importer](../level-authoring.md) preserves placement IDs, numeric
+The [level importer](../features/levels/authoring.md) preserves placement IDs, numeric
 overrides and links between switches and doors. Crates, switches and doors
-use ordinary tables and collision handles. A room [asset view](../resources.md)
+use ordinary tables and collision handles. A room [asset view](../features/resources.md)
 shares one font across all crates. Inert crates register no update callbacks.
 
 **Verification.** The CLI and editor tests cover typed overrides, stable IDs,
@@ -163,7 +163,7 @@ placements. Direct GPU upload counts remain unmeasured.
 
 ## F8 · Headless layout helpers {#f8-headless-layout-helpers}
 
-**Proposed for 1.1.0 or later.** Follow the [F8 implementation plan](headless-layout.md)
+**Proposed for 1.1.0 or later.** Follow the [F8 implementation plan](headless-layout/index.md)
 for the ten milestones, design decisions and performance checks.
 
 Start with a single rectangle that a game can position, draw and hit-test.
@@ -171,8 +171,8 @@ Reuse the same geometry in cached layouts for HUDs, menus, localized dialogue,
 inventories and animated card hands. Games own rendering, styling and interaction.
 General widgets and themes remain deferred.
 
-Qualify the helpers together in [one playable example](headless-layout.md#f8-10)
-and [compare their cost](headless-layout.md#performance) with direct positioning
+Qualify the helpers together in [one playable example](headless-layout/index.md#f8-10)
+and [compare their cost](headless-layout/index.md#performance) with direct positioning
 on desktop and lower-power hardware.
 
 ## F9 · Networking and multiplayer {#f9-networking-and-multiplayer}
@@ -202,13 +202,13 @@ resource use. Qualify transport and clean distribution on claimed targets.
 
 ## F10 · Particle effects and authoring {#f10-particle-effects-and-authoring}
 
-Build on LÖVE ParticleSystem support, existing [Scene3D particles](../experimental-3d/particles.md),
+Build on LÖVE ParticleSystem support, existing [Scene3D particles](../features/experimental-3d/particles.md),
 and Shader Graph. Investigate typed emitter definitions, bursts, lifetime curves,
 reusable emitters and scene-owned cleanup. Provide editor previews for authoring
 parameters, sprite and shader selection, and live preview controls where useful.
 Use native particle systems and measured batch paths appropriate to each effect.
 Explore GPU particles only where representative workloads justify the added
-complexity. The [precipitation experiments](precipitation-and-gradient-fog.md)
+complexity. The [precipitation experiments](scene3d/precipitation-and-gradient-fog.md)
 already contain a useful measured workload.
 
 **Acceptance:** demonstrate hits, ambient particles and a larger weather effect.
@@ -218,7 +218,7 @@ on representative devices. Capture the real editor only after the feature works.
 
 ## F11 · Tilemaps and world authoring {#f11-tilemaps-and-world-authoring}
 
-Extend the existing [level pipeline](../level-authoring.md) with richer 2D tile
+Extend the existing [level pipeline](../features/levels/authoring.md) with richer 2D tile
 rendering. Evaluate LDtk and Tiled map formats using actual authored maps.
 Support typed named layers and entities, atlas reuse, efficient chunk or batch
 rendering, viewport culling, collision metadata and runtime tile edits where
@@ -247,7 +247,7 @@ an authoring interface. Support selection, transforms, typed property editing an
 stable object identities, with undo/redo and source updates owned by the
 appropriate shared tools. Preserve ordinary text-based scene authoring and
 existing LDtk workflows. Coordinate with the
-[Scene3D authoring plan](scene3d-authoring.md) and current static/live editor
+[Scene3D authoring plan](scene3d/authoring.md) and current static/live editor
 inspection contracts.
 
 **Acceptance:** edit properties, create/duplicate/delete placements, move them
@@ -257,12 +257,12 @@ review actual rendered editor screenshots.
 
 ## F13 · Advanced 3D rendering {#f13-advanced-3d-rendering}
 
-The [Scene3D roadmap](3d-support.md) owns geometry, rendering and qualification.
+The [Scene3D roadmap](scene3d/index.md) owns geometry, rendering and qualification.
 Continue its existing work independently. Potential expansions include richer
 materials, lighting and shadows, transparent rendering, larger-world culling,
 animation depth, generalized physics and authoring compatibility. Follow the
-[lighting plan](scene3d-lighting.md) and
-[Scene3D evaluation](scene3d-evaluation.md) for specific workloads and limits.
+[lighting plan](scene3d/lighting.md) and
+[Scene3D evaluation](scene3d/evaluation.md) for specific workloads and limits.
 
 **Acceptance:** qualify each feature in a playable 3D scene on supported GPU
 and LÖVE profiles. Preserve existing 2D behavior, measurable frame budgets,
@@ -297,7 +297,7 @@ event order, audio cleanup, source navigation and repeatable timing.
 
 ## F16 · Navigation meshes and paths {#f16-navigation-meshes-and-paths}
 
-Build on the [procedural game helpers](../roguelike.md), authored level routes
+Build on the [procedural game helpers](../features/roguelike.md), authored level routes
 and existing Scene3D spatial queries. Evaluate graph and polygonal navigation
 based on game geometry and agent requirements. Grid and hex routing belong to
 F18; reuse its search results and priority queue. Explore build-time
@@ -332,19 +332,19 @@ security and isolation with a dedicated design and tests before release.
 
 ## F18 · Grid navigation and hex grids {#f18-grid-navigation-and-hex-grids}
 
-Extend the [procedural game helpers](../roguelike.md). `Rot.Path` searches
+Extend the [procedural game helpers](../features/roguelike.md). `Rot.Path` searches
 four-way through square grids, and every step costs the same. Tactics,
 strategy and board games also need per-cell movement costs, movement ranges
 and hexagonal maps.
 
 | Candidate capability | Purpose |
 | --- | --- |
-| Weighted search | Available as [`Hex.search`](../hex-grids.md#movement-ranges-and-routes) and [`Grid.search`](../square-grids.md#movement-ranges-and-routes), with per-cell costs, costs that depend on the cell moved from, and impassable cells. Square grids move four-way or [eight-way](../square-grids.md#diagonal-movement) |
+| Weighted search | Available as [`Hex.search`](../features/hex-grids.md#movement-ranges-and-routes) and [`Grid.search`](../features/square-grids.md#movement-ranges-and-routes), with per-cell costs, costs that depend on the cell moved from, and impassable cells. Square grids move four-way or [eight-way](../features/square-grids.md#diagonal-movement) |
 | Movement range | Available: `search:range` returns every cell within a budget, with the cost to reach it |
 | Reusable search results | Available: `path`, `costTo` and `each` read the last search without searching again |
-| Priority queue | Available as the typed [`PriorityQueue`](../priority-queues.md). The searches share their own internal heap |
-| Hex coordinates | Available as [`Hex`](../hex-grids.md): axial coordinates, integer keys, neighbors, distance, lines, rings and ranges |
-| Hex layout | Available as [`Hex.layout`](../hex-grids.md#draw-a-grid-and-pick-a-cell): pointy and flat layouts, hex to pixel, pixel to hex and offset coordinates |
+| Priority queue | Available as the typed [`PriorityQueue`](../features/data-structures/priority-queues.md). The searches share their own internal heap |
+| Hex coordinates | Available as [`Hex`](../features/hex-grids.md): axial coordinates, integer keys, neighbors, distance, lines, rings and ranges |
+| Hex layout | Available as [`Hex.layout`](../features/hex-grids.md#draw-a-grid-and-pick-a-cell): pointy and flat layouts, hex to pixel, pixel to hex and offset coordinates |
 
 Hex and square searches share one engine: they key cells by integer and reuse
 their buffers rather than building string keys. The game supplies the cost of
@@ -357,7 +357,7 @@ hovered cell, then walk it. Repeat on a square map with eight-way movement.
 Compare search time and allocations with the current four-way search at the
 largest supported map size. The hex scout and grid tactics examples and their
 replays meet both halves. The grid tactics smoke mode compares `Grid.search`
-with `Rot.Path` on a 500 by 500 map: [the results](../square-grids.md#compared-with-rotpath)
+with `Rot.Path` on a 500 by 500 map: [the results](../features/square-grids.md#compared-with-rotpath)
 show faster searches and no allocation for repeated searches.
 
 ## F19 · Turn-order scheduling {#f19-turn-order-scheduling}
@@ -374,7 +374,7 @@ status effects and stat modifiers stay in game code.
 
 A preview runs the same step as a real turn, on a copy of the timeline. A
 preview that advances time in a different order from real turns shows the wrong
-turn order whenever a speed change expires. [`PriorityQueue`](../priority-queues.md)
+turn order whenever a speed change expires. [`PriorityQueue`](../features/data-structures/priority-queues.md)
 already orders actors by time with ties in queue order, as the grid tactics
 example shows; a scheduler would add the preview and the extra-turn rules.
 

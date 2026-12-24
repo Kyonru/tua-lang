@@ -97,7 +97,7 @@ doesn't trigger a fresh jump at every landing.
 ## Connect input and drawing
 
 Replace `src/main.tua`. Keep the fixed camera for this stage. Bind movement
-to named [controls](../../input.md) and map them to world axes. Forward
+to named [controls](../../features/input.md) and map them to world axes. Forward
 keyboard events so a quick tap of Space still jumps. The update caps
 large frame steps for this example.
 

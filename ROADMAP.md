@@ -167,18 +167,18 @@ results.
 
 ### Add Two-Way Shader Graph Editing
 
-- Follow the [Shader Graph plan](docs/plans/shader-graph.md) to edit the same
+- Follow the [Shader Graph plan](docs/plans/shader-graph/index.md) to edit the same
   LÖVE shader in text and graph views in VS Code. Qualify unsaved edits,
   undo and redo, macro inlining, and the existing build and package workflow.
-- Follow the [Shader Graph authoring plan](docs/plans/shader-graph-authoring.md)
+- Follow the [Shader Graph authoring plan](docs/plans/shader-graph/authoring.md)
   to add selection and clipboard workflows, expose parameters, expand reusable
   subgraphs and verify the behavior of each preset against Feather Studio.
   Track Feather workflows, nodes and presets in the
   [implementation checklist](editors/vscode/test/shader-graph-inventory.csv).
 - Finish the open check of the
-  [Shader Graph preview plan](docs/plans/shader-graph-preview.md#m14h--qualify):
+  [Shader Graph preview plan](docs/plans/shader-graph/preview.md#m14h--qualify):
   a real GPU hang, on a spare machine.
-- Follow the [Shader Graph recipes plan](docs/plans/shader-graph-recipes.md) to
+- Follow the [Shader Graph recipes plan](docs/plans/shader-graph/recipes.md) to
   support sprite sheets, hint when a shader ignores `setColor`, and add bloom.
 
 ### Improve Game Console And Runtime Logging
@@ -284,16 +284,16 @@ results rather than maintaining a second parser.
 ### Expand The Framework Beyond 1.0.0
 
 - Follow the [post-1.0 framework plan](docs/plans/framework-beyond-1.0.md),
-  with 2D collision, physics and [prefabs](docs/levels/prefabs.md) implemented
+  with 2D collision, physics and [prefabs](docs/features/levels/prefabs.md) implemented
   locally. Complete release qualification. Weighted navigation and movement
   ranges are available for hex maps in `Hex.search` and for square maps in
   `Grid.search`.
-- Target [headless layout helpers](docs/plans/headless-layout.md) for 1.1 or
+- Target [headless layout helpers](docs/plans/headless-layout/index.md) for 1.1 or
   later. Start with reusable rectangles and measure the cost of cached layouts
   against hand-positioned game interfaces. Games own drawing and interaction.
   General UI widgets are deferred.
 - Shape Scene3D ground from painted height PNGs and place objects over it in
-  LDtk, following the [terrain plan](docs/plans/scene3d-terrain.md).
+  LDtk, following the [terrain plan](docs/plans/scene3d/terrain.md).
 - Measure cheaper Scene3D skinning before any native backend. The
   [native acceleration records](archive/scene3d-native/README.md) found that
   packed vertex uploads cut drawing at 64 animated characters from 5.75 ms to

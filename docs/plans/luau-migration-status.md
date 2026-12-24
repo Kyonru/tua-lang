@@ -16,4 +16,4 @@ out and was accepted as a qualification exception for that revision.
 Local `1.0.0-alpha` packaging and installed Apple silicon qualification
 were replayed at `af0e3a81`.
 
-See [Architecture](../architecture.md) for the current analyzer and compiler.
+See [Architecture](../project/architecture.md) for the current analyzer and compiler.

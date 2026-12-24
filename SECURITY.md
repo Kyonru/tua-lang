@@ -105,7 +105,7 @@ tools installed from the committed npm lockfile.
 
 Published binaries and VSIX files are checksummed and attested but are not
 currently platform code-signed. Verify downloads as described in
-[docs/releases.md](docs/releases.md#verify-a-download).
+[docs/project/releases.md](docs/project/releases.md#verify-a-download).
 
 Routine dependency reports that do not demonstrate a vulnerability in Tua may
 use the bug template. Reports involving a reachable exploit, compromised

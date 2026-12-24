@@ -1,6 +1,6 @@
 # Tua for VS Code: Editor reference
 
-Detailed setup, controls, and settings for the Tua extension. Start with the [extension overview](../README.md) for installation and the feature tour. The [language-server guide](https://kyonru.github.io/tua-lang/lsp/) covers editor commands and semantic features.
+Detailed setup, controls, and settings for the Tua extension. Start with the [extension overview](../README.md) for installation and the feature tour. The [language-server guide](https://kyonru.github.io/tua-lang/tooling/lsp/) covers editor commands and semantic features.
 
 ## Optional Editor Setup
 
@@ -231,7 +231,7 @@ an update interval (100–10,000 ms; default 500 ms). Frequency changes apply li
 restart games for category changes. Unselected categories are not wrapped, and
 selecting no categories skips the shim on the next launch.
 
-See the [Runtime Inspector guide](https://kyonru.github.io/tua-lang/debugging/#live-runtime-inspector)
+See the [Runtime Inspector guide](https://kyonru.github.io/tua-lang/tooling/debugging/#live-runtime-inspector)
 for source navigation, troubleshooting, limits, and development-only behavior.
 
 For performance measurements and reproduction steps, see the
@@ -273,7 +273,7 @@ offers to enable it; start a new run afterward. Restart after moving declaration
 to refresh source locations. Static previews retain their existing preview setting.
 
 For completion, hover, diagnostics, code actions, LOVE APIs, and the complete
-command list, see the [language-server guide](https://kyonru.github.io/tua-lang/lsp/).
+command list, see the [language-server guide](https://kyonru.github.io/tua-lang/tooling/lsp/).
 
 ## Configuration
 

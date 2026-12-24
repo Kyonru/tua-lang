@@ -10,7 +10,7 @@ the smallest set that improves the game's code and editing experience.
 
 ## Before Writing
 
-- Read the relevant focused pages linked from `docs/language.md` and inspect
+- Read the relevant focused pages linked from `docs/features/index.md` and inspect
   matching `examples/features/src/` files. Treat those pages as the current API;
   do not invent helper names from another game framework.
 - Keep native LÖVE and ordinary Lua when a helper adds no useful type,

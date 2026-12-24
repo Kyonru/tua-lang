@@ -35,16 +35,16 @@ platform and jump left into the middle passage.
 
 ## From map to movement
 
-[game.tua](src/game.tua) creates a [Collision](../../../docs/collision/kinematic.md)
+[game.tua](src/game.tua) creates a [Collision](../../../docs/features/collision/kinematic.md)
 world from the IntGrid wall cells. The character starts with its feet at
 `PlayerStart`. Each guard travels from its spawn through the authored
 patrol points and back. Sensor colliders let the player pick up treasures,
 take damage and use teleporters. Each pickup removes its sensor and records
 the placement ID, leaving the imported map intact for the next run.
 
-[main.tua](src/main.tua) polls [named actions](../../../docs/input.md)
+[main.tua](src/main.tua) polls [named actions](../../../docs/features/input.md)
 once per frame and queues jump, dash and portal presses for the next
-[120 Hz tick](../../../docs/fixed-step.md). It saves the aim with the dash
+[120 Hz tick](../../../docs/features/fixed-step.md). It saves the aim with the dash
 press so steering on a later frame cannot redirect the burst.
 
 [movement.tua](src/movement.tua) uses `world:queryRect` to find the floor
@@ -131,7 +131,7 @@ overlap one wall cell.
 Select the PlayerStart instance in LDtk, change its `life` from 3 to 6, and save.
 Run `tua build` and restart `love build`. Hold Tab and hover over the player start to see
 `numbers.life = 6`. Edit the map or manifest to make changes that survive a
-rebuild. See the [level authoring guide](../../../docs/level-authoring.md)
+rebuild. See the [level authoring guide](../../../docs/features/levels/authoring.md)
 for more mapping options. To test the tiles, paint a wall in `Collisions`,
 save in LDtk so it regenerates the auto-tiles, then rebuild and compare
 both views with Tab.

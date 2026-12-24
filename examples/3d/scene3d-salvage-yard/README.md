@@ -37,7 +37,7 @@ scrap. Use the middle entrance to reach the ramp when the narrow covered passage
 gets too tight. If growth would put the ball inside a wall or beam, the scrap
 stays in place so you can try it from a clearer approach.
 
-The game uses [FixedStep](../../../docs/fixed-step.md) for its 120 Hz simulation
+The game uses [FixedStep](../../../docs/features/fixed-step.md) for its 120 Hz simulation
 with a 100 ms frame clamp and up to 12 ticks per update.
 
 ## What the game does
@@ -63,8 +63,8 @@ scrap or restarting a shift keeps the static yard mesh and renderer cached.
 
 The public sphere queries provide hit fractions, normals, overlap clearance and
 placement identities. They support this game loop without runtime changes.
-[Scene3D movement guide](../../../docs/experimental-3d/movement.md) ·
-[API reference](../../../docs/experimental-3d/reference.md#sceneworld)
+[Scene3D movement guide](../../../docs/features/experimental-3d/movement.md) ·
+[API reference](../../../docs/features/experimental-3d/reference.md#sceneworld)
 
 - **Sphere movement.** The API supplies individual queries. Callers own the
   remaining-time loop, separation and contact-budget behavior. A reusable helper

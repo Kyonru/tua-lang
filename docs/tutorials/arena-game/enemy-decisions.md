@@ -195,5 +195,5 @@ Enemy overlap is intentional here—avoidance would be a separate behavior probl
 - Move out of range during attack: the reactive tree switches back to chase or patrol.
 - Stand still until game over, then restart: health is ten and no old attack survives.
 
-See [behavior trees](../../behavior-trees.md), [ECS](../../ecs.md) and
-[state machines](../../state-machines.md) for full contracts. Continue with [sound](sound.md) to add cues, music and volume controls to this same game.
+See [behavior trees](../../features/behavior-trees.md), [ECS](../../features/ecs.md) and
+[state machines](../../features/state-machines.md) for full contracts. Continue with [sound](sound.md) to add cues, music and volume controls to this same game.

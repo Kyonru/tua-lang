@@ -42,8 +42,8 @@ The extension bundles the matching Tua binary. For terminal workflows, download
 the standalone CLI for macOS (Apple silicon or Intel), Linux x64 or Windows x64
 from [GitHub Releases](https://github.com/Kyonru/tua-lang/releases).
 
-See the [installation guide](docs/installation.md), [quickstart](docs/quickstart.md)
-and [Luau learning guide](docs/learn.md).
+See the [installation guide](docs/getting-started/installation.md), [quickstart](docs/getting-started/quickstart.md)
+and [Luau learning guide](docs/getting-started/learn.md).
 
 ### A small game in Luau
 
@@ -87,12 +87,12 @@ and use the LÖVE APIs directly.
 
 | Area | Features |
 | --- | --- |
-| Game lifecycle | [Screens and scenes](docs/screens.md), [typed resources](docs/resources.md), [timers](docs/timers.md), [fixed-step simulation](docs/fixed-step.md) |
-| Gameplay | [Collision and physics](docs/collision/index.md), [motion and IK](docs/motion/index.md), [ECS](docs/ecs.md), [state machines](docs/state-machines.md), [signals](docs/signals.md), [object pooling](docs/object-pooling.md) |
-| Presentation | [Camera](docs/camera.md), [sprites](docs/sprites.md), [tweening](docs/tweening.md), [shader graph](docs/shader-graph/index.md), [audio](docs/audio.md) |
-| Game data | [Typed input](docs/input.md), [stores](docs/stores.md), [save contracts](docs/save-contracts.md), [localization](docs/localization.md) |
-| Content | [Dialogue](docs/dialogue/index.md), [level authoring](docs/level-authoring.md), [prefabs](docs/levels/prefabs.md), [asset pipelines](docs/asset-pipelines.md) |
-| 3D (experimental) | [Scene3D](docs/experimental-3d/index.md), cameras, models, animation and spatial queries |
+| Game lifecycle | [Screens and scenes](docs/features/screens.md), [typed resources](docs/features/resources.md), [timers](docs/features/timers.md), [fixed-step simulation](docs/features/fixed-step.md) |
+| Gameplay | [Collision and physics](docs/features/collision/index.md), [motion and IK](docs/features/motion/index.md), [ECS](docs/features/ecs.md), [state machines](docs/features/state-machines.md), [signals](docs/features/signals.md), [object pooling](docs/features/object-pooling.md) |
+| Presentation | [Camera](docs/features/camera.md), [sprites](docs/features/sprites.md), [tweening](docs/features/tweening.md), [shader graph](docs/features/shader-graph/index.md), [audio](docs/features/audio/index.md) |
+| Game data | [Typed input](docs/features/input.md), [stores](docs/features/stores.md), [save contracts](docs/features/save-contracts.md), [localization](docs/features/localization.md) |
+| Content | [Dialogue](docs/features/dialogue/index.md), [level authoring](docs/features/levels/authoring.md), [prefabs](docs/features/levels/prefabs.md), [asset pipelines](docs/tooling/asset-pipelines/index.md) |
+| 3D (experimental) | [Scene3D](docs/features/experimental-3d/index.md), cameras, models, animation and spatial queries |
 
 Explore the [complete feature guide](docs/features/index.md).
 
@@ -100,17 +100,17 @@ Explore the [complete feature guide](docs/features/index.md).
 
 | Shader Graph | Dialogue |
 | --- | --- |
-| [![Shader graph with connected nodes and a live preview](docs/assets/shader-graph/graph-preview.png)](docs/shader-graph/index.md) | [![Dialogue flow and conversation reader](docs/assets/editor/dialogue-reader.png)](docs/dialogue/index.md) |
+| [![Shader graph with connected nodes and a live preview](docs/assets/shader-graph/graph-preview.png)](docs/features/shader-graph/index.md) | [![Dialogue flow and conversation reader](docs/assets/editor/dialogue-reader.png)](docs/features/dialogue/index.md) |
 | Design GLSL effects with typed connections, reusable subgraphs and live previews. | Author branching conversations, rich text, characters, choices and localization, then playtest them. |
 
 The [VS Code extension](editors/vscode/README.md) also offers source-linked
 asset and module explorers, state-machine graphs, audio workbench, sprite
-previews and [runtime inspection](docs/debugging/inspector.md).
+previews and [runtime inspection](docs/tooling/debugging/inspector.md).
 
-[![Game Console showing a runtime failure with source navigation](docs/assets/editor/game-console-failure.png)](docs/debugging/logs.md)
+[![Game Console showing a runtime failure with source navigation](docs/assets/editor/game-console-failure.png)](docs/tooling/debugging/logging/index.md)
 
-Use the [Game Console](docs/debugging/logs.md) for game output and mapped
-errors, and the [debugging tools](docs/debugging.md) for breakpoints,
+Use the [Game Console](docs/tooling/debugging/logging/index.md) for game output and mapped
+errors, and the [debugging tools](docs/tooling/debugging/index.md) for breakpoints,
 stepping and performance captures.
 
 ## Examples
@@ -134,12 +134,12 @@ from the folder containing `tua.toml`. The example catalog links to project inst
 
 ## Reference and tooling
 
-- [Language](docs/language.md) and [Lua interoperability](docs/lua-interop.md)
-- [CLI](docs/cli.md), [language server](docs/lsp.md), [testing](docs/testing.md)
-  and [packaging](docs/packaging.md)
-- [External API and MCP](docs/external-api-bridge.md) for local, read-only analysis
+- [Language](docs/luau-and-lua/language/index.md) and [Lua interoperability](docs/luau-and-lua/lua-interop/index.md)
+- [CLI](docs/tooling/cli.md), [language server](docs/tooling/lsp/index.md), [testing](docs/tooling/testing.md)
+  and [packaging](docs/tooling/packaging.md)
+- [External API and MCP](docs/tooling/external-api-bridge.md) for local, read-only analysis
   integrations
-- [Releases and compatibility](docs/releases.md) and [changelog](CHANGELOG.md)
+- [Releases and compatibility](docs/project/releases.md) and [changelog](CHANGELOG.md)
 
 ## Development
 

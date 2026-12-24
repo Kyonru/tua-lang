@@ -38,7 +38,7 @@ workload, not a redesigned difficulty curve. The eight-bullet cap remains unchan
 Open the chapter 8 checkpoint folder in a trusted VS Code workspace. In
 **Tua → Runtime Inspector**, click **Enable Runtime Inspection** and start a new
 game with **Tua: Run LOVE Project**. For setup and connection details, see
-[Enable and connect](../../debugging/inspector.md#enable-and-connect). Inspect these objects:
+[Enable and connect](../../tooling/debugging/inspector.md#enable-and-connect). Inspect these objects:
 
 - The ECS world: are enemies still alive, with the components you expect?
 - The state machine: is the game playing, paused or already over?
@@ -78,7 +78,7 @@ Collision math accounts for few leaf samples in this workload. That does not est
 which system dominates every wave or every machine.
 
 The profiler runs through Tua's temporary launcher. Ordinary builds and packaged games
-contain no profiler branch. Use [Debugging](../../debugging/profiling.md#capture-love-performance)
+contain no profiler branch. Use [Debugging](../../tooling/debugging/profiling.md#capture-love-performance)
 for capture navigation, source links, optional flame charts and exports.
 
 ## 3. Reproduce the workload without instrumentation
@@ -144,7 +144,7 @@ outcomes are required even when a timing result looks favorable.
 ## 5. Keep an unfavorable result useful
 
 The recorded comparison predates the final checkpoint’s migration to
-[FixedStep](../../fixed-step.md). That migration preserves the simulation
+[FixedStep](../../features/fixed-step.md). That migration preserves the simulation
 outcomes and uses the same 120 Hz rate and 250 ms catch-up limit.
 
 The candidate removed a full query and its callback allocation per simulation tick.

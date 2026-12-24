@@ -3,7 +3,7 @@
 The previous Tua contract infers an object's payload from `options.create` and
 uses that contract for unannotated `reset` and `dispose` siblings. The adopted
 Luau implementation must preserve this, not just the return type of
-`pool:acquire()`. See [object pooling](../../../../docs/object-pooling.md).
+`pool:acquire()`. See [object pooling](../../../../docs/features/object-pooling.md).
 
 ## Rejected and qualified alternatives
 

@@ -44,7 +44,7 @@ workspace folder:
 
 The shared character module defines editor accent colors. Open **Flow → Edit
 graph** to arrange sections, edit source-backed routes, or change character
-colors. See [preview behavior and limits](../../../docs/dialogue/editor.md#preview-the-authored-conversation).
+colors. See [preview behavior and limits](../../../docs/features/dialogue/editor.md#preview-the-authored-conversation).
 
 ## Seven presentations, one conversation
 

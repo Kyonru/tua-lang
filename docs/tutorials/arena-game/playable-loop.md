@@ -112,7 +112,7 @@ local controls = input({
 ```
 
 Pair entries are ordered left, right, up, down. Forward both keyboard
-callbacks to [catch short taps](../../input.md#catch-short-keyboard-taps).
+callbacks to [catch short taps](../../features/input.md#catch-short-keyboard-taps).
 Call `controls:update()` on **every update**, even when the session is paused
 or unfocused, so a menu press cannot carry over into gameplay.
 
@@ -222,7 +222,7 @@ or resource per restart, so repeated restarts do not accumulate subscriptions or
 If a sprite fails to load, rebuild and launch `love build`, not `love src`. If it stays
 idle, check bindings and focus. If HUD text moves, draw it outside `camera:draw`.
 If restart speeds up an animation, check that old tween groups or callbacks are no
-longer being updated. The [state-machine preview](../../state-machines.md#preview-the-graph)
+longer being updated. The [state-machine preview](../../features/state-machines.md#preview-the-graph)
 shows authored routes; live state still belongs to the running session.
 
 Use the [playable character example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/playable-character)
@@ -230,6 +230,6 @@ to practice movement, sprite animation, and camera follow in a small project. Th
 [pause and input example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/pause-input)
 shows how a menu can keep animating while gameplay is paused.
 
-See [input](../../input.md), [sprites](../../sprites.md), [camera](../../camera.md)
-and [state machines](../../state-machines.md) for complete APIs. Continue with [combat and waves](combat-waves.md), extending this checkpoint
+See [input](../../features/input.md), [sprites](../../features/sprites.md), [camera](../../features/camera.md)
+and [state machines](../../features/state-machines.md) for complete APIs. Continue with [combat and waves](combat-waves.md), extending this checkpoint
 with weapons and enemies rather than starting an unrelated example.

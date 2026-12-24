@@ -197,7 +197,7 @@ The camera follows the player, so move to reveal enemies outside the view or beh
 the HUD. Smaller windows show less of the world; HUD strips keep labels legible.
 There is no collision with scenery or automatic difficulty scaling.
 
-See [ECS](../../ecs.md), [pooling](../../object-pooling.md),
-[tweening](../../tweening.md) and [camera](../../camera.md) for full contracts.
+See [ECS](../../features/ecs.md), [pooling](../../features/object-pooling.md),
+[tweening](../../features/tweening.md) and [camera](../../features/camera.md) for full contracts.
 Continue with [enemy decisions](enemy-decisions.md) to add movement, attacks and
 game over to this same game.

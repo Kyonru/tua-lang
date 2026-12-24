@@ -5,10 +5,10 @@ configuration, CLI, editor, LOVE, asset, and troubleshooting questions:
 
 <https://kyonru.github.io/tua-lang/>
 
-Useful references include the [installation guide](docs/installation.md),
-[CLI reference](docs/cli.md), [language guide](docs/language.md),
-[language-server guide](docs/lsp.md), [troubleshooting](docs/troubleshooting.md),
-and [examples guide](docs/examples.md).
+Useful references include the [installation guide](docs/getting-started/installation.md),
+[CLI reference](docs/tooling/cli.md), [language guide](docs/luau-and-lua/language/index.md),
+[language-server guide](docs/tooling/lsp/index.md), [troubleshooting](docs/getting-started/troubleshooting.md),
+and [examples guide](docs/getting-started/examples.md).
 
 ## Ask For Help
 

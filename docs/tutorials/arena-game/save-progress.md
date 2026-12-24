@@ -180,7 +180,7 @@ A successful reset returns preferences to defaults and removes the resume bounda
 
 The dual-copy protocol detects accidental corruption. It does not provide cloud
 conflict resolution, multi-process coordination or guaranteed power-loss durability.
-See [Typed Save Contracts](../../save-contracts.md) for the full contract and limits.
+See [Typed Save Contracts](../../features/save-contracts.md) for the full contract and limits.
 
 ## Try it
 

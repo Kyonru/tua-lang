@@ -13,7 +13,7 @@ const releaseFiles = [
   "Cargo.lock",
   "fuzz/Cargo.lock",
   "CHANGELOG.md",
-  "docs/releases.md",
+  "docs/project/releases.md",
   "editors/vscode/package.json",
   "editors/vscode/package-lock.json",
 ];
@@ -107,7 +107,7 @@ function releasedChangelog(contents, currentVersion, nextVersion, date) {
 function synchronizedReleaseDocs(contents, currentVersion, nextVersion) {
   const currentName = `tua-${currentVersion}-`;
   if (!contents.includes(currentName)) {
-    throw new Error(`docs/releases.md contains no ${currentVersion} artifact example`);
+    throw new Error(`docs/project/releases.md contains no ${currentVersion} artifact example`);
   }
   return contents.replaceAll(currentName, `tua-${nextVersion}-`);
 }
@@ -133,7 +133,7 @@ function assertPreparedRelease(changelog, releaseDocs, version) {
     throw new Error(`CHANGELOG.md ${version} comparison links are incomplete`);
   }
   if (!releaseDocs.includes(`tua-${version}-`)) {
-    throw new Error(`docs/releases.md contains no ${version} artifact example`);
+    throw new Error(`docs/project/releases.md contains no ${version} artifact example`);
   }
 }
 
@@ -242,7 +242,7 @@ function main(args = process.argv.slice(2)) {
     }),
   );
   if (nextVersion === currentVersion) {
-    assertPreparedRelease(files["CHANGELOG.md"], files["docs/releases.md"], nextVersion);
+    assertPreparedRelease(files["CHANGELOG.md"], files["docs/project/releases.md"], nextVersion);
     run(process.execPath, ["scripts/sync-version.js", "--check"]);
     run("make", ["ci-check"]);
     verifyReleaseNotes(nextVersion);
@@ -261,8 +261,8 @@ function main(args = process.argv.slice(2)) {
       nextVersion,
       date,
     ),
-    "docs/releases.md": synchronizedReleaseDocs(
-      files["docs/releases.md"],
+    "docs/project/releases.md": synchronizedReleaseDocs(
+      files["docs/project/releases.md"],
       currentVersion,
       nextVersion,
     ),

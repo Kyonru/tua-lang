@@ -9,7 +9,7 @@ for runnable examples, verification, videos, consuming-game integration and meas
 limits. The original design baseline was `46a70a89` / `2e179341`; those historical
 versions do not identify the current development compiler or an assigned release.
 
-The [dialogue guide](../dialogue/index.md) documents current behavior. Historical
+The [dialogue guide](../features/dialogue/index.md) documents current behavior. Historical
 implementation and verification checkpoints are preserved at the end of this
 file; their old “pending” and branch-status statements are not the current backlog.
 
@@ -22,7 +22,7 @@ are implemented and qualified.
 The following six workstreams are the agreed scope, informed by
 the comparison with Yarn Spinner's authoring workflow. Delivery is incremental;
 only checked items are implemented and qualified. The current feature contract
-remains in the [dialogue editor guide](../dialogue/editor.md).
+remains in the [dialogue editor guide](../features/dialogue/editor.md).
 
 ### A1 — Text authoring
 
@@ -314,7 +314,7 @@ fallback ownership, and a combined insertion at the end of a file.
 - [x] Create and edit terminal, wait, conditional branch and host-action
   sections, including both action outcomes and a branch's true/false routes.
   Use only combinations supported by the
-  [flow dialect](../dialogue/syntax/flow.md). Write has a section composer and
+  [flow dialect](../features/dialogue/syntax/flow.md). Write has a section composer and
   editable control forms. Proposals use the actual typed checker in an isolated
   analysis host and retain action identities and source comments.
 - [x] Edit choice visibility, availability, disabled explanations and
@@ -361,7 +361,7 @@ Invalid or incomplete drafts display their issues and remain editable.
   before applying changes. Existing font controls display inherited fonts.
 - [x] Set utterance timing, speech mode, voice and expression from the
   selected line. Reuse existing character and audio definitions;
-  see [characters and audio](../dialogue/characters-and-audio.md).
+  see [characters and audio](../features/dialogue/characters-and-audio.md).
 
 The native authoring replay edits two conversations using a shared cast and
 voice cue, auditions recordings, reuses a locale-specific recording across
@@ -549,11 +549,11 @@ character queries exist; the remaining capabilities are explicitly listed in M9.
 
 | Existing feature | Reuse or integration work |
 | --- | --- |
-| [Localization](../localization.md) | Catalog index, `%{name}` placeholders, locale/fallback rules, diagnostics and Localization Explorer. Connect dialogue IDs; do not build another localization runtime. |
-| [Signals](../signals.md) | Investigate existing declared-event schema and imported payload inference for dialogue event contracts. Do not force every host to use a signal bus. |
-| [Audio](../audio.md) | Optional voice adapter over `audioSystem` or raw host audio. Keep subtitle and voice locale/fallback selection explicit. |
-| [Sprites](../sprites.md) | Optional expression/animation adapter over `spriteSheet`, with per-player animation ownership. Core retains asset identifiers, not GPU objects. |
-| [Typed saves](../save-contracts.md) | A JSON-shaped dialogue checkpoint and optional `Save` recipe. Core checkpoint export/import remains independent of LÖVE and disk. |
+| [Localization](../features/localization.md) | Catalog index, `%{name}` placeholders, locale/fallback rules, diagnostics and Localization Explorer. Connect dialogue IDs; do not build another localization runtime. |
+| [Signals](../features/signals.md) | Investigate existing declared-event schema and imported payload inference for dialogue event contracts. Do not force every host to use a signal bus. |
+| [Audio](../features/audio/index.md) | Optional voice adapter over `audioSystem` or raw host audio. Keep subtitle and voice locale/fallback selection explicit. |
+| [Sprites](../features/sprites.md) | Optional expression/animation adapter over `spriteSheet`, with per-player animation ownership. Core retains asset identifiers, not GPU objects. |
+| [Typed saves](../features/save-contracts.md) | A JSON-shaped dialogue checkpoint and optional `Save` recipe. Core checkpoint export/import remains independent of LÖVE and disk. |
 | Existing build/watch/editor infrastructure | Source maps, module invalidation, unsaved overlays, rename edits, diagnostics, cache and last-valid output. |
 
 ## Implementation sequence
@@ -653,7 +653,7 @@ clearly incomplete translation to demonstrate coverage diagnostics.
 ### M1 completion record
 
 Implemented in `e773bec4`, with measured allocation cleanup in `370d0725`.
-The [dialogue guide](../dialogue/localization.md#localize-lines-choices-and-character-names)
+The [dialogue guide](../features/dialogue/localization.md#localize-lines-choices-and-character-names)
 and [English/French example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/localization)
 cover source fallback, scalar/plural placeholders, shared character names,
 independent locales, no-replay presentation refresh and schema compatibility.
@@ -699,7 +699,7 @@ retains inspection state, and disposal clears retained data and validators.
 
 Context-bound assets emit schema two; existing documents remain compatible.
 Shared editor analysis supplies diagnostics, completion, hover and declaration
-navigation. See the [context guide](../dialogue/conditions.md#typed-context-and-conversation-locals),
+navigation. See the [context guide](../features/dialogue/conditions.md#typed-context-and-conversation-locals),
 [runnable example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/context),
 and [M2 validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M2.md).
 The record preserves a narrower nested-shape generic inference/formatter follow-up;
@@ -737,7 +737,7 @@ stop with an inspectable fault and require explicit recovery.
 
 Conditional assets use schema three; legacy/schema-one/schema-two playback remains
 supported. Limits and optional-value semantics are documented in the
-[condition guide](../dialogue/conditions.md#conditions-branches-and-available-choices). The
+[condition guide](../features/dialogue/conditions.md#conditions-branches-and-available-choices). The
 [example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/conditions)
 and [M3 validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M3.md)
 cover emitted Lua, imported typing, stale UI, failure atomicity and native LÖVE with
@@ -1225,7 +1225,7 @@ limits are documented rather than claimed as implemented.
   overflow, channel priority and interruption policy. Keep queue policy in the host.
 - [x] Maintain a headless counterpart and explain small adoption paths, rather
   than requiring every game to adopt every showcase feature.
-- [x] Update `docs/dialogue.md`, the example README and relevant existing feature
+- [x] Update `docs/features/dialogue/index.md`, the example README and relevant existing feature
   pages. Update `docs/llms.txt` and regenerate the embedded contract when APIs change;
   add changelog entries and accurate feature-example/navigation links.
 - [x] After upstream APIs pass, integrate the relevant adapters in the zombie game
@@ -1405,7 +1405,7 @@ Lua has per-line source provenance. Unknown constructs and incomplete flow fail
 with TL5012 rather than producing partial output. Input uses the shared source
 size limit and parsing never evaluates project code.
 
-`docs/dialogue.md` owns the subset contract, including whitespace and escaping.
+`docs/features/dialogue/syntax/index.md` owns the subset contract, including whitespace and escaping.
 `examples/dialogue/intro.tdialogue` and the Rust `dialogue_compile` development
 harness exercise the frontend; `asset_host.lua` feeds its output into the existing
 player. They do not claim automatic asset discovery. The example remains outside

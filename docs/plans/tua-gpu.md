@@ -11,7 +11,7 @@ examples below are design sketches.
 
 [YotsubaShader](https://github.com/KMemphis/YotsubaShader) inspires the
 separation of shader authoring, target generation and typed game bindings.
-Start with one target and keep [handwritten GLSL](../shaders.md) available
+Start with one target and keep [handwritten GLSL](../tooling/shaders.md) available
 alongside Luau shaders in the same project.
 
 ## Author a wave effect
@@ -79,7 +79,7 @@ even before a build. Keep the native `Shader` accessible for ordinary drawing.
 
 - Recognize a top-level return of the built-in `GPU.fragment` by its resolved
   identity in either `.tua` or `.luau`. Leave a project's own `GPU` table alone.
-  Use the [shared Luau frontend](../architecture.md) and generated definitions
+  Use the [shared Luau frontend](../project/architecture.md) and generated definitions
   for pixel inputs, vector types, operators and intrinsic functions.
 - In `tua-core`, validate the reachable shader code and lower it into a typed
   intermediate representation (IR). Keep source ranges for operations,
@@ -94,7 +94,7 @@ even before a build. Keep the native `Shader` accessible for ordinary drawing.
 - Let `tua-cli` write generated shader assets and Lua modules under the build
   root. Reject output collisions with authored assets. Emit no shader callback
   into game Lua and add no runtime dependency to projects without GPU modules.
-- Reuse the existing [shader validation and editor workflow](../lsp/shaders.md).
+- Reuse the existing [shader validation and editor workflow](../tooling/lsp/shaders.md).
   Map validator errors through generated GLSL to the original Luau ranges.
   Keep validation processes in the CLI, stale-result rejection in the LSP and
   presentation in VS Code.
@@ -128,13 +128,13 @@ even before a build. Keep the native `Shader` accessible for ordinary drawing.
   uniforms in `tua check` and unsaved editor buffers. Verify completion, hover
   and navigation to the original field, including through imported modules.
 - [ ] Map a validation failure inside a shared helper back to its file and
-  line. Reuse [ShaderScan](../shaders.md#reload-a-shader-during-development)
+  line. Reuse [ShaderScan](../tooling/shaders.md#reload-a-shader-during-development)
   for development reloads. Preserve the last working shader on failure,
   restore compatible uniforms on success and test the packaged game.
 
 ### G4 · Inspect the effect in the editor
 
-- [ ] Show generated GLSL and a read-only [Shader Graph](../shader-graph/index.md)
+- [ ] Show generated GLSL and a read-only [Shader Graph](../features/shader-graph/index.md)
   with navigation to Luau. Keep Luau authoritative and preserve existing
   graph editing for handwritten GLSL.
 - [ ] Preview the wave with adjustable uniforms using the existing preview

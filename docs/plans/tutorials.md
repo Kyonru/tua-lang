@@ -186,7 +186,7 @@ explicit follow-ups, not invented APIs embedded in prose.
 
 ## M1 — Your first playable character
 
-References: [input](../input.md), [sprites](../sprites.md), [camera](../camera.md).
+References: [input](../features/input.md), [sprites](../features/sprites.md), [camera](../features/camera.md).
 
 - [x] Move a visible character using typed input and delta time.
 - [x] Add idle/walk animation with a small bundled sprite sheet.
@@ -200,7 +200,7 @@ fixed while the camera moves. Capture a native movement replay.
 
 ## M2 — A pause menu and game flow
 
-References: [state machines](../state-machines.md), [input](../input.md).
+References: [state machines](../features/state-machines.md), [input](../features/input.md).
 
 - [x] Build title → playing → paused → playing transitions and a restart action.
 - [x] Make one state own each input action; distinguish UI and gameplay updates.
@@ -213,7 +213,7 @@ one transition; repeated pause/resume/restart does not duplicate entities or cal
 
 ## M3 — Save and resume a run
 
-Reference: [typed save contracts](../save-contracts.md).
+Reference: [typed save contracts](../features/save-contracts.md).
 
 - [x] Start with a small progress record and explicit save/load controls.
 - [x] Define validation, defaults and user-visible outcomes for absent or invalid saves.
@@ -228,7 +228,7 @@ and never overwrite real user/game data. Keep inventory transaction recovery opt
 
 ## M4 — A wave of enemies
 
-References: [ECS](../ecs.md), [object pooling](../object-pooling.md).
+References: [ECS](../features/ecs.md), [object pooling](../features/object-pooling.md).
 
 - [x] Define position, movement and health components and create a small wave.
 - [x] Update through queries; remove defeated entities through ECS lifecycle APIs.
@@ -243,8 +243,8 @@ pooling is not presented as a second enemy registry or an automatic speedup.
 
 ## M5 — A weapon that feels responsive
 
-References: [pooling](../object-pooling.md), [tweening](../tweening.md),
-[camera](../camera.md).
+References: [pooling](../features/object-pooling.md), [tweening](../features/tweening.md),
+[camera](../features/camera.md).
 
 - [x] Fire a projectile with explicit cadence, movement, lifetime and simple hit handling.
 - [x] Add bounded projectile reuse and a clear exhaustion policy.
@@ -259,7 +259,7 @@ Feedback settings must not change damage or hit outcomes.
 
 ## M6 — Bring a scene to life with audio
 
-Reference: [audio](../audio.md).
+Reference: [audio](../features/audio/index.md).
 
 - [x] Play one effect through a cue and one music track through its intended bus.
 - [x] Add separate music/effects volume controls and demonstrate a scene transition.
@@ -273,7 +273,7 @@ fake backend and playback in native LÖVE; do not call silent video an audio che
 
 ## M7 — Your first shader effect
 
-Reference: [shaders](../shaders.md).
+Reference: [shaders](../tooling/shaders.md).
 
 - [x] Start with a hit flash on one object and split shader source into supported files.
 - [x] Show typed loading, uniforms and the boundary of the effect's draw scope.
@@ -288,7 +288,7 @@ nonblocking. Water is a later experiment, not a second required tutorial project
 
 ## M8 — Enemies that make decisions
 
-References: [behavior trees](../behavior-trees.md), [ECS](../ecs.md).
+References: [behavior trees](../features/behavior-trees.md), [ECS](../features/ecs.md).
 
 - [x] Implement patrol, detect, chase and attack with a small typed actor context.
 - [x] Explain condition evaluation, running/success/failure results and cancellation.
@@ -302,7 +302,7 @@ context fields are rejected where current tooling promises that support.
 
 ## M9 — Translate a small game
 
-References: [localization](../localization.md), [dialogue](../dialogue/index.md).
+References: [localization](../features/localization.md), [dialogue](../features/dialogue/index.md).
 
 - [x] Begin with a small menu and one short conversation in the source language.
 - [x] Add typed catalog keys, interpolation and a second locale.
@@ -317,7 +317,7 @@ scripts/fonts and fallback behavior; keep speech localization optional.
 
 ## M10 — Find and fix a slow frame
 
-Reference: [debugging and profiling](../debugging.md).
+Reference: [debugging and profiling](../tooling/debugging/index.md).
 
 - [x] Build a bounded, adjustable workload with fixed seed and reproducible input.
 - [x] Demonstrate the inspector for state and profiler for measured hot paths.
@@ -407,7 +407,7 @@ that all ten future compositions have passed runtime qualification.
 | M7 | New `examples/tutorials/first-shader` | `features/src/shaders.tua`, `shader_preload.tua` | Authored GLSL; existing `ShaderScan` setup/preload callbacks |
 | M8 | New `examples/tutorials/enemy-decisions` | `features/src/behavior_tree.tua`, `behavior_tree_ecs.tua` | Primitives; tree definition versus per-actor runner, context checking |
 | M9 | New `examples/tutorials/translate-a-game` | `features/src/localization.tua`, `examples/dialogue/localization` | Plain catalogs and built-in font for selected Latin locales; opt-in i18n |
-| M10 | New `examples/tutorials/slow-frame` | Existing profiler workflow in `docs/debugging.md` | Primitives; workload bounds, no second profiler or timing thresholds |
+| M10 | New `examples/tutorials/slow-frame` | Existing profiler workflow in `docs/tooling/debugging/index.md` | Primitives; workload bounds, no second profiler or timing thresholds |
 
 For each owning example, run `tua fmt --check`, explicit formatting checks for
 its Lua harness, `tua check`, and `tua build` inside that directory. Use

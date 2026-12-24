@@ -24,7 +24,7 @@ Local development uses:
 - Lua and LOVE only for the optional runtime checks that need them.
 
 Prepare the pinned Luau archives using the
-[source build instructions](docs/installation.md#build-the-cli-from-source).
+[source build instructions](docs/getting-started/installation.md#build-the-cli-from-source).
 Then build the CLI and install the extension’s locked dependencies from the
 repository root:
 
@@ -70,8 +70,12 @@ preview after editing navigation. Its output stays under `target/docs-preview/`.
 While previewing, run `python3 scripts/check-doc-navigation.py --preview` to
 check plan routes, icons, overview links and search entries.
 
-In `zensical.toml`, each navigation group starts with a page named
-**Overview**. Every page in navigation declares an `icon` in its Markdown
+Match the folder structure under `docs/` to the navigation in `zensical.toml`
+and `docs_support/plans-nav.toml`. Each group starts with **Overview** in
+its own `index.md`. Keep its pages in that folder and give each subgroup
+a subfolder. When moving published pages, add their old paths to
+`project.plugins.redirects.redirect_maps` in `zensical.toml`.
+Every page in navigation declares an `icon` in its Markdown
 front matter. The section title opens its overview and the arrow expands its
 children. `make docs-build` checks both the configuration and the rendered
 sidebar, including icons and landing links.
@@ -121,7 +125,7 @@ cargo install cargo-audit --locked --version 0.22.2
 Run `make diff-check` before submitting. `make extension-test` launches a VS
 Code Extension Development Host and may download a matching test build of VS
 Code. The generated LOVE catalog has its own pinned-source check; see
-`make help` and `docs/installation.md` for its prerequisites.
+`make help` and `docs/getting-started/installation.md` for its prerequisites.
 
 ## Generated Files
 

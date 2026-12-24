@@ -51,7 +51,7 @@ test.
   rather than `examples/tutorials/enemy-wave`.
 - [x] Record what the prototype removed, and choose a helper or a documented
   pattern to start with. The [result](#f0-prototype-result) chose a helper:
-  [`Scope`](../scope.md) shipped, each `Screens` visit owns one, and F3 confirmed shared asset
+  [`Scope`](../features/scope.md) shipped, each `Screens` visit owns one, and F3 confirmed shared asset
   ownership.
 - [x] Prototype `FixedStep` in a copy of `examples/3d/scene3d-salvage-yard`.
   The native before/after route replays matched, including delivery and restart.
@@ -87,7 +87,7 @@ The acceptance notes below list only what each milestone adds to that.
 
 New built-in names must not break existing games. A typed project can assign
 `Timer = require("hump.timer")` today, and must still build when `Timer` becomes
-a built-in. The [module guide](../lua-interop/modules.md#project-globals)
+a built-in. The [module guide](../luau-and-lua/lua-interop/modules.md#project-globals)
 describes the rule: the project's own global is used in every file.
 
 - [x] Make a project's own global win for every built-in name, with a regression
@@ -108,16 +108,16 @@ Scene3D, such as `Screens`. The other proposed names are `Scope`, `Timer`,
 
 | New part | Existing helper | How they relate |
 | --- | --- | --- |
-| Scenes | [State machines](../state-machines.md) | A state machine names states and the events between them. A scene stack owns what each screen draws, updates and cleans up. Keep a state machine for flow inside one scene, or for a small game with one screen flow. |
-| Timers | [Tween](../tweening.md) `:delay` and `:after` | Use Tween to change numbers over time. Use a timer to call a function later. |
-| Timers | [HUMP timers](../lua-interop/migration.md#keep-existing-timers-and-engine-services) | Games that use HUMP keep it. Tua already types that library. |
-| Resource preloading | [ShaderScan preloading](../shaders.md#preload-shaders-for-a-loading-screen) | Shaders keep loading through ShaderScan. A loading screen shows one progress value for both. |
-| Resource preloading | [Bounded queues](../bounded-queues.md) | Try a bounded queue first: set its capacity to the number of assets, and drain one at a time until the frame's time is spent. |
-| Fixed step | [Input](../input.md) and [input replay](../debugging/profiling.md#record-and-replay-input) | Input is still polled once per frame. FixedStep buffers an edge until the next tick. |
+| Scenes | [State machines](../features/state-machines.md) | A state machine names states and the events between them. A scene stack owns what each screen draws, updates and cleans up. Keep a state machine for flow inside one scene, or for a small game with one screen flow. |
+| Timers | [Tween](../features/tweening.md) `:delay` and `:after` | Use Tween to change numbers over time. Use a timer to call a function later. |
+| Timers | [HUMP timers](../luau-and-lua/lua-interop/migration.md#keep-existing-timers-and-engine-services) | Games that use HUMP keep it. Tua already types that library. |
+| Resource preloading | [ShaderScan preloading](../tooling/shaders.md#preload-shaders-for-a-loading-screen) | Shaders keep loading through ShaderScan. A loading screen shows one progress value for both. |
+| Resource preloading | [Bounded queues](../features/data-structures/bounded-queues.md) | Try a bounded queue first: set its capacity to the number of assets, and drain one at a time until the frame's time is spent. |
+| Fixed step | [Input](../features/input.md) and [input replay](../tooling/debugging/profiling.md#record-and-replay-input) | Input is still polled once per frame. FixedStep buffers an edge until the next tick. |
 
 ## F0 · Cleanup scopes {#f0-cleanup-scopes}
 
-**Shipped.** [`Scope`](../scope.md) is available, and each `Screens` visit owns
+**Shipped.** [`Scope`](../features/scope.md) is available, and each `Screens` visit owns
 one. F3 confirms the same choice for shared assets: each scope holds its own view.
 
 Leaving a screen means stopping everything it started. Each helper already has a
@@ -238,7 +238,7 @@ assets. The prototype calls the method `add`; the built-in should call it
 
 ### Shipped
 
-[`Scope`](../scope.md) follows the decisions above. Its cleanup type is
+[`Scope`](../features/scope.md) follows the decisions above. Its cleanup type is
 `() -> ...any`, and a child closed early leaves its parent. Each `Screens` visit
 owns a scope that its stack closes. `visit:child()` returns a `Scope` for code
 that takes one, and a visit has no `close`, so a screen cannot end its own
@@ -255,15 +255,15 @@ so the runtime keeps a separate list.
 ## F1 · Scenes {#f1-scenes-and-lifecycle}
 
 **Implementation in progress.** The `Screens` runtime, native Luau contract,
-[guide](../screens.md) and `examples/framework/screens` are available. Each visit owns an
-F0 [`Scope`](../scope.md) that its stack closes.
+[guide](../features/screens.md) and `examples/framework/screens` are available. Each visit owns an
+F0 [`Scope`](../features/scope.md) that its stack closes.
 
 Hook order supports both choices. By default, `switch` and `reset` enter the
 next screen before the current one leaves, so a failed entry keeps the current
 screen. A screen with `leaveFirst = true` leaves and cleans up first, for a
 large level or a timer group the next screen also uses; a failed entry then
 resumes the screen below or empties the stack. See
-[Leave before the next screen enters](../screens.md#leave-before-the-next-screen-enters).
+[Leave before the next screen enters](../features/screens.md#leave-before-the-next-screen-enters).
 
 Two decisions are still open:
 
@@ -345,7 +345,7 @@ automatically can be an option, but not a requirement.
 - Paused time is never added up and replayed on resume.
 - The game controls scene audio using the existing audio bus pause and resume
   operations from its lifecycle hooks, as the
-  [Screens guide](../screens.md#lifecycle-and-cleanup) shows.
+  [Screens guide](../features/screens.md#lifecycle-and-cleanup) shows.
 
 ### Hot reload
 
@@ -353,16 +353,16 @@ automatically can be an option, but not a requirement.
 that table and looks up hooks on every call, so an edited scene continues its
 current visit without running `enter` again.
 `scripts/verify-framework-reload.py` checks this in stock LÖVE.
-The [Screens guide](../screens.md) explains the behavior of factory-created
+The [Screens guide](../features/screens.md) explains the behavior of factory-created
 scenes and private local state.
 
 ### Saves
 
 Save plain data, such as the level name and score, through
-[save contracts](../save-contracts.md). To load a game, read that data and switch
+[save contracts](../features/save-contracts.md). To load a game, read that data and switch
 to the right scene with it. Do not save the stack itself.
 
-The [Screens guide](../screens.md#hook-order-and-failure-recovery) documents
+The [Screens guide](../features/screens.md#hook-order-and-failure-recovery) documents
 hook order, failure recovery, duplicate visits, transition requests and final
 cleanup. The example implements four game-owned transition effects with captured
 screen images.
@@ -381,7 +381,7 @@ machine. It has one screen flow and says that it needs no scene framework.
 **Reference:** [HUMP Timer](https://hump.readthedocs.io/en/latest/timer.html).
 
 **Implemented — initial qualification complete.** The `Timer` runtime and
-native Luau contract are available. See the [Timers guide](../timers.md) and
+native Luau contract are available. See the [Timers guide](../features/timers.md) and
 `examples/framework/timers` for the supported API and gameplay example. The scheduler
 uses independent groups and integrates with scene-owned cleanup through the
 existing `visit:defer` and `Scope` APIs.
@@ -452,7 +452,7 @@ qualification remain separate release work.
 
 ## F3 · Typed resources {#f3-typed-resources}
 
-**Implemented.** See the [typed resources guide](../resources.md) and
+**Implemented.** See the [typed resources guide](../features/resources.md) and
 `examples/framework/resources` for the initial API, including typed directory access,
 scope ownership, incremental loading, transactional resource replacement and
 a sampled Runtime Inspector category. The compiler uses the captured source
@@ -487,8 +487,8 @@ for typed asset trees, and [libGDX AssetManager](https://libgdx.com/wiki/managin
 for sharing and loading queues.
 
 The compiler derives the directory types from its
-[asset index](../language/love.md), including supported resources produced
-under the source root by [asset pipelines](../asset-pipelines.md).
+[asset index](../luau-and-lua/language/love.md), including supported resources produced
+under the source root by [asset pipelines](../tooling/asset-pipelines/index.md).
 
 ```luau
 local assets = Assets.new("assets")
@@ -509,14 +509,14 @@ The implementation provides three parts.
   retries and the slowest load. A time budget limits work between individual
   resource loads.
 
-[Hot reload](../hot-reload.md) preserves working resources after an invalid
+[Hot reload](../tooling/hot-reload.md) preserves working resources after an invalid
 edit. A successful replacement increments the manager revision so game code
-can retrieve the new handles. The [Runtime Inspector](../debugging/inspector.md)
+can retrieve the new handles. The [Runtime Inspector](../tooling/debugging/inspector.md)
 shows sampled loaded resources and their owners.
 
 ## F4 · Fixed-step simulation {#f4-fixed-step-simulation}
 
-**Implemented.** The [fixed-step simulation guide](../fixed-step.md)
+**Implemented.** The [fixed-step simulation guide](../features/fixed-step.md)
 documents the optional runtime. The runnable `examples/framework/fixed-step` has
 two drawing lanes so the latest tick and interpolated pose can be compared.
 
@@ -587,7 +587,7 @@ clock bookkeeping; these microbenchmarks do not measure rendered game FPS.
 - [x] Play that game through repeated restarts, scene changes and level loads, and
   check that nothing is left behind.
 - [x] Replace the "Before 1.0" part of the
-  [compatibility policy](../releases.md#compatibility-policy). Cover the language,
+  [compatibility policy](../project/releases.md#compatibility-policy). Cover the language,
   helper APIs, configuration, save files and matching tool versions. Say which
   features stay experimental, and keep the upgrade instructions.
 - [x] Check the compiler, formatter, language server, source maps, logs, profiler,
@@ -599,12 +599,12 @@ clock bookkeeping; these microbenchmarks do not measure rendered game FPS.
 - [x] Publish guides, examples, measurements and editor screenshots. Check their
   links and navigation, and that search finds them.
 
-Follow the [release process](../releases.md) and the
-[verification guide](../architecture.md#verification).
+Follow the [release process](../project/releases.md) and the
+[verification guide](../project/architecture.md#verification).
 
 ### Local integration evidence
 
-[Beacon Run](../examples.md#beacon-run) combines the five new helpers with
+[Beacon Run](../getting-started/examples.md#beacon-run) combines the five new helpers with
 audio, branching dialogue and versioned saves. `examples/framework/starter` demonstrates
 named input and fixed-step movement, and `examples/framework/framework-lua` imports the helpers from
 ordinary Lua. `make framework-check` builds all three from fresh source copies.
@@ -626,7 +626,7 @@ These single samples are useful integration evidence. They do not establish
 latency percentiles or gameplay performance.
 
 Beacon Run also passed a 64-frame native replay during release qualification.
-The current [examples guide](../examples.md#beacon-run) uses a longer replay
+The current [examples guide](../getting-started/examples.md#beacon-run) uses a longer replay
 that collects cells and stuns a drone before pausing.
 
 The installed Apple silicon VSIX passed the adopted-project integration suite
@@ -666,6 +666,6 @@ Windows and full native Intel macOS editor coverage remain open follow-up work.
 
 The [post-1.0 roadmap](framework-beyond-1.0.md) starts with collision and prefabs,
 followed by layout helpers and other optional areas. General UI widgets are not
-planned. [Virtual resolution and layers](../shove.md) already support games that
-draw their own interface. The [experimental 3D roadmap](3d-support.md) continues
+planned. [Virtual resolution and layers](../features/shove.md) already support games that
+draw their own interface. The [experimental 3D roadmap](scene3d/index.md) continues
 separately and does not hold back 1.0.

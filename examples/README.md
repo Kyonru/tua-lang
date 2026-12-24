@@ -1,7 +1,7 @@
 # Tua examples
 
 Each project demonstrates real Tua features with standard Luau, ordinary Lua
-or stock LÖVE. Install the [Tua CLI or VS Code extension](../docs/installation.md)
+or stock LÖVE. Install the [Tua CLI or VS Code extension](../docs/getting-started/installation.md)
 first. Open the folder containing `tua.toml` in the editor, or run the following
 commands there.
 
@@ -72,7 +72,7 @@ features in several interchangeable LÖVE presentations.
 
 See the [3D example catalog](3d/README.md) for focused rendering and movement
 samples, imported models, animation, and larger playable projects. These
-examples use the [experimental Scene3D API](../docs/experimental-3d/index.md).
+examples use the [experimental Scene3D API](../docs/features/experimental-3d/index.md).
 
 ## Tooling
 
@@ -91,5 +91,5 @@ examples use the [experimental Scene3D API](../docs/experimental-3d/index.md).
 - [3D courtyard](3d/courtyard-3d) — the completed 3D tutorial.
 - [Type libraries](type-libraries) — copyable Lua declaration examples.
 
-See the [examples guide](../docs/examples.md) for build commands, gameplay
+See the [examples guide](../docs/getting-started/examples.md) for build commands, gameplay
 instructions and integration details.

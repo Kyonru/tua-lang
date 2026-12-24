@@ -67,5 +67,5 @@ checks, not frame-rate measurements. Generated output is not committed.
 ## Next steps
 
 Read the [integrated game chapter](../../../docs/tutorials/arena-game/playable-loop.md), then explore
-[input](../../../docs/input.md), [sprites](../../../docs/sprites.md), or
-[camera](../../../docs/camera.md) independently. Combat and ECS are not required here.
+[input](../../../docs/features/input.md), [sprites](../../../docs/features/sprites.md), or
+[camera](../../../docs/features/camera.md) independently. Combat and ECS are not required here.

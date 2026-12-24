@@ -10,9 +10,8 @@ separate docs request when the implementation changed.
 
 ## Check These Surfaces
 
-- The focused pages under `docs/` (`language.md`, `typing.md`, `cli.md`,
-  `lsp.md`, `linter.md`, and the feature pages), which together hold the
-  language and toolchain contract; each topic has one owning page.
+- The focused pages under `docs/luau-and-lua/`, `docs/tooling/` and
+  `docs/features/` hold the language and toolchain contract.
 - `ROADMAP.md` for pending repository priorities.
 - Focused pages under `docs/` for current language, editor, CLI, configuration,
   and workflow behavior.
@@ -49,7 +48,10 @@ separate docs request when the implementation changed.
   codes, severity behavior, settings, or fixes change.
 - If product priorities change, update the relevant outcome in root
   `ROADMAP.md`. Do not add planning matrices to the public docs site.
-- If a new docs page is added, add it to `zensical.toml`.
+- Put each new page in its navigation folder. Use `index.md` for each
+  section overview. Update `zensical.toml` for public pages and
+  `docs_support/plans-nav.toml` for preview plans. Add redirects for moved
+  public pages.
 - If an example source changes, rebuild or explain why generated output is not
   committed.
 - Keep the docs factual: label future work as future work.
@@ -114,7 +116,7 @@ Do not substitute static mockups for screenshots of supported features.
 - When preparing a release, write or refresh `### Release summary` at the
   start of the relevant changelog entry before creating the release tag.
   Keep detailed changes below the next level-three heading.
-- Follow `docs/releases.md`: aim for 150–300 words, with a short overview,
+- Follow `docs/project/releases.md`: aim for 150–300 words, with a short overview,
   `#### Highlights` containing three to six user-facing bullets, and
   `#### Upgrade notes` when needed. Include material compatibility and security
   changes; summarize only changes supported by the detailed entry.

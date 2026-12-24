@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to Tua are documented here. Releases follow semantic
-versioning and the [compatibility policy](docs/releases.md#compatibility-policy).
+versioning and the [compatibility policy](docs/project/releases.md#compatibility-policy).
 
 ## [Unreleased]
 

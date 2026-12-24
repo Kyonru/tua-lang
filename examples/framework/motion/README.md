@@ -16,7 +16,7 @@ smooths the target, a two-bone arm reaches for it, a FABRIK chain follows
 the wrist from a second socket, and a pinned `Motion.rope` carries the lamp.
 [scene.tua](src/scene.tua) draws those positions. No external assets are needed.
 
-Read the [motion guide](../../../docs/motion/index.md) or change `damping`
+Read the [motion guide](../../../docs/features/motion/index.md) or change `damping`
 on the aim spring and `drag` on the cord to compare their effects.
 
 ## Replay

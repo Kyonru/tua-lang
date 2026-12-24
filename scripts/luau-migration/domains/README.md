@@ -29,7 +29,7 @@ Normal authored code must never see those names as extra supported globals.
 
 ## First experiment: ECS declaration relationships
 
-The fixtures follow [ECS](../../../docs/ecs.md) and
+The fixtures follow [ECS](../../../docs/features/ecs.md) and
 `examples/features/src/ecs.tua`, using distinct component field shapes.
 The runtime's actual immutable handle members are `name`, `schema` and
 `__tuaEcsComponent`. The test declaration retains these rather than making
@@ -97,7 +97,7 @@ reversed-list negative control also rejects using the wrong parameter types.
 
 ## First experiment: Signals declaration relationships
 
-The fixtures follow [Signals](../../../docs/signals.md) and
+The fixtures follow [Signals](../../../docs/features/signals.md) and
 `examples/features/src/signals.tua`. The first-pass definition permits
 emitted values as `unknown` at the intentionally unprojected event boundary.
 Upstream correctly infers a boolean return from `enemy:damage(4)` and the

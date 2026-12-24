@@ -6,7 +6,7 @@ description: Change or verify Tua game packaging, distribution targets, custom p
 # Tua Game Packaging
 
 Package the generated game for a specific target without changing the Tua
-compiler's release process. Start with `docs/packaging.md` and `docs/cli.md`.
+compiler's release process. Start with `docs/tooling/packaging.md` and `docs/tooling/cli.md`.
 
 ## Trace The Artifact
 
@@ -29,6 +29,6 @@ compiler's release process. Start with `docs/packaging.md` and `docs/cli.md`.
   entries, and run on the platform when available. Record host or external
   runtime blockers accurately. Check custom commands and paths as untrusted
   project inputs.
-- Update `docs/packaging.md`, command help, VS Code labels, examples, and
+- Update `docs/tooling/packaging.md`, command help, VS Code labels, examples, and
   regression tests for any user-visible change. Do not push, tag, publish,
   or edit release credentials without authorization.

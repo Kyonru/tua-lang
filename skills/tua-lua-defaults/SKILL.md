@@ -30,10 +30,10 @@ Before adding a Lua-facing feature, check the useful behavior from:
 
 - LuaHelper/LuaLS annotation patterns;
 - rust-analyzer navigation/completion patterns;
-- existing Tua docs: `docs/lua-interop.md`, `docs/language.md`, and
-  `docs/lsp.md`;
+- existing Tua docs: `docs/luau-and-lua/lua-interop/index.md`, `docs/luau-and-lua/language/index.md`, and
+  `docs/tooling/lsp/index.md`;
 - current priorities in root `ROADMAP.md` and boundaries in
-  `docs/architecture.md`.
+  `docs/project/architecture.md`.
 
 Do not clone every LuaHelper diagnostic or setting. Keep what improves normal
 LOVE/LuaJIT development.

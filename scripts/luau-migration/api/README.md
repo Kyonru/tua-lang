@@ -79,4 +79,4 @@ synthetic/global definition position.
 The remaining M4/M5/M6 gates include broader legacy transport regression
 coverage, all domain APIs and the adopted model contract, source identity/
 overlay parity, actual editor-host behavior, and trusted release/package
-checks. See [external API bridge](../../../docs/external-api-bridge.md).
+checks. See [external API bridge](../../../docs/tooling/external-api-bridge.md).

@@ -24,7 +24,7 @@ Map user-visible contracts to their implementation and strongest test layer:
   model integration, examples, VS Code integration, supported platforms, and
   releases.
 
-Derive the final inventory from `docs/cli.md`, language and configuration docs,
+Derive the final inventory from `docs/tooling/cli.md`, language and configuration docs,
 the generated config schema, VS Code `package.json` contributions, Make targets,
 and workflow definitions. The list above is a risk guide, not a closed product
 inventory.

@@ -13,30 +13,30 @@ or LuaJIT. Choose the path that matches what you already know.
 
     ---
 
-    [Install Tua](../installation.md), then follow the [Quickstart](../quickstart.md)
+    [Install Tua](installation.md), then follow the [Quickstart](quickstart.md)
     to initialize, build and run a project in VS Code.
 
 -   :lucide-book-open: **Learn the language**
 
     ---
 
-    Start with [Lua basics](../lua-basics.md) if you are new to Lua. Follow
-    [Learn Luau with Tua](../learn.md) to build a small LÖVE game.
+    Start with [Lua basics](lua-basics.md) if you are new to Lua. Follow
+    [Learn Luau with Tua](learn.md) to build a small LÖVE game.
 
 -   :lucide-settings: **Configure a project**
 
     ---
 
     Set source paths, runtime targets, tooling and diagnostics in
-    [Configuration](../configuration.md).
+    [Configuration](configuration/index.md).
 
 -   :lucide-flask-conical: **Try a working example**
 
     ---
 
-    Choose a [runnable example](../examples.md) and build it yourself.
+    Choose a [runnable example](examples.md) and build it yourself.
 
 </div>
 
-If something does not work, follow [Troubleshooting](../troubleshooting.md)
+If something does not work, follow [Troubleshooting](troubleshooting.md)
 for installation, completion, formatting and game-run problems.

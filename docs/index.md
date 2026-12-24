@@ -19,11 +19,11 @@ flowchart LR
 ```
 
 !!! tip "Fastest way to try Tua"
-    Install the [Tua VS Code extension](installation.md), open a folder, and
+    Install the [Tua VS Code extension](getting-started/installation.md), open a folder, and
     run **Tua: Initialize Tua Project**. Published extension packages include
     the matching language server, so this workflow does not require Rust,
     Cargo, or a separate Tua installation. Continue with the
-    [Quickstart](quickstart.md) to build and run the project.
+    [Quickstart](getting-started/quickstart.md) to build and run the project.
 
 ## Start here
 
@@ -33,19 +33,19 @@ flowchart LR
 
     ---
 
-    [Installation](installation.md) · [Quickstart](quickstart.md)
+    [Installation](getting-started/installation.md) · [Quickstart](getting-started/quickstart.md)
 
-    Learn the language with [Lua basics](lua-basics.md) or build a
-    small LÖVE project in [Learn Luau with Tua](learn.md).
+    Learn the language with [Lua basics](getting-started/lua-basics.md) or build a
+    small LÖVE project in [Learn Luau with Tua](getting-started/learn.md).
 
 -   :lucide-folder-code: **Bring an existing Lua project**
 
     ---
 
-    [Lua interop](lua-interop.md) · [Modules](modules.md)
+    [Lua interop](luau-and-lua/lua-interop/index.md) · [Modules](luau-and-lua/modules.md)
 
-    Model your data with [typing](typing.md), [objects and prototypes](classes.md)
-    and [API comments](comments.md).
+    Model your data with [typing](luau-and-lua/typing.md), [objects and prototypes](luau-and-lua/classes.md)
+    and [API comments](luau-and-lua/comments.md).
 
 -   :lucide-gamepad-2: **Make a game**
 
@@ -53,21 +53,21 @@ flowchart LR
 
     [Build an arena game](tutorials/arena-game/index.md) · [Build a 3D courtyard](tutorials/courtyard-3d/index.md)
 
-    Create visual effects with [Shader Graph](shader-graph/index.md),
-    or write a [branching conversation](dialogue/index.md).
+    Create visual effects with [Shader Graph](features/shader-graph/index.md),
+    or write a [branching conversation](features/dialogue/index.md).
 
 -   :lucide-wrench: **Develop, test and ship**
 
     ---
 
-    [Debugging](debugging.md) · [Testing](testing.md) · [Packaging](packaging.md)
+    [Debugging](tooling/debugging/index.md) · [Testing](tooling/testing.md) · [Packaging](tooling/packaging.md)
 
-    Find [game logs](debugging/logs.md), import [authored levels](level-authoring.md)
-    and [assets](asset-pipelines.md), or [troubleshoot](troubleshooting.md) the editor.
+    Find [game logs](tooling/debugging/logging/index.md), import [authored levels](features/levels/authoring.md)
+    and [assets](tooling/asset-pipelines/index.md), or [troubleshoot](getting-started/troubleshooting.md) the editor.
 
 </div>
 
-Use the [features overview](features/index.md), [language index](language.md)
+Use the [features overview](features/index.md), [language index](luau-and-lua/language/index.md)
 and [tooling overview](tooling/index.md) when you need an exact API, command
 or diagnostic.
 
@@ -142,41 +142,41 @@ configuration and editor support, and builds include their Lua runtimes when use
 
 | Task | Guide |
 | --- | --- |
-| Make and preview shader effects | [Shader Graph](shader-graph/index.md) |
-| Animate a sprite sheet | [Sprites And Animation](sprites.md) |
-| Move and interpolate values | [Vectors And Game Math](vectors.md), [Tweening](tweening.md) |
-| Generate seeded maps, routes, visibility, and noise | [Procedural Game Helpers](roguelike.md) |
-| Choose actor behavior each frame | [Behavior Trees](behavior-trees.md) |
-| Follow a player or convert screen coordinates | [Camera](camera.md) |
-| Send typed events between systems | [Signals](signals.md) |
-| Share observable state | [State Stores](stores.md) |
-| Persist a typed game snapshot | [Typed Save Contracts](save-contracts.md) |
-| Model states and transitions | [State Machines](state-machines.md) |
-| Map keyboard, mouse, and gamepad controls | [Input](input.md) |
-| Process entities by component | [ECS](ecs.md) |
-| Reuse frequently allocated objects | [Object Pooling](object-pooling.md) |
-| Manage sound effects, buses, and music | [Audio Systems](audio.md) |
-| Translate menus and game text | [Localization](localization.md) |
-| Write branching conversations | [Dialogue](dialogue/index.md) |
-| Draw and move actors in 3D | [Experimental 3D](experimental-3d/index.md) |
-| Paint and import terrain or scenery | [Level authoring](levels/index.md) |
-| Draw at a fixed logical resolution | [Virtual resolution and layers](shove.md) |
-| Drain bounded event queues | [Bounded Queues](bounded-queues.md) |
+| Make and preview shader effects | [Shader Graph](features/shader-graph/index.md) |
+| Animate a sprite sheet | [Sprites And Animation](features/sprites.md) |
+| Move and interpolate values | [Vectors And Game Math](features/vectors.md), [Tweening](features/tweening.md) |
+| Generate seeded maps, routes, visibility, and noise | [Procedural Game Helpers](features/roguelike.md) |
+| Choose actor behavior each frame | [Behavior Trees](features/behavior-trees.md) |
+| Follow a player or convert screen coordinates | [Camera](features/camera.md) |
+| Send typed events between systems | [Signals](features/signals.md) |
+| Share observable state | [State Stores](features/stores.md) |
+| Persist a typed game snapshot | [Typed Save Contracts](features/save-contracts.md) |
+| Model states and transitions | [State Machines](features/state-machines.md) |
+| Map keyboard, mouse, and gamepad controls | [Input](features/input.md) |
+| Process entities by component | [ECS](features/ecs.md) |
+| Reuse frequently allocated objects | [Object Pooling](features/object-pooling.md) |
+| Manage sound effects, buses, and music | [Audio Systems](features/audio/index.md) |
+| Translate menus and game text | [Localization](features/localization.md) |
+| Write branching conversations | [Dialogue](features/dialogue/index.md) |
+| Draw and move actors in 3D | [Experimental 3D](features/experimental-3d/index.md) |
+| Paint and import terrain or scenery | [Level authoring](features/levels/index.md) |
+| Draw at a fixed logical resolution | [Virtual resolution and layers](features/shove.md) |
+| Drain bounded event queues | [Bounded Queues](features/data-structures/bounded-queues.md) |
 
 ## Tooling References
 
-Use [Configuration](configuration.md) for `tua.toml`, [CLI](cli.md) for commands,
-and [Language Server](lsp.md) for editor features and settings. Look up
-diagnostic meanings in [Diagnostic Codes](luahelper-code-matrix.md). Formatting and
-lint rules have separate guides: [Formatter](formatter.md) and [Linter](linter.md).
-[Hot Reload](hot-reload.md) explains which edits can preserve running state.
-[Releases](releases.md) covers checksums and compatibility.
+Use [Configuration](getting-started/configuration/index.md) for `tua.toml`, [CLI](tooling/cli.md) for commands,
+and [Language Server](tooling/lsp/index.md) for editor features and settings. Look up
+diagnostic meanings in [Diagnostic Codes](tooling/luahelper-code-matrix.md). Formatting and
+lint rules have separate guides: [Formatter](tooling/formatter.md) and [Linter](tooling/linter/index.md).
+[Hot Reload](tooling/hot-reload.md) explains which edits can preserve running state.
+[Releases](project/releases.md) covers checksums and compatibility.
 
 ## Project Information
 
-- [Architecture](architecture.md) explains crate ownership, shared analysis,
+- [Architecture](project/architecture.md) explains crate ownership, shared analysis,
   request and build flows, and where changes belong.
-- [External API And MCP](external-api-bridge.md) documents the shipped,
+- [External API And MCP](tooling/external-api-bridge.md) documents the shipped,
   read-only stdio JSON-RPC API and MCP adapter for trusted local tools.
 - [Contributing](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md),
   [Security](https://github.com/Kyonru/tua-lang/blob/main/SECURITY.md), and

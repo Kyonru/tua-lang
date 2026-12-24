@@ -143,6 +143,6 @@ its disposal idempotent and rejects later retry/update work.
   with fallback or the last working shader. Fix it and press L to retry.
 - Toggle G while firing: damage and enemy decisions remain unchanged.
 
-See [Shaders](../../shaders.md) for scanner/editor contracts and optional uniforms.
+See [Shaders](../../tooling/shaders.md) for scanner/editor contracts and optional uniforms.
 Continue with [conversation and language](conversation-and-language.md) to add a
 between-wave conversation and runtime language switching.

@@ -496,7 +496,7 @@ test("a pass direction starts with the draw across", () => {
   assert.deepEqual(inputs[0].value, [1, 0]);
   // Copy as Lua draws twice, and the guide shows the same code.
   const { passLua } = require("../../src/shader-graph/webview/preview/test-sets");
-  const guide = require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../../../../docs/shader-graph/nodes.md"), "utf8");
+  const guide = require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../../../../docs/features/shader-graph/nodes.md"), "utf8");
   assert(guide.includes("```lua\n" + passLua("shader") + "\n```"), "the guide's Canvas code");
   assert.equal(luaCalls(inputs), passLua("shader"));
   assert.equal(luaCalls([{ name: "time", value: 2 }, ...inputs], "glow"), 'glow:send("time", 2)\n\n' + passLua("glow"));

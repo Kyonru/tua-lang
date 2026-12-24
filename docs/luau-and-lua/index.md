@@ -12,12 +12,12 @@ where they help express a contract.
 
 | I want to… | Read next |
 | --- | --- |
-| Understand language support and LÖVE integration | [Luau in Tua](../language.md) |
-| Model data, generics, callbacks and optional values | [Typing](../typing.md) |
-| Share functions and types between files | [Modules and imports](../modules.md) |
-| Build objects with ordinary Lua prototypes | [Objects and prototypes](../classes.md) |
-| Document functions and APIs | [Comments and documentation](../comments.md) |
-| Write LuaCATS annotations and declaration contracts | [Annotation guide](../annotations.md) |
-| Adopt Luau in an existing Lua project | [Lua interop](../lua-interop.md) |
+| Understand language support and LÖVE integration | [Luau in Tua](language/index.md) |
+| Model data, generics, callbacks and optional values | [Typing](typing.md) |
+| Share functions and types between files | [Modules and imports](modules.md) |
+| Build objects with ordinary Lua prototypes | [Objects and prototypes](classes.md) |
+| Document functions and APIs | [Comments and documentation](comments.md) |
+| Write LuaCATS annotations and declaration contracts | [Annotation guide](annotations.md) |
+| Adopt Luau in an existing Lua project | [Lua interop](lua-interop/index.md) |
 
-For a practical first lesson, see [Learn Luau with Tua](../learn.md).
+For a practical first lesson, see [Learn Luau with Tua](../getting-started/learn.md).

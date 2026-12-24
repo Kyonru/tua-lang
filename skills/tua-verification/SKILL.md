@@ -69,7 +69,7 @@ cleanup, docs, packaging, or conflict resolution.
 ## Release Notes Checks
 
 - Before tagging a release, use `tua-doc-updater` to prepare its changelog
-  summary according to `docs/releases.md`.
+  summary according to `docs/project/releases.md`.
 - Run `python3 scripts/package_release.py notes --changelog CHANGELOG.md
   --version <version> --output <temporary-notes-file>` after the final notes
   edit. Inspect the result: overview, highlights, applicable upgrade notes,

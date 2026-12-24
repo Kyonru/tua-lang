@@ -27,35 +27,35 @@ guides cannot silently omit an example.
 ## Files
 
 - `src/fixed_step.tua` runs gameplay timers inside a fixed-rate tick and keeps a press
-  from a frame with no tick. See the [fixed-step guide](../../docs/fixed-step.md) and
+  from a frame with no tick. See the [fixed-step guide](../../docs/features/fixed-step.md) and
   `examples/framework/fixed-step`.
 
 - `src/hex.tua` picks the hex cell under a point, stores cells by integer key,
   marks a range, checks a line of sight, converts to offset coordinates,
   finds a movement range and a route, aims and mirrors a shape, finds the
   cells in sight, keys a river edge and lists the cells on screen. See the
-  [Hex grids guide](../../docs/hex-grids.md) and the playable
+  [Hex grids guide](../../docs/features/hex-grids.md) and the playable
   `examples/games/hex-scout`.
 
 - `src/grid.tua` finds an eight-way movement range and route on a square map
   with walls and rubble, collects the route, compares four-way movement and
   keys a wall between two cells.
   `src/priority_queue.tua` orders unit turns by time with `PriorityQueue`.
-  See the [Square grids guide](../../docs/square-grids.md), the
-  [Priority queues guide](../../docs/priority-queues.md) and the playable
+  See the [Square grids guide](../../docs/features/square-grids.md), the
+  [Priority queues guide](../../docs/features/data-structures/priority-queues.md) and the playable
   `examples/games/grid-tactics`.
 
 - `src/collision.tua` demonstrates swept movement, a rideable one-way lift, ECS owner removal and
-  native physics registration. See [Collision and physics](../../docs/collision/index.md)
+  native physics registration. See [Collision and physics](../../docs/features/collision/index.md)
   and the playable [collision](../framework/collision) and [physics](../framework/physics) workshops.
 
 - `src/resources.tua` demonstrates typed directory members held by a cleanup scope.
-  See the [Resources guide](../../docs/resources.md) and playable `examples/framework/resources`.
+  See the [Resources guide](../../docs/features/resources.md) and playable `examples/framework/resources`.
 
-- `src/motion.tua` uses [Motion and IK](../../docs/motion/index.md)
+- `src/motion.tua` uses [Motion and IK](../../docs/features/motion/index.md)
   to guide a limb and a loose cord. Try the [Soundings workshop](../framework/motion).
 - `src/timers.tua` shows recurring callbacks, cancelable handles, duration
-  progress, a sequence written as one function and independent timing. See the [Timers guide](../../docs/timers.md)
+  progress, a sequence written as one function and independent timing. See the [Timers guide](../../docs/features/timers.md)
   and `examples/framework/timers` for the playable LÖVE example.
 
 - `src/screens.tua` demonstrates an independent scene stack, typed destination
@@ -69,12 +69,12 @@ guides cannot silently omit an example.
 
 - `src/level_authoring.tua` samples a world-space corner from a generated level.
   The level importer reads the small PGM height map and manifest under `maps/`.
-  See the [Level Authoring guide](../../docs/levels/index.md).
+  See the [Level Authoring guide](../../docs/features/levels/index.md).
 
 - `src/dialogue.tua` constructs a typed, renderer-independent dialogue player and
   demonstrates bounded history, accepted replies, owned snapshots and redaction.
   The separate `examples/dialogue` project demonstrates authored `.tdialogue`
-  files; see the [dialogue guide](../../docs/dialogue/index.md) for the complete workflow.
+  files; see the [dialogue guide](../../docs/features/dialogue/index.md) for the complete workflow.
 
 - `src/logging.tua` shows opt-in `Log` levels, scoped messages, buffered file
   output, and a bounded screen overlay. In the Game Console, filter by level or
@@ -321,7 +321,7 @@ path in [shaders.tua](src/shaders.tua). Change **Hue Shift → Shift** from
 `0.33333333` to `0.0`, or set **Effect Mix → Opacity** to `0.0`. Both edits
 restore the original image. Save and rebuild to reload the game shader.
 
-Follow the [Shader Graph guide](https://kyonru.github.io/tua-lang/shader-graph/) for a first edit.
+Follow the [Shader Graph guide](https://kyonru.github.io/tua-lang/features/shader-graph/) for a first edit.
 To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
 [shaders.tua](src/shaders.tua) and edit the wave multiplier directly on its
 number card. Drag the `20.0` output to the multiplier's **B** input to see how

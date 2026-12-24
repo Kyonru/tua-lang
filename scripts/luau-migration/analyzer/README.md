@@ -119,7 +119,7 @@ shared typed snapshot reuse, cancellation under sustained edits, and bounded
 concurrency belong to the production adapter qualification.
 
 `fixtures/host.d.luau` is a small definition specimen, with Vec2 backed by
-upstream extern-class metamethod/receiver contracts (see `docs/vectors.md`
+upstream extern-class metamethod/receiver contracts (see `docs/features/vectors.md`
 and `examples/features/src/vectors.tua`), structurally defined ScenePoint,
 Store<T> and two LÖVE functions. The actual core query generates the
 `getDimensions` and `getTime` signature fragment from

@@ -107,7 +107,7 @@ the enemy. **Esc** quits.
 
 If the texture can't be found, compare its relative path and capitalization
 with the asset layout above. For more formats, buffer sidecars, and importer
-options, see [Static Scene3D models](../../asset-pipelines.md#static-scene3d-models)
-and the [model reference](../../experimental-3d/reference.md#models-and-playback).
+options, see [Static Scene3D models](../../tooling/asset-pipelines/index.md#static-scene3d-models)
+and the [model reference](../../features/experimental-3d/reference.md#models-and-playback).
 
 [Next chapter](animate-an-imported-enemy.md) · [Series overview](index.md)

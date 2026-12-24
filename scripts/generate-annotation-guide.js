@@ -26,7 +26,7 @@ icon: lucide/tags
 ---
 ${text}`;
 for (const [relative, contents] of [
-  ["docs/annotations.md", docsText],
+  ["docs/luau-and-lua/annotations.md", docsText],
   ["editors/vscode/resources/annotation-guide.md", text],
 ]) {
   const file = path.join(root, relative);

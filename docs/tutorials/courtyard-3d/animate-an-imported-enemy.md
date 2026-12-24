@@ -134,7 +134,7 @@ to move for a better view of the gate.
 
 **Space** still jumps and **Esc** quits. The clip changes the visible pose.
 The capsule and route continue to determine where the enemy can go. See the
-[model and playback reference](../../experimental-3d/reference.md#models-and-playback)
+[model and playback reference](../../features/experimental-3d/reference.md#models-and-playback)
 for clip durations, one-shots, and playback controls. The
 [complete courtyard example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/courtyard-3d) contains the finished source and assets.
 

@@ -97,7 +97,7 @@ test("release command commits synchronized metadata and creates an annotated tag
 
   try {
     fs.mkdirSync(path.join(root, "scripts"));
-    fs.mkdirSync(path.join(root, "docs"));
+    fs.mkdirSync(path.join(root, "docs", "project"), { recursive: true });
     fs.mkdirSync(path.join(root, "fuzz"));
     fs.writeFileSync(path.join(root, "fuzz", "Cargo.lock"),
       'version = 4\n\n[[package]]\nname = "tua-core"\nversion = "0.2.8"\n\n[[package]]\nname = "tua-lsp"\nversion = "0.2.8"\n');
@@ -145,7 +145,7 @@ version = "0.2.8"
 `,
     );
     fs.writeFileSync(
-      path.join(root, "docs", "releases.md"),
+      path.join(root, "docs", "project", "releases.md"),
       "shasum -a 256 tua-0.2.8-darwin-arm64.vsix\n",
     );
     fs.writeFileSync(
@@ -201,7 +201,7 @@ Prepared release.
 [Unreleased]: https://github.com/Kyonru/tua-lang/compare/v0.3.0...HEAD
 [0.3.0]: https://github.com/Kyonru/tua-lang/compare/v0.2.9...v0.3.0
 `);
-    fs.writeFileSync(path.join(root, "docs", "releases.md"),
+    fs.writeFileSync(path.join(root, "docs", "project", "releases.md"),
       "shasum -a 256 tua-0.3.0-darwin-arm64.vsix\n");
     run(root, "git", ["add", "."]);
     run(root, "git", ["commit", "-qm", "prepare 0.3.0"]);

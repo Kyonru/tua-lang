@@ -10,7 +10,7 @@ provide. The compiler or runtime owns data; the extension presents it.
 
 ## Choose The View's Job
 
-- Read the relevant feature page, `docs/lsp.md`, source fixture, provider,
+- Read the relevant feature page, `docs/tooling/lsp/index.md`, source fixture, provider,
   and webview before changing labels or layout. State the developer's question
   and next source action. Avoid interchangeable graph dashboards.
 - Keep static source structure separate from opt-in sampled runtime state.
@@ -39,5 +39,5 @@ provide. The compiler or runtime owns data; the extension presents it.
   response. Check links, filtering, refresh, keyboard controls, and large
   graphs with meaningful regressions. Use native host screenshots where
   available; report protocol-only verification explicitly.
-- Update `docs/lsp.md` and the corresponding feature guide when the view's
+- Update `docs/tooling/lsp/index.md` and the corresponding feature guide when the view's
   claims or user workflow change.

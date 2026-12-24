@@ -27,7 +27,7 @@ engine or granting it implicit access to source and execution.
   them and distinguish its compiler-oracle checks from model quality results.
 - Keep adopted API/MCP semantic facts from the shared retained Luau session, with bounded actual native candidates for model prompts. The CLI owns
   newline-delimited JSON-RPC/MCP framing; adapters must not rescan or infer a
-  different type model. See `docs/external-api-bridge.md` for current methods.
+  different type model. See `docs/tooling/external-api-bridge.md` for current methods.
 
 ## Trust And Freshness
 

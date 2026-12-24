@@ -11,7 +11,7 @@ including projects that never import a logging helper.
 
 ## Current inventory
 
-The [game logs guide](../debugging/logs.md) describes the implemented behavior.
+The [game logs guide](../tooling/debugging/logging/index.md) describes the implemented behavior.
 This inventory records the starting point before L1–L3. The current UI and settings are described in the game logs guide.
 
 | Surface | Tua today | Planned improvement |
@@ -375,7 +375,7 @@ and [Unreal's on-screen diagnostics](https://dev.epicgames.com/documentation/unr
   output and long sessions. Record editor response and visible paint latency,
   memory and typing/scrolling responsiveness separately. Set budgets from
   measured baselines.
-- [x] Update [Game logs and runtime errors](../debugging/logs.md), the
+- [x] Update [Game logs and runtime errors](../tooling/debugging/logging/index.md), the
   debugging overview, settings and runnable examples. Capture real console
   and failure-inspector screenshots.
 
@@ -385,7 +385,7 @@ Native VSCodium with LÖVE 11.5 and Second Local Lua Debugger passed managed
 Run, Dev and Debug output, real exceptions and mapped frames, nested field
 search, independent multiplayer stop, source edits, disabled maps, a changed module during live hot reload, and
 panel reopening. The saved-log suite also passed imported events, partial record
-recovery, nested-field search and opening the original file. The [logging playground](../debugging/logs.md#try-a-runtime-failure)
+recovery, nested-field search and opening the original file. The [logging playground](../tooling/debugging/logging/index.md#try-a-runtime-failure)
 runs ordinary prints, handled errors, deliberate exceptions, rotating JSON
 Lines files and the on-screen overlay. Its isolated smoke test verified 117
 retained records in three real files. The guide contains actual native console

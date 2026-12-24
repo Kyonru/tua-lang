@@ -37,7 +37,7 @@ cells are remembered. Gold and green mark discovered objectives. Red markers
 show guards only while their tiles are currently visible. Opening the gate
 reveals the vault beyond it.
 
-The game uses [FixedStep](../../../docs/fixed-step.md) for its 120 Hz simulation
+The game uses [FixedStep](../../../docs/features/fixed-step.md) for its 120 Hz simulation
 with a 100 ms frame clamp and up to 12 ticks per update.
 
 ## How it works
@@ -59,7 +59,7 @@ with a 100 ms frame clamp and up to 12 ticks per update.
 - Scene3D handles 3D character movement, wall collision, guard vision raycasts,
   key and extraction sensors, and depth-aware drawing. The game controls
   detection range, alarm buildup, and extraction rules. See the
-  [Scene3D reference](../../../docs/experimental-3d/reference.md).
+  [Scene3D reference](../../../docs/features/experimental-3d/reference.md).
 
 The bundled asset notices are in [Dungeon Kit](models/dungeon/License.txt)
 and [Mini Shop](models/mini-shop/License.txt). The vendored Lua versions

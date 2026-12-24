@@ -9,7 +9,7 @@ courtyard. Each tutorial starts with a small runnable project.
 
 ## Set up your terminal
 
-Install the [standalone Tua CLI](../installation.md#standalone-cli-release) and
+Install the [standalone Tua CLI](../getting-started/installation.md#standalone-cli-release) and
 [LÖVE 11.5](https://love2d.org/). Put both executables on your shell's `PATH`.
 The VS Code extension includes a Tua binary for the editor. Install the standalone
 CLI to run `tua` in these terminal examples.
@@ -53,7 +53,7 @@ system in context.
 
 [Write a conversation with replies and custom drawing](first-dialogue.md). This short
 standalone introduction needs no shooter or arena setup. Continue to the
-[dialogue reference](../dialogue/index.md) when you need richer presentation or advanced flow.
+[dialogue reference](../features/dialogue/index.md) when you need richer presentation or advanced flow.
 
 ## Move a player and route an enemy in 3D
 
@@ -62,5 +62,5 @@ a jumping character, first- and third-person views, and an enemy that reroutes
 when you close a gate. Finish by importing a static Kenney crate and animating
 the enemy with the imported figurine's clips.
 
-See [Quickstart](../quickstart.md) for the first steps with Tua. Feature reference
+See [Quickstart](../getting-started/quickstart.md) for the first steps with Tua. Feature reference
 pages cover the full APIs.

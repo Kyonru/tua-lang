@@ -19,7 +19,7 @@ def page_url(source):
     return path.with_suffix("").as_posix()
 
 
-def check_nav(entries, pages):
+def check_nav(entries, pages, sources, folder=PurePosixPath(".")):
     for entry in entries:
         name, value = next(iter(entry.items()))
         is_group = isinstance(value, list)
@@ -32,6 +32,16 @@ def check_nav(entries, pages):
             assert isinstance(source, str), f"{name} overview must be a page"
         else:
             source = value
+        path = PurePosixPath(source)
+        if is_group:
+            assert path.name == "index.md" and path.parent != folder, (
+                f"{name} needs an index.md in its own subfolder of {folder}"
+            )
+            assert path.parent.parent == folder, f"{source} must be one folder below {folder}"
+        else:
+            assert path.parent == folder, f"{source} must be in {folder}"
+        assert source not in sources, f"Duplicate navigation entry for {source}"
+        sources.add(source)
         doc = ROOT / "docs" / source
         text = doc.read_text(encoding="utf-8")
         metadata = re.match(r"\A---\n(.*?)\n---\n", text, re.DOTALL)
@@ -40,7 +50,7 @@ def check_nav(entries, pages):
         )
         pages.append((name, page_url(source), is_group))
         if is_group:
-            check_nav(value[1:], pages)
+            check_nav(value[1:], pages, sources, path.parent)
 
 
 class NavLinks(HTMLParser):
@@ -122,8 +132,12 @@ def main():
     plans_config = tomllib.loads((ROOT / "docs_support/plans-nav.toml").read_text(encoding="utf-8"))
     pages = []
     plans = []
-    check_nav(config["project"]["nav"], pages)
-    check_nav(plans_config["nav"], plans)
+    sources = set()
+    check_nav(config["project"]["nav"], pages, sources)
+    check_nav(plans_config["nav"], plans, sources)
+    docs = ROOT / "docs"
+    missing = {path.relative_to(docs).as_posix() for path in docs.rglob("*.md")} - sources
+    assert not missing, f"Pages missing from navigation: {sorted(missing)}"
     check_example_links()
     plan_urls = {url for _, url, _ in plans}
     plan_sources = (ROOT / "docs/plans").rglob("*.md")

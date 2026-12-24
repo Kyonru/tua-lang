@@ -9,14 +9,15 @@ LÖVE workflows available; do not treat a Tua helper as a required framework.
 
 - Read the focused feature page under `docs/` and a runnable source in
   `examples/features` before changing or recommending a game API. Start at
-  `docs/language.md` for the current feature index. `ROADMAP.md` records pending
-  work, not implemented behavior.
+  `docs/features/index.md` for game features and
+  `docs/luau-and-lua/language/index.md` for language support. `ROADMAP.md`
+  records pending work.
 - Adopted `language = "luau"` projects use the same upstream Luau grammar
   and type checker for `.tua` and `.luau`. Use generated host definitions and
   trusted bounded Tua domain extensions for game-specific precision. Keep
   general language intelligence in the shared frontend. The migration guide
   records the independent converter and 0.12 rollback toolchain.
-- `docs/architecture.md` describes ownership. `tua-core` owns syntax, types,
+- `docs/project/architecture.md` describes ownership. `tua-core` owns syntax, types,
   project facts, diagnostics, emitted Lua, and IDE queries; `tua-lsp` adapts
   those facts to LSP; `tua-cli` owns commands and filesystem output; the VS Code
   extension presents them. Avoid a second semantic resolver in an adapter.

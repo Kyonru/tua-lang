@@ -26,7 +26,7 @@ Kenney's ZIP. The model importer needs Python 3.9 or later.
 
 ## Set up the project
 
-Install LÖVE 11 and [build the Tua CLI from source](../../installation.md#build-the-cli-from-source).
+Install LÖVE 11 and [build the Tua CLI from source](../../getting-started/installation.md#build-the-cli-from-source).
 Use the repository checkout that contains these tutorial pages and
 `examples/3d/courtyard-3d`. From its root, build the compiler and put it on
 your shell's path. These commands are for a POSIX shell.
@@ -76,5 +76,5 @@ tua dev
 ```
 
 The [complete courtyard example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/courtyard-3d)
-contains the completed game and its Kenney models. The [Scene3D API reference](../../experimental-3d/reference.md)
-and [options and results](../../experimental-3d/records.md) cover signatures and fields.
+contains the completed game and its Kenney models. The [Scene3D API reference](../../features/experimental-3d/reference.md)
+and [options and results](../../features/experimental-3d/records/index.md) cover signatures and fields.
