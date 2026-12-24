@@ -179,6 +179,20 @@ The **Last root pass** counts belong to the whole arrangement. A cache hit
 can still report overflow. The group shows the sample frame. Hover over a
 node to see which frame last arranged its root.
 
+### Try a different width
+
+Select the playground's `image` box and choose **Try width…**. Enter
+`100` to give the destination 24 more pixels. **Temporary width** shows
+the original assigned width, sizing mode and trial value. **Reset width**
+restores the mode and both limits. Width trials accept whole numbers from
+0 to 65535. Only explicit edits and their resets trigger an extra arrangement.
+
+One trial is active per player. Selecting a different box, clearing the
+selection, hiding the inspector, disconnecting or reloading discards it.
+A game change to the width takes precedence. A trial never writes source.
+Try a single width first. Adjusting a gap changes many children, and hiding
+the inspected box would remove the very control needed to reset it.
+
 ### Compare responsive layouts
 
 Open [Moonpost](../layout.md#run-moonpost) and run **Tua: Compare Layouts**

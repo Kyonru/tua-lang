@@ -173,6 +173,16 @@ function registerRuntimeInspector(context, activity) {
     const entry = tree.entry();
     if (!entry || key !== `inspector:${entry.session.id}:layouts:${entry.connectionGeneration}`) return;
     if (entry.status === "connected" && entry.options.categories.includes("layouts")) {
+      if (action === "width") {
+        const sample = entry.snapshot?.layouts;
+        if (sample?.selected !== id || !sample.detail?.editable) return;
+        const value = await vscode.window.showInputBox({ title: "Temporary width", prompt: "Fixed width in pixels for the selected box. Reset restores its sizing mode.",
+          value: String(Math.round(sample.detail.target.width)),
+          validateInput: text => /^\d+$/.test(text) && Number(text) <= 65535 ? undefined : "Enter a whole number from 0 to 65535." });
+        if (value === undefined || entry !== tree.entry() || entry.snapshot?.layouts?.selected !== id ||
+          key !== "inspector:" + entry.session.id + ":layouts:" + entry.connectionGeneration) return;
+        return entry.connection?.layout("width", id, Number(value));
+      }
       if (action === "guides") {
         const mask = entry.snapshot.layouts.guides;
         const labels = ["Parent slot", "Bounds", "Padding", "Gaps", "Anchor", "Clips", "Overflow", "Presented position"];

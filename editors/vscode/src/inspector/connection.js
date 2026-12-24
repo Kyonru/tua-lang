@@ -64,10 +64,11 @@ async function listen({ onSnapshot, onStatus, updateInterval }) {
     port: server.address().port, token,
     pause(value) { paused = value; if (active && active.writableLength < 1024) active.write(value ? "pause\n" : "resume\n"); },
     setInterval(value) { interval = normalizeOptions({ updateInterval: value }).updateInterval; if (active && active.writableLength < 1024) active.write(`interval ${interval}\n`); },
-    layout(action, id = 0) {
-      if (!["open", "close", "select", "pick", "clear", "locate", "guides"].includes(action) ||
+    layout(action, id = 0, value) {
+      if (action === "width" && (!Number.isInteger(value) || value < 0 || value > 65535)) return false;
+      if (!["open", "close", "select", "pick", "clear", "locate", "guides", "width", "reset"].includes(action) ||
           !Number.isSafeInteger(id) || id < 0 || !active || active.writableLength >= 1024) return false;
-      return active.write(`layout ${action} ${id}\n`);
+      return active.write(`layout ${action} ${id}${action === "width" ? " " + value : ""}\n`);
     },
     stop() { stopRequested = true; if (active && active.writableLength < 1024) active.end("stop\n"); },
     refresh() { if (active && active.writableLength < 1024) active.write("snapshot\n"); },

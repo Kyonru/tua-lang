@@ -8,7 +8,7 @@ local records, nodes, roots, expanded = weak("k"), weak("v"), weak("v"), weak("k
 local modules = weak("k")
 local serial, frame, picked = 0, 0, 0
 local selected, picking, installed, pickLimited = nil, false, false, false
-local request
+local request, override
 local guides = 134
 local waiting = weak("k")
 local maxRoots, maxRows, maxDepth, maxVisits = 16, 80, 24, 512
@@ -171,7 +171,76 @@ local function pathTo(node)
   end
 end
 
+-- Explicit edits are the only commands that can arrange a tree. Keep one
+-- override, and never resurrect a value the game has since replaced.
+local function reloadStamp()
+  local fs = love and love.filesystem
+  if package.loaded.tuahotreload and fs and fs.read then
+    return fs.read(".tuahotreload", 4096)
+  end
+end
+
+local function activeChange()
+  local node = override and nodes[override.id]
+  if node and node.weightX == 0 and node.minWidth == override.value and node.maxWidth == override.value then
+    return node
+  end
+end
+
+local function rearrange(node)
+  local root = node
+  while root.parent do
+    root = root.parent
+  end
+  local record = records[root]
+  if record and root.viewWidth and root.visible then
+    record.arrange(root, { x = root.viewX, y = root.viewY, width = root.viewWidth, height = root.viewHeight })
+  end
+end
+
+local function restore()
+  local node = activeChange()
+  local old = override
+  override = nil
+  if node then
+    node:setWidth(old.size, old.minimum, old.maximum)
+    pcall(rearrange, node)
+  end
+end
+
+local function tryWidth(node, id, value)
+  if selected ~= id or not node or not pathTo(node) or not node.setWidth
+    or not value or value < 0 or value > 65535 or value % 1 ~= 0 then
+    return false
+  end
+  if not activeChange() then
+    local facts = node:describe()
+    if not facts then
+      return false
+    end
+    local axis = facts.width
+    override = {
+      id = id,
+      size = axis.mode == "fill" and { weight = axis.weight } or axis.mode == "fit" and "fit" or axis.minimum,
+      minimum = axis.minimum,
+      maximum = axis.maximum,
+      original = axis.assigned,
+      mode = axis.mode,
+      stamp = reloadStamp(),
+      main = package.loaded.main,
+    }
+  end
+  override.value = value
+  node:setWidth(value)
+  if not pcall(rearrange, node) then
+    restore()
+    M.editError = true
+  end
+  return true
+end
+
 function M.reset()
+  restore()
   request = nil
   guides = 134
   selected, picking, M.changed = nil, false, false
@@ -179,8 +248,15 @@ function M.reset()
   pickLimited = false
 end
 
-function M.command(action, id)
+function M.command(action, id, value)
   local node = nodes[id]
+  M.editError = false
+  if action == "width" then
+    return tryWidth(node, id, value)
+  elseif action == "reset" and override and override.id == id then
+    restore()
+    return true
+  end
   if action ~= "open" and action ~= "close" then
     pickLimited = false
   end
@@ -189,8 +265,10 @@ function M.command(action, id)
   elseif action == "locate" then
     request = id
   elseif action == "clear" then
+    restore()
     selected, picking = nil, false
   elseif action == "pick" then
+    restore()
     selected, picking = nil, true
   elseif node and action == "open" then
     expanded[node] = true
@@ -201,12 +279,16 @@ function M.command(action, id)
       current = current.parent
     end
     if current then
+      restore()
       selected = nil
     end
   elseif node and action == "select" and pathTo(node) then
     local path = pathTo(node)
     for i = 2, #path do
       expanded[path[i]] = true
+    end
+    if selected ~= id then
+      restore()
     end
     selected, picking = id, false
   else
@@ -224,6 +306,11 @@ local function details(node, root)
   local shown, clip = presentation(node)
   return {
     target = rectangle(bounds),
+    editable = type(node.setWidth) == "function",
+    editError = M.editError,
+    original = override and override.original,
+    originalMode = override and override.mode,
+    temporary = override and override.value,
     presented = shown,
     clip = clip,
     availableWidth = facts.width.available,
@@ -587,6 +674,11 @@ end
 
 function M.frame()
   frame = frame + 1
+  if override and (not activeChange() or not pathTo(nodes[override.id])
+    or package.loaded.main ~= override.main or reloadStamp() ~= override.stamp) then
+    restore()
+    M.changed = true
+  end
   if not installed and love and next(modules) then
     install()
   end

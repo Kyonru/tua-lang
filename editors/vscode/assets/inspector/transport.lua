@@ -47,7 +47,12 @@ return function(port, token, snapshot, updateInterval, layouts)
       elseif line == "snapshot" then requested = true
       elseif layouts and line:match("^layout ") then
         local action, id = line:match("^layout (%a+) (%d+)$")
-        if action and layouts.command(action, tonumber(id)) then requested = true end
+        local target, width = line:match("^layout width (%d+) (%d+)$")
+        if target then
+          requested = layouts.command("width", tonumber(target), tonumber(width)) or requested
+        elseif action and layouts.command(action, tonumber(id)) then
+          requested = true
+        end
       elseif line:match("^interval %d+$") then
         interval = math.max(0.1, math.min(10, tonumber(line:sub(10)) / 1000))
         nextSnapshot = math.min(nextSnapshot, now + interval)

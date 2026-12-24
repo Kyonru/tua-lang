@@ -67,12 +67,15 @@ function love.update(dt)
   elseif phase == 3 then
     if width < 432 then
       tap("right")
-    elseif love.filesystem.getInfo("quit.test") then
+    elseif love.filesystem.getInfo("quit.test") and image.bounds.width == 124 then
       love.event.quit()
     end
   end
 end
 ` + main.slice(at));
+  for (const file of ["main.lua", "tualayout.lua"]) {
+    assert.doesNotMatch(fs.readFileSync(path.join(output, file), "utf8"), /tryWidth|activeChange|reloadStamp/);
+  }
   const session = activity.begin({ title: "Layout", cwd: temp });
   assert.equal(await inspector.launch(session, output), undefined);
   const launch = await inspector.launch(session, output, true);
@@ -127,11 +130,26 @@ end
   await until("resize", () => sample()?.detail?.availableWidth === 260);
   assert.equal(sample().detail.overflowX, 0);
   assert.equal(sample().rows.get(root.id).width, 432);
+  const image = [...sample().rows.values()].find(row => row.origin?.name === "image");
+  entry.connection.layout("select", image.id);
+  await until("image", () => sample()?.selected === image.id);
+  assert.equal(entry.connection.layout("width", image.id, -1), false);
+  entry.connection.layout("width", image.id, 144);
+  await until("temporary width", () => sample()?.detail?.temporary === 144 && sample().rows.get(image.id).width === 144);
+  assert.equal(sample().detail.original, 124);
+  entry.connection.layout("reset", image.id);
+  await until("restored", () => sample()?.detail?.temporary == null && sample().rows.get(image.id).width === 124);
   entry.connection.layout("clear");
   await until("clear", () => !sample()?.selected);
+  entry.connection.layout("select", image.id);
+  await until("reselect", () => sample()?.selected === image.id);
+  entry.connection.layout("width", image.id, 100);
+  await until("second trial", () => sample()?.detail?.temporary === 100);
+  entry.connection.stop();
+  await until("disconnect", () => entry.status === "disconnected");
   fs.writeFileSync(path.join(output, "quit.test"), "");
   await until("exit", () => game.exitCode === 0);
-  console.log("Layout inspector passed: source maps, lazy expansion, picking, 260/196/64 px, resize and clear");
+  console.log("Layout inspector passed: source maps, lazy expansion, picking, 260/196/64 px, resize, trial, reset and disconnect");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => {
   if (game && game.exitCode == null) game.kill();

@@ -124,6 +124,16 @@ function layoutGroup(entry, prefix) {
       children: selected ? details(id, sample.detail, row.origin) : [],
       expandable: live && row.count > 0, loaded: row.loaded === true,
     };
+    if (selected && sample.detail?.editable) {
+      const data = sample.detail;
+      const temporary = Number.isFinite(data.temporary);
+      const description = temporary ? number(data.original) + " " + data.originalMode + " → " + number(data.temporary) + " px" : "This run only";
+      item.children.push({ id: id + "/widthEdit", label: temporary ? "Temporary width" : "Try width…", icon: "edit",
+        description, command: "tua.inspector.layout", arguments: [key, "width", row.id] });
+      if (temporary) item.children.push({ id: id + "/reset", label: "Reset width", icon: "discard",
+        command: "tua.inspector.layout", arguments: [key, "reset", row.id] });
+      if (data.editError) item.children.push({ id: id + "/failed", label: "Measurement failed · width restored", icon: "warning" });
+    }
     if (selected && row.scrollOnly) item.children = item.children.filter(child => child.id !== id + "/Y");
     if (live) {
       item.command = "tua.inspector.layout";

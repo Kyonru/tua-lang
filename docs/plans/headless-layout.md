@@ -404,7 +404,7 @@ and a font change. Opening a source file alone must never run project code.
 
 **Medium · Development runtime and inspector**
 
-- [ ] Start with one dimension on a selected node. Display the original
+- [x] Start with one dimension on a selected node. Display the original
   value, temporary override and **Reset**. Evaluate limits, padding, gaps,
   alignment, fill weight and visibility once reset works reliably.
 
