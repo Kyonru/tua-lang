@@ -1,0 +1,6 @@
+[
+  { "id": "wide", "width": 1100, "height": 720, "locale": "en", "fontScale": 1 },
+  { "id": "narrow", "width": 820, "height": 600, "locale": "en", "fontScale": 1 },
+  { "id": "translated", "width": 820, "height": 600, "locale": "fr", "fontScale": 1 },
+  { "id": "large-type", "width": 820, "height": 600, "locale": "fr", "fontScale": 1.6 }
+]

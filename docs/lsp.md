@@ -124,3 +124,5 @@ Find a specific section or follow an older bookmark.
     - <span id="other-lsp-clients"></span>[Other LSP Clients](lsp/protocol.md#other-lsp-clients)
     - <span id="standard-protocol-surface"></span>[Standard Protocol Surface](lsp/protocol.md#standard-protocol-surface)
     - <span id="tua-extension-requests"></span>[Tua Extension Requests](lsp/protocol.md#tua-extension-requests)
+
+[Compare Layouts](debugging/inspector.md#compare-responsive-layouts) runs explicit development scenarios in LÖVE. Static editor queries never launch them.

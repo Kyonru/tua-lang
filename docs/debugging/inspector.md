@@ -179,6 +179,28 @@ The **Last root pass** counts belong to the whole arrangement. A cache hit
 can still report overflow. The group shows the sample frame. Hover over a
 node to see which frame last arranged its root.
 
+### Compare responsive layouts
+
+Open [Moonpost](../layout.md#run-moonpost) and run **Tua: Compare Layouts**
+in a trusted workspace. It builds once, then runs a private copy in a fresh
+LÖVE process per case. Each read-only frame uses real fonts and actual drawing.
+Dashed outlines link to the overflowing box paths. Expand the list below a
+frame to compare positions and sizes. A visible text effect or custom draw
+outside a box can still escape geometry checks.
+
+To add cases to a project, copy the
+[case list](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/layout-preview.json)
+and [scenario](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/layout-preview.lua)
+into `tests/`, outside the game source. Provide 2–8 entries with unique
+lowercase IDs, dimensions from 64 to 2048, a locale and a scale from 0.5 to 4.
+The Lua function receives the case and a loader for the emitted main module.
+It applies the locale and font policy and returns the game, a retained root
+and optional short names keyed by node. Use names with letters, digits,
+hyphens or underscores. The runner calls `love.load`, `love.update(0)` and
+`love.draw` once with audio disabled and a temporary configuration.
+Arrange a visible tree of up to 512 nodes and 32 levels. Opening a file
+or requesting completion never runs this code.
+
 ### Match a moving or clipped box
 
 The picker assumes window coordinates, with later children in front of

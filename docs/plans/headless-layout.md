@@ -391,10 +391,10 @@ allocation counts. Reusing a constraints table also avoids a table per edit.
 
 **High · Editor previews and native replay tools**
 
-- [ ] Start with two read-only captures of the same scene at different
+- [x] Start with two read-only captures of the same scene at different
   viewport sizes. Add locale and font-scale comparisons with per-view
   overflow markers and a path to the affected node.
-- [ ] Use explicitly launched, isolated development scenarios and real
+- [x] Use explicitly launched, isolated development scenarios and real
   runtime text measurement. Keep static source assistance independent.
 
 **Verify** a wide and narrow localized dialogue, a longer translation

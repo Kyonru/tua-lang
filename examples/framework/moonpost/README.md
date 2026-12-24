@@ -75,3 +75,11 @@ python3 scripts/love_replay.py \
 Use **Tua: Run with Layout Inspector**. Open the pause menu and use **Pick
 in game** on Resume. The inspector follows the translated menu and clips
 the stamp grid to the album viewport.
+
+## Compare the dialogue
+
+Run **Tua: Compare Layouts** in VS Code to compare the English dialogue at
+1100 × 720 and 820 × 600 with French at 820 × 600 and a 1.6× dialogue font.
+The final case deliberately overflows the note. Edit the
+[cases](tests/layout-preview.json) or [setup](tests/layout-preview.lua)
+to try your own constraints.

@@ -1030,6 +1030,12 @@
         "icon": "$(arrow-swap)"
       },
       {
+        "command": "tua.compareLayouts",
+        "title": "Compare Layouts",
+        "category": "Tua",
+        "icon": "$(split-horizontal)"
+      },
+      {
         "command": "tua.runLayoutInspector",
         "title": "Run with Layout Inspector",
         "category": "Tua",

@@ -45,6 +45,34 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
   let lastReplay;
   let lastCpuProfile;
   const disposables = [
+    vscode.commands.registerCommand("tua.compareLayouts", async () => {
+      if (!vscode.workspace.isTrusted) return vscode.window.showWarningMessage("Trust the workspace to run a layout scenario.");
+      const layout = await activeProjectLayout(getClient);
+      if (!layout) return vscode.window.showWarningMessage(projectSelectionMessage("comparing layouts in"));
+      const cwd = layout.configDirectory;
+      if (!["lua", "json"].every(ext => fs.existsSync(path.join(cwd, "tests", "layout-preview." + ext)))) {
+        return vscode.window.showInformationMessage("Add tests/layout-preview.json and tests/layout-preview.lua. The Moonpost example includes both.");
+      }
+      const { captureLayouts, captureHtml } = require("../inspector/layout-captures");
+      try {
+        const captures = await vscode.window.withProgress({
+          location: vscode.ProgressLocation.Notification, title: "Comparing layouts", cancellable: true,
+        }, async (progress, token) => {
+          const controller = new AbortController();
+          const cancel = token.onCancellationRequested(() => controller.abort());
+          try {
+            return await captureLayouts({ cwd, outputDirectory: layout.outputDirectory, loveCommand: configuredLoveCommand(),
+              tuaCommand: getServerCommand?.() || "tua", assetsDirectory: path.join(extensionPath, "assets", "inspector"),
+              signal: controller.signal, progress: message => progress.report({ message }) });
+          } finally { cancel.dispose(); }
+        });
+        const panel = vscode.window.createWebviewPanel("tua.layoutComparison", "Layout comparison", vscode.ViewColumn.Beside,
+          { enableScripts: false, localResourceRoots: [] });
+        panel.webview.html = captureHtml(captures);
+      } catch (error) {
+        if (error.name !== "AbortError") await vscode.window.showErrorMessage("Layout comparison failed. " + error.message.slice(0, 500));
+      }
+    }),
     vscode.commands.registerCommand("tua.runLayoutInspector", () =>
       runLoveProject({ getClient, getServerCommand, layouts: true }),
     ),
