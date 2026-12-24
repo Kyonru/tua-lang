@@ -1,5 +1,5 @@
 //! Read selected semantic layers of LDtk 1.5.3 into the shared level bake.
-use super::{key, paint, Level, Marker};
+use super::{key, paint, terrace, Level, Marker};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 use std::{
@@ -16,6 +16,7 @@ pub(super) struct Source {
     entities: Option<Entities>,
     cover: Option<Cover>,
     paths: Option<Paths>,
+    terrace: Option<Terrain>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +52,15 @@ struct PathRule {
 struct Cover {
     layer: String,
     values: BTreeMap<u32, paint::Rule>,
+}
+/// An IntGrid layer painted with terrace hardness: each value maps to a
+/// hardness from 0 to 1, or to "slope", "ramp" or "wall". Value 0, the
+/// unpainted cells, takes the terrace's own hardness unless it is mapped.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Terrain {
+    layer: String,
+    values: BTreeMap<u32, Value>,
 }
 
 #[derive(Deserialize)]
@@ -282,6 +292,7 @@ impl Source {
             ("entities", self.entities.as_ref().map(|v| &v.layer)),
             ("cover", self.cover.as_ref().map(|v| &v.layer)),
             ("paths", self.paths.as_ref().map(|v| &v.layer)),
+            ("terrace layer", self.terrace.as_ref().map(|v| &v.layer)),
         ] {
             if let Some(layer) = layer {
                 report.push_str(&format!(
@@ -292,8 +303,12 @@ impl Source {
         }
     }
     pub(super) fn validate_owners(&self, level: &Level) -> Result<(), String> {
-        if self.entities.is_none() && self.cover.is_none() && self.paths.is_none() {
-            return Err("ldtk needs an entities, cover or paths mapping".into());
+        if self.entities.is_none()
+            && self.cover.is_none()
+            && self.paths.is_none()
+            && self.terrace.is_none()
+        {
+            return Err("ldtk needs an entities, cover, paths or terrace mapping".into());
         }
         if self.cover.is_some() && level.cover.is_some() {
             return Err("choose a single owner for the cover layer".into());
@@ -496,6 +511,52 @@ impl Source {
                     marker.offset = Some([ox + x.fract(), oz + z.fract()]);
                 }
             }
+        }
+        if let Some(config) = self.terrace {
+            let err = |msg: String| context(format!("{}: {msg}", config.layer));
+            let l = layer(&layers, &config.layer, "IntGrid").map_err(&err)?;
+            let g = grid(l, pixels, level).map_err(&err)?;
+            if g.dx != 0 || g.dy != 0 {
+                return Err(err(
+                    "the terrace layer must not be offset from the level".into()
+                ));
+            }
+            let cells: Vec<u32> =
+                Vec::deserialize(&l["intGridCsv"]).map_err(|e| err(e.to_string()))?;
+            if cells.len() as u64 != u64::from(g.width) * u64::from(g.height) {
+                return Err(err("invalid intGridCsv length".into()));
+            }
+            let mut values = BTreeMap::new();
+            for (&value, hardness) in &config.values {
+                let parsed = terrace::Hardness::parse(hardness).ok_or_else(|| {
+                    err(format!(
+                        "terrace value {value} must be a hardness from 0 to 1, or \"slope\", \"ramp\" or \"wall\", not {hardness}"
+                    ))
+                })?;
+                values.insert(value, parsed);
+            }
+            let width = g.width as usize;
+            let unpainted = values.get(&0).copied();
+            let count = cells.iter().filter(|&&value| value != 0).count();
+            let painted = cells
+                .iter()
+                .enumerate()
+                .map(|(i, &value)| match value {
+                    0 => Ok(unpainted),
+                    _ => values.get(&value).copied().map(Some).ok_or_else(|| {
+                        err(format!(
+                            "the cell at column {}, row {} has IntGrid value {value}, which ldtk.terrace.values does not map",
+                            i % width,
+                            i / width
+                        ))
+                    }),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            level.terrain = Some(terrace::Painted {
+                cells: painted,
+                count,
+                source: format!("{} [{}] {}", self.source, self.level, config.layer),
+            });
         }
         Ok(())
     }

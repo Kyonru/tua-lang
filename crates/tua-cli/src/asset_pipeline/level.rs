@@ -5,6 +5,8 @@ mod ground;
 mod ldtk;
 #[path = "level_paint.rs"]
 mod paint;
+#[path = "level_terrace.rs"]
+mod terrace;
 use super::{pipeline_error, AssetPipelineConfig, Diagnostic, ImportManifest, MANIFEST_VERSION};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +51,11 @@ struct Level {
     ground: Option<ground::Style>,
     /// The height of still water, for the game and the preview.
     water: Option<f64>,
+    /// Shelves on the height map, for the game and the preview.
+    terrace: Option<terrace::Terrace>,
+    /// Terrace hardness painted in an LDtk IntGrid layer.
+    #[serde(skip)]
+    terrain: Option<terrace::Painted>,
     preview: Option<ground::Preview>,
     /// The selected LDtk level's size in pixels.
     #[serde(skip)]
@@ -241,6 +248,22 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
     if let Some(image) = &level.height_image {
         extras.push(("height.png", Extra::Copy(image.path.clone())));
     }
+    let painted = level.terrain.take();
+    let terrace = match level.terrace.take() {
+        Some(terrace) => {
+            let (checked, map) =
+                terrace.check(level.height_image.as_ref(), painted, root, inputs)?;
+            checked.describe(&mut report);
+            if let Some(map) = map {
+                extras.push(("hardness.png", map));
+            }
+            Some(checked)
+        }
+        None if painted.is_some() => {
+            return Err("ldtk.terrace needs a terrace block with step and hardness".into())
+        }
+        None => None,
+    };
     if let Some(path) = style.as_ref().and_then(|s| s.paint_path()) {
         extras.push(("ground.png", Extra::Copy(path.to_path_buf())));
         writeln!(
@@ -276,7 +299,14 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
             spacing: level.units_per_cell,
             rows,
         };
-        let image = ground::preview(drawn, &grid, level.water, per_cell)?;
+        let corners = (level.width as usize + 1) * (level.height as usize + 1);
+        let shares = terrace
+            .as_ref()
+            .and_then(|t| Some((&t.shape, t.shares(corners)?)));
+        let terraced = shares
+            .as_ref()
+            .map(|(shape, (vertical, graded))| (*shape, [vertical.as_slice(), graded.as_slice()]));
+        let image = ground::preview(drawn, &grid, terraced, level.water, per_cell)?;
         writeln!(
             report,
             "preview: {} x {} pixels, {per_cell} per cell",
@@ -377,10 +407,8 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
         level.width, level.height
     )
     .unwrap();
-    if extras
-        .iter()
-        .any(|(_, extra)| matches!(extra, Extra::Copy(_)))
-    {
+    // The preview is for LDtk; the game reads the other images.
+    if extras.iter().any(|(name, _)| *name != "preview.png") {
         module.push_str("-- Images sit beside this module, in the folder of the name `require`\n-- gave it.\nlocal here = (string.gsub(string.gsub(tostring((...)), \"%.[^.]*$\", \"\"), \"%.\", \"/\"))\n");
     }
     match &level.height_image {
@@ -399,6 +427,10 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<Baked, String>
     match level.water {
         Some(water) => writeln!(module, "local water = {water}").unwrap(),
         None => module.push_str("local water = nil\n"),
+    }
+    match &terrace {
+        Some(terrace) => terrace.write_module(&mut module),
+        None => module.push_str("local terrace = nil\n"),
     }
     writeln!(
         module,
@@ -686,6 +718,100 @@ mod tests {
             let err = bake(&manifest(extra), &root, &inputs).unwrap_err();
             assert!(err.contains(message), "{err}");
         }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // A terrace bakes into the module for Scene3D.heightmap, with its base
+    // defaulting to the height map's black. A hardness map ships beside the
+    // module and must match the height map's size.
+    #[test]
+    fn a_terrace_bakes_for_the_height_map() {
+        let root = std::env::temp_dir().join(format!("tua-level-terrace-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let height = root.join("height.png");
+        let hard = root.join("hard.png");
+        let small = root.join("small.png");
+        gray_png(&height, 3, png::BitDepth::Sixteen, &[0, 65535, 0, 0, 0, 0]);
+        gray_png(&hard, 3, png::BitDepth::Eight, &[0, 255, 255, 0, 0, 0]);
+        gray_png(&small, 2, png::BitDepth::Eight, &[0, 0, 0, 0]);
+        let inputs = [height.clone(), hard.clone(), small.clone()];
+        let manifest = |terrace: serde_json::Value| {
+            serde_json::to_vec(&json!({
+                "version": 1, "unitsPerCell": 1,
+                "heightMap": {"source": "height.png", "min": -1, "max": 9},
+                "terrace": terrace,
+            }))
+            .unwrap()
+        };
+
+        let (module, _, report, extras) = bake(
+            &manifest(json!({"step": 2, "hardness": 0.5})),
+            &root,
+            &inputs,
+        )
+        .unwrap();
+        assert!(
+            module.contains("local terrace: { step: number, hardness: number, base: number, detail: number, hardnessMap: any } = {\n  step = 2,\n  hardness = 0.5,\n  base = -1,\n  detail = 4,\n}"),
+            "{module}"
+        );
+        assert!(module.contains("  terrace = terrace,"), "{module}");
+        assert!(
+            report.contains("terrace: step 2 above -1, hardness 0.5, detail 4"),
+            "{report}"
+        );
+        assert_eq!(extras.len(), 1, "{extras:?}");
+
+        let (module, _, report, extras) = bake(
+            &manifest(json!({"step": 2, "hardness": 1, "base": 0, "detail": 2, "hardnessMap": "hard.png"})),
+            &root,
+            &inputs,
+        )
+        .unwrap();
+        assert!(
+            module.contains("  detail = 2,\n  hardnessMap = here .. \"/hardness.png\",\n}"),
+            "{module}"
+        );
+        assert!(report.contains("terrace hardness: hard.png"), "{report}");
+        assert!(
+            matches!(extras.as_slice(), [_, ("hardness.png", super::Extra::Copy(path))] if *path == hard),
+            "{extras:?}"
+        );
+
+        for (terrace, message) in [
+            (
+                json!({"step": 0, "hardness": 1}),
+                "terrace.step must be finite and positive",
+            ),
+            (
+                json!({"step": 1, "hardness": 2}),
+                "terrace.hardness must be from 0 to 1",
+            ),
+            (
+                json!({"step": 1, "hardness": 1, "detail": 2.5}),
+                "terrace.detail must be a whole number from 1 to 16",
+            ),
+            (
+                json!({"step": 1, "hardness": 1, "detail": 17}),
+                "terrace.detail",
+            ),
+            (
+                json!({"step": 1, "hardness": 1, "hardnessMap": "small.png"}),
+                "terrace.hardnessMap must be 3 x 2 pixels, the size of the heightMap, not 2 x 2",
+            ),
+            (
+                json!({"step": 1, "hardness": 1, "tilt": 1}),
+                "unknown field `tilt`",
+            ),
+        ] {
+            let err = bake(&manifest(terrace), &root, &inputs).unwrap_err();
+            assert!(err.contains(message), "{err}");
+        }
+        let flat = json!({
+            "version": 1, "width": 1, "height": 1, "unitsPerCell": 1,
+            "terrace": {"step": 1, "hardness": 1},
+        });
+        let err = bake(&serde_json::to_vec(&flat).unwrap(), &root, &inputs).unwrap_err();
+        assert!(err.contains("terrace needs a PNG heightMap"), "{err}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

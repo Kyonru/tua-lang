@@ -1,6 +1,7 @@
 //! `tua level new`: start a level for the level importer. It writes the
-//! manifest, an LDtk project and, for terrain, a height map, and adds the
-//! level pipeline to `tua.toml`. It never replaces a file.
+//! manifest, an LDtk project and, for terrain, a height map and a Terrain
+//! layer to paint terraces on, and adds the level pipeline to `tua.toml`. It
+//! never replaces a file.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -121,6 +122,10 @@ pub(crate) fn new_level(cwd: &Path, name: &str, terrain: bool) -> Result<String,
         lines.push(format!(
             "  Paint {height} in an image editor to reshape the island."
         ));
+        lines.push(
+            "  Paint Ramp or Wall cells on its Terrain layer to step the ground into terraces."
+                .to_owned(),
+        );
     } else {
         lines.push(format!(
             "  Open {ldtk} in LDtk to place objects, then save."
@@ -263,6 +268,7 @@ fn manifest_text(name: &str, terrain: bool) -> String {
     ],
     "cliffAngle": 52
   }},
+  "terrace": {{ "step": 1, "hardness": 0.6, "base": 0.6 }},
   "preview": {{}},
 "##
         )
@@ -275,6 +281,17 @@ fn manifest_text(name: &str, terrain: bool) -> String {
 "#,
             PLAIN_CELLS[0], PLAIN_CELLS[1]
         )
+    };
+    // Unpainted ground keeps its painted slope; Ramp cells take the
+    // terrace's own hardness, and Wall cells stand as vertical walls.
+    let terrace = if terrain {
+        r#",
+    "terrace": {
+      "layer": "Terrain",
+      "values": { "0": "slope", "1": "slope", "2": "ramp", "3": "wall" }
+    }"#
+    } else {
+        ""
     };
     format!(
         r#"{{
@@ -289,7 +306,7 @@ fn manifest_text(name: &str, terrain: bool) -> String {
         "Tree": {{ "prefab": "tree", "numbers": ["Size"] }},
         "Rock": {{ "prefab": "rock", "numbers": ["Size"] }}
       }}
-    }}
+    }}{terrace}
   }}
 }}
 "#
@@ -412,7 +429,8 @@ fn entity_def(
 
 /// An LDtk 1.5.3 project with one level, an Objects layer holding Start,
 /// Tree and Rock, and a few starter objects. A terrain level shows the
-/// importer's preview as its background.
+/// importer's preview as its background, under a Terrain layer for painting
+/// terraces.
 fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliError> {
     let mut uids = Uids(0);
     let layer_uid = uids.next();
@@ -447,6 +465,8 @@ fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliE
         Some(0.1),
     );
     let rock = entity_def(&mut uids, "Rock", "#B8A8A3", "A rock.", 0, rock_field);
+    // Only a terrain level has the Terrain layer, so a plain level keeps its ids.
+    let terrain_uid = if terrain { uids.next() } else { 0 };
     let level_uid = uids.next();
 
     let cells = if terrain {
@@ -529,13 +549,20 @@ fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliE
         "optionalRules": [], "intGridCsv": [], "autoLayerTiles": [], "seed": 4242,
         "overrideTilesetUid": null, "gridTiles": [], "entityInstances": instances,
     });
+    let mut layer_defs = vec![layer_def];
+    let mut layers = vec![layer];
+    if terrain {
+        let (def, instance) = terrain_layer(name, terrain_uid, level_uid, cells);
+        layer_defs.push(def);
+        layers.push(instance);
+    }
     let level = json!({
         "identifier": level_identifier(name), "iid": level_iid, "uid": level_uid,
         "worldX": 0, "worldY": 0, "worldDepth": 0, "pxWid": width, "pxHei": height,
         "__bgColor": "#2F6F9F", "bgColor": null, "useAutoIdentifier": false,
         "bgRelPath": background, "bgPos": background_position, "bgPivotX": 0.5,
         "bgPivotY": 0.5, "__smartColor": "#97B7CF", "__bgPos": background_box,
-        "externalRelPath": null, "fieldInstances": [], "layerInstances": [layer],
+        "externalRelPath": null, "fieldInstances": [], "layerInstances": layers,
         "__neighbours": [],
     });
     let header = json!({
@@ -559,7 +586,7 @@ fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliE
         "backupRelPath": null, "levelNamePattern": "Level_%idx", "tutorialDesc": null,
         "customCommands": [], "flags": [],
         "defs": {
-            "layers": [layer_def], "entities": [start, tree, rock], "tilesets": [],
+            "layers": layer_defs, "entities": [start, tree, rock], "tilesets": [],
             "enums": [], "externalEnums": [], "levelFields": [],
         },
         "levels": [level], "worlds": [], "dummyWorldIid": iid(name, "world"),
@@ -571,6 +598,41 @@ fn ldtk_project(name: &str, terrain: bool, output: &str) -> Result<Vec<u8>, CliE
         .map_err(|error| CliError::usage(format!("cannot write the LDtk project: {error}")))?;
     text.push('\n');
     Ok(text.into_bytes())
+}
+
+/// The Terrain IntGrid layer's definition and its empty instance: paint
+/// Slope, Ramp and Wall cells on it to shape the terraces. It sits under
+/// the Objects layer and lets the preview show through.
+fn terrain_layer(name: &str, uid: u32, level_uid: u32, cells: [u32; 2]) -> (Value, Value) {
+    let value = |value: u32, identifier: &str, color: &str| json!({ "value": value, "identifier": identifier, "color": color, "tile": null, "groupUid": 0 });
+    let def = json!({
+        "__type": "IntGrid", "identifier": "Terrain", "type": "IntGrid", "uid": uid,
+        "doc": "Where the ground steps into terraces: Slope keeps the painted slope, Ramp makes shelves joined by ramps, and Wall makes shelves joined by vertical walls.",
+        "uiColor": null, "gridSize": GRID, "guideGridWid": 0, "guideGridHei": 0,
+        "displayOpacity": 0.45, "inactiveOpacity": 0.3, "hideInList": false,
+        "hideFieldsWhenInactive": true, "canSelectWhenInactive": true,
+        "renderInWorldView": true, "pxOffsetX": 0, "pxOffsetY": 0, "parallaxFactorX": 0,
+        "parallaxFactorY": 0, "parallaxScaling": true, "requiredTags": [], "excludedTags": [],
+        "autoTilesKilledByOtherLayerUid": null, "uiFilterTags": [], "useAsyncRender": false,
+        "intGridValues": [
+            value(1, "Slope", "#6FBF73"),
+            value(2, "Ramp", "#E8C15A"),
+            value(3, "Wall", "#8E5E8F"),
+        ],
+        "intGridValuesGroups": [], "autoRuleGroups": [], "autoSourceLayerDefUid": null,
+        "tilesetDefUid": null, "tilePivotX": 0, "tilePivotY": 0, "biomeFieldUid": null,
+    });
+    let instance = json!({
+        "__identifier": "Terrain", "__type": "IntGrid", "__cWid": cells[0],
+        "__cHei": cells[1], "__gridSize": GRID, "__opacity": 0.45,
+        "__pxTotalOffsetX": 0, "__pxTotalOffsetY": 0, "__tilesetDefUid": null,
+        "__tilesetRelPath": null, "iid": iid(name, "terrain"), "levelId": level_uid,
+        "layerDefUid": uid, "pxOffsetX": 0, "pxOffsetY": 0, "visible": true,
+        "optionalRules": [], "intGridCsv": vec![0; (cells[0] * cells[1]) as usize],
+        "autoLayerTiles": [], "seed": 4243, "overrideTilesetUid": null, "gridTiles": [],
+        "entityInstances": [],
+    });
+    (def, instance)
 }
 
 fn create(path: &Path, bytes: &[u8]) -> Result<(), CliError> {

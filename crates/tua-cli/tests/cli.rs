@@ -441,10 +441,22 @@ fn level_new_starts_a_terrain_level_that_builds() {
         ldtk["levels"][0]["bgRelPath"],
         "../src/generated/island/preview.png"
     );
+    // Objects sit above an empty Terrain layer for painting terraces.
+    let layers = &ldtk["levels"][0]["layerInstances"];
+    assert_eq!(layers[0]["__identifier"], "Objects");
+    assert_eq!(layers[1]["__identifier"], "Terrain");
+    assert_eq!(layers[1]["intGridCsv"].as_array().unwrap().len(), 32 * 32);
+    let values: Vec<&str> = ldtk["defs"]["layers"][1]["intGridValues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value["identifier"].as_str().unwrap())
+        .collect();
+    assert_eq!(values, ["Slope", "Ramp", "Wall"]);
 
     fs::write(
         root.join("src/main.tua"),
-        "local island = require(\"generated.island.level\")\nlocal start: island.Placement = island.placed.start[1]\nassert(#island.placed.tree == 4 and #island.placed.rock == 2)\nassert(start.headingDegrees == 270 and start.x == 0.5 and start.z == 7.5)\nassert(island.heightMap.low == -2 and island.heightMap.high == 8 and island.water == 0)\nassert(#island.ground.bands == 5)\nprint(\"island ok\")\n",
+        "local island = require(\"generated.island.level\")\nlocal start: island.Placement = island.placed.start[1]\nassert(#island.placed.tree == 4 and #island.placed.rock == 2)\nassert(start.headingDegrees == 270 and start.x == 0.5 and start.z == 7.5)\nassert(island.heightMap.low == -2 and island.heightMap.high == 8 and island.water == 0)\nassert(#island.ground.bands == 5)\nassert(island.terrace.step == 1 and island.terrace.hardnessMap == \"generated/island/hardness.png\")\nprint(\"island ok\")\n",
     )
     .unwrap();
     let built = tua().arg("build").current_dir(root).output().unwrap();
@@ -452,7 +464,10 @@ fn level_new_starts_a_terrain_level_that_builds() {
     let info = fs::read_to_string(root.join("src/generated/island/level-info.txt")).unwrap();
     assert!(info.contains("Grid 32 x 32"), "{info}");
     assert!(
-        info.contains("preview: 512 x 512 pixels, 16 per cell"),
+        info.contains("preview: 512 x 512 pixels, 16 per cell")
+            && info.contains(
+                "terrace hardness: island.ldtk [Island] Terrain, 0 of 1024 cells painted"
+            ),
         "{info}"
     );
     let preview = png::Decoder::new(std::io::BufReader::new(
@@ -11070,6 +11085,126 @@ fn a_png_height_map_ships_beside_the_level_module() {
             .unwrap();
         assert!(run.status.success(), "{run:?}");
         assert!(String::from_utf8_lossy(&run.stdout).contains("png level ok"));
+    }
+}
+
+// Terrace hardness painted on an LDtk IntGrid layer bakes into a grayscale
+// image beside the module: each grid corner averages the cells around it,
+// and unpainted cells count as the terrace's own hardness unless value 0
+// is mapped.
+#[test]
+fn an_ldtk_terrain_layer_bakes_terrace_hardness() {
+    let dir = TempDir::new("terrain-level");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='isle'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/isle'\n")).unwrap();
+    let manifest = |terrace: &str| {
+        format!(
+            r#"{{"version":1,"unitsPerCell":1,"heightMap":{{"source":"height.png","min":-2,"max":6}},
+            "preview":{{}},{terrace}
+            "ldtk":{{"source":"isle.ldtk","level":"Isle","terrace":{{"layer":"Terrain",
+              "values":{{"1":"slope","2":"ramp","3":"wall"}}}}}}}}"#
+        )
+    };
+    fs::write(
+        root.join("maps/isle.json"),
+        manifest(r#""terrace":{"step":1,"hardness":0.6},"#),
+    )
+    .unwrap();
+    let file = fs::File::create(root.join("maps/height.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 5, 3);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Sixteen);
+    let samples: Vec<u8> = (0..15u16).flat_map(|i| (i * 4369).to_be_bytes()).collect();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&samples)
+        .unwrap();
+    let ldtk = |cells: &str| {
+        format!(
+            r#"{{"jsonVersion":"1.5.3","levels":[{{"identifier":"Isle","iid":"level","pxWid":64,"pxHei":32,
+              "layerInstances":[{{"__identifier":"Terrain","__type":"IntGrid","__gridSize":16,
+                "__cWid":4,"__cHei":2,"__pxTotalOffsetX":0,"__pxTotalOffsetY":0,
+                "intGridCsv":[{cells}]}}]}}]}}"#
+        )
+    };
+    fs::write(root.join("maps/isle.ldtk"), ldtk("3,3,0,1,3,3,0,1")).unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local isle = require('generated.isle.level')\nlocal terrace = isle.terrace\nassert(terrace.hardnessMap == 'generated/isle/hardness.png', terrace.hardnessMap)\nassert(terrace.step == 1 and terrace.hardness == 0.6 and terrace.base == -2 and terrace.detail == 4)\nprint('terrain ok')\n",
+    )
+    .unwrap();
+
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut reader =
+        png::Decoder::new(fs::File::open(root.join("build/generated/isle/hardness.png")).unwrap())
+            .read_info()
+            .unwrap();
+    let mut hardness = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut hardness).unwrap();
+    // Wall, wall, unpainted (0.6) and slope cells, in both rows.
+    let row = [255, 255, 204, 77, 0];
+    assert_eq!(hardness, [row, row, row].concat());
+    let report = fs::read_to_string(root.join("src/generated/isle/level-info.txt")).unwrap();
+    assert!(
+        report.contains("terrace: step 1 above -2, hardness 0.6, detail 4")
+            && report.contains("terrace hardness: isle.ldtk [Isle] Terrain, 6 of 8 cells painted")
+            && report.contains("preview: 64 x 32 pixels"),
+        "{report}"
+    );
+    if let Some(lua) = working_lua_runtime() {
+        let run = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stdout).contains("terrain ok"));
+    }
+
+    // Mapping value 0 keeps unpainted ground smooth.
+    let smooth = manifest(r#""terrace":{"step":1,"hardness":0.6},"#)
+        .replace(r#"{"1":"slope""#, r#"{"0":"slope","1":"slope""#);
+    fs::write(root.join("maps/isle.json"), smooth).unwrap();
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let mut reader =
+        png::Decoder::new(fs::File::open(root.join("build/generated/isle/hardness.png")).unwrap())
+            .read_info()
+            .unwrap();
+    reader.next_frame(&mut hardness).unwrap();
+    let row = [255, 255, 128, 0, 0];
+    assert_eq!(hardness, [row, row, row].concat());
+
+    for (manifest_text, cells, message) in [
+        (
+            manifest(r#""terrace":{"step":1,"hardness":0.6},"#),
+            "3,3,0,1,3,4,0,1",
+            "the cell at column 1, row 1 has IntGrid value 4, which ldtk.terrace.values does not map",
+        ),
+        (
+            manifest(""),
+            "3,3,0,1,3,3,0,1",
+            "ldtk.terrace needs a terrace block with step and hardness",
+        ),
+        (
+            manifest(r#""terrace":{"step":1,"hardness":0.6,"hardnessMap":"height.png"},"#),
+            "3,3,0,1,3,3,0,1",
+            "choose one source of terrace hardness",
+        ),
+    ] {
+        fs::write(root.join("maps/isle.json"), manifest_text).unwrap();
+        fs::write(root.join("maps/isle.ldtk"), ldtk(cells)).unwrap();
+        let result = tua().arg("build").current_dir(root).output().unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && stderr.contains(message), "{stderr}");
     }
 }
 

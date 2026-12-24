@@ -49,7 +49,7 @@ pub(super) struct HeightImage {
 }
 
 /// The red channel of each pixel, and the bit depth it was stored at.
-fn decode_heights(path: &Path) -> Result<(usize, usize, u8, Vec<u16>), String> {
+pub(super) fn decode_heights(path: &Path) -> Result<(usize, usize, u8, Vec<u16>), String> {
     let mut decoder = png::Decoder::new(File::open(path).map_err(|e| e.to_string())?);
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;

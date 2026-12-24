@@ -16,6 +16,7 @@ in plain Lua with Scene3D disabled.
 | A patch of reeds or wheat | [Painted cover](#paint-props-scatter-cover-and-sample-height) or an LDtk IntGrid | Deterministic placements inside each cell |
 | A named landmark or boat route | [LDtk entities and Point fields](#place-entities-and-draw-routes-in-ldtk) | An instance ID, optional heading and ordered waypoints |
 | The shape of the ground | [A PNG or PGM height map](#shape-the-ground-with-a-height-map) | A PNG to load with `Scene3D.heightmap`, or world-space heights at the grid intersections |
+| Where the ground steps into ramps or walls | [An LDtk IntGrid or a grayscale PNG](#step-the-ground-into-terraces) | Terrace settings and a hardness map for `Scene3D.heightmap` |
 
 ## Start a level
 
@@ -27,9 +28,9 @@ tua level new island --terrain
 
 | File | What it holds |
 | --- | --- |
-| `maps/island.json` | The manifest: the height map's range, the ground colors, the water height, and which LDtk objects become which placements |
+| `maps/island.json` | The manifest: the height map's range, the ground colors, the water height, the terraces, and which LDtk objects become which placements |
 | `maps/island-height.png` | A starter island: a 33 × 33 16-bit grayscale height map, black at −2 and white at 8, with water at 0 |
-| `maps/island.ldtk` | An LDtk 1.5.3 project with one 512 × 512 level on a 16-pixel grid. Its Objects layer holds a Start with a `Heading`, and Trees and Rocks with a `Size`, with a few of each already placed |
+| `maps/island.ldtk` | An LDtk 1.5.3 project with one 512 × 512 level on a 16-pixel grid. Its Objects layer holds a Start with a `Heading`, and Trees and Rocks with a `Size`, with a few of each already placed. Its empty Terrain layer is for [painting terraces](#step-the-ground-into-terraces) |
 
 It also adds the `island` level pipeline to `tua.toml` and `/src/generated/`
 to `.gitignore`. Run `tua build` once, so that the
@@ -38,7 +39,8 @@ to `.gitignore`. Run `tua build` once, so that the
 `local island = require("generated.island.level")` gives `island.placed.tree`
 and the other placements, and `island.heightMap` gives the image and range for
 [`Scene3D.heightmap`](../experimental-3d/surfaces.md#shape-terrain-from-a-height-image).
-Paint the height map in an image editor to reshape the island.
+Paint the height map in an image editor to reshape the island, and paint Ramp
+or Wall cells on the Terrain layer to step it into terraces.
 
 Without `--terrain`, the level is flat: 32 × 18 cells of 16 world units, with
 the origin at the map's top-left corner, so a placement's `x` and `z` are its
@@ -201,6 +203,68 @@ decoder is available. `level.heightMap` is nil, and with a PNG height map
 `level-info.txt` names the height map's format and the lowest and highest
 corner heights, to check `min` and `max` against the ground you painted.
 
+## Step the ground into terraces
+
+A `terrace` block steps a PNG height map into
+[shelves along its contour lines](../experimental-3d/surfaces.md#choose-how-hard-the-terrain-steps).
+Its `step`, `hardness`, `base` and `detail` are those of `Scene3D.heightmap`;
+`base` defaults to the height map's `min` and `detail` to 4:
+
+```json
+"terrace": { "step": 1.2, "hardness": 0.6, "base": 0.3 }
+```
+
+`level.terrace` holds the settings for the game. Pass it with the height
+map, so the drawn ground, the collider and the preview all have the same
+shelves:
+
+```tua
+local ground = Scene3D.heightmap(map.image, {
+  low = map.low,
+  high = map.high,
+  terrace = island.terrace,
+})
+```
+
+To choose where the ground keeps its slope, steps up in ramps or stands in
+vertical walls, paint an IntGrid layer in LDtk and map its values in
+`ldtk.terrace`:
+
+```json
+"ldtk": {
+  "source": "island.ldtk",
+  "level": "Island",
+  "terrace": {
+    "layer": "Terrain",
+    "values": { "0": "slope", "1": "slope", "2": "ramp", "3": "wall" }
+  }
+}
+```
+
+Each value maps to `"slope"`, the painted slope; `"ramp"`, the terrace's own
+`hardness`; `"wall"`, vertical walls; or a hardness from 0 to 1. Value 0 is
+the unpainted cells, which take the terrace's `hardness` unless the mapping
+names them. In LDtk, select the layer and paint with left click, erase with
+right click, drag a rectangle with Shift, and fill an area with Shift+click.
+
+The height map's pixels are grid corners and the layer's cells lie between
+them, so each corner takes the average hardness of the cells around it. A
+wall cell next to a slope cell gives their shared corners a hardness of one
+half, a lower wall that fades into the slope. Paint walls at least two cells
+wide for full height, and paint a trail two cells wide with Slope to keep
+walls off it. The importer writes the corners into `hardness.png` beside the
+module, and `level.terrace.hardnessMap` names it.
+
+Instead of an LDtk layer, `terrace.hardnessMap` can name a grayscale PNG the
+size of the height map, one pixel per corner, which the importer copies
+beside the module. Black keeps the painted slope, the terrace's `hardness`
+makes ramps and white makes walls. Use one source of hardness, not both.
+
+`level-info.txt` reports the terrace and where its hardness comes from,
+with the number of painted cells. [`tua level new --terrain`](#start-a-level)
+starts with a terrace of step 1 above the beach and an empty Terrain layer,
+whose unpainted cells keep the painted slope.
+
 ## Color the ground and preview it in LDtk
 
 A `ground` style colors the ground the way
@@ -226,8 +290,9 @@ importer draws them into a preview of the level seen from above:
 
 `level.ground` is a style for `Scene3D.groundMesh`, with colors as RGB
 numbers, `cliffAngle` in radians, and the paint copied beside the module as
-`ground.png`. `level.water` is the water height. Declare the paint image in
-the pipeline inputs, like the height map:
+`ground.png`. The paint draws pixel by pixel; set `"paintEdges": "facet"` to
+color whole facets instead. `level.water` is the water height. Declare the
+paint image in the pipeline inputs, like the height map:
 
 ```tua
 local ground = Scene3D.groundMesh(field, island.ground)
@@ -235,9 +300,11 @@ local ground = Scene3D.groundMesh(field, island.ground)
 
 With `preview`, the importer writes `preview.png` beside the module. It draws
 each facet in the color the game gives it, shaded by a light from the upper
-left, and tints the ground under `water` by its depth, with a light line
-where water meets land. Without a `ground` style, it shows sand just above
-the water, grass above and rock on slopes too steep to walk.
+left, with the paint over it, and tints the ground under `water` by its
+depth, with a light line where water meets land. With a terrace, it cuts the
+facets into shelves as the game does and draws a line along the top of each
+wall, fainter for lower walls. Without a `ground` style, it shows sand just
+above the water, grass above and rock on slopes too steep to walk.
 
 The preview has `pixelsPerCell` pixels per grid cell, 16 by default. With an
 LDtk source, it fills the selected LDtk level instead, so the level must be a
@@ -277,6 +344,9 @@ when they do not, the importer names the level size to set in LDtk.
   and `ldtk.cover.values`. Each positive IntGrid value maps to a prefab and
   optional count just like a cover palette entry. Unmapped values and unmapped
   entity definitions are skipped.
+- **Terraces.** `ldtk.terrace` reads an IntGrid layer of terrace hardness;
+  see [Step the ground into terraces](#step-the-ground-into-terraces). Its
+  layer must not be offset, and every painted value must be mapped.
 - **Ownership.** Choose painted props or inline markers. Either may coexist
   with LDtk entities when their prop prefab keys are disjoint. Choose one
   cover source and one height source per level. Every placement ID must be

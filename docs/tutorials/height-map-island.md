@@ -42,8 +42,8 @@ tua level new island --terrain
 | File | What it holds |
 | --- | --- |
 | `maps/island-height.png` | The island's shape: a 33 × 33 16-bit grayscale image. Black is −2 and white is 8 world units high. |
-| `maps/island.ldtk` | An LDtk project with a Start, four Trees and two Rocks already placed. Trees and Rocks have a `Size`; the Start has a `Heading`. |
-| `maps/island.json` | The level's manifest: the height range, the ground colors, the water level, and which LDtk objects become which placements. |
+| `maps/island.ldtk` | An LDtk project with a Start, four Trees and two Rocks already placed. Trees and Rocks have a `Size`; the Start has a `Heading`. An empty Terrain layer waits for terraces. |
+| `maps/island.json` | The level's manifest: the height range, the ground colors, the water level, the terraces, and which LDtk objects become which placements. |
 
 Turn on Scene3D at the end of `tua.toml`:
 
@@ -694,5 +694,5 @@ Build and run the game once more. The image at the top of this page shows the re
 
 - Paint `maps/island-height.png` in an image editor to reshape the island, and change the ground colors in `maps/island.json`. See [Color the ground and preview it in LDtk](../features/levels/authoring.md#color-the-ground-and-preview-it-in-ldtk).
 - Add your own LDtk objects, such as a cabin or a dock, in [Place entities and draw routes in LDtk](../features/levels/authoring.md#place-entities-and-draw-routes-in-ldtk).
-- Step the hill into flat shelves with [terraces](../features/experimental-3d/surfaces.md#choose-how-hard-the-terrain-steps).
+- Step the hill into shelves: paint Ramp or Wall cells on the Terrain layer in LDtk, and pass `terrace = level.terrace` to `Scene3D.heightmap`. See [Step the ground into terraces](../features/levels/authoring.md#step-the-ground-into-terraces).
 - Read the [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island) for swimming, gliding and climbing, a boat, a conversation, and lighting profiles for slower hardware.

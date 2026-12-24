@@ -24,6 +24,7 @@ return {
   heightMap = heightMap,
   ground = ground,
   water = water,
+  terrace = terrace,
   placed = placed,
   placements = placements,
   path = path,

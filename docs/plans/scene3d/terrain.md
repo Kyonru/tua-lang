@@ -173,6 +173,30 @@ own commit.
 - A tutorial builds an island from a height map, with the island as the
   finished example.
 
+### 6. Mixed terraces and finer paint (implemented)
+
+- Terraces follow contour lines. With hardness 1, shelves meet at vertical
+  walls on the halfway lines, which `groundMesh` draws in the cliff color,
+  every other shelf a little darker. The collider samples the terraced
+  ground `detail` times per pixel (4 by default), so a wall stops the
+  player within a quarter of a pixel of where it is drawn. Heights at the
+  height map's pixels are unchanged.
+- `terrace.hardnessMap` gives each grid corner its own hardness, so one
+  terrain mixes painted slopes, ramps and walls. A corner blends the two
+  nearest shapes, so a wall can fade into a ramp across a few pixels.
+- Ground paint draws pixel by pixel in a cutout layer over the facets, so
+  a trail keeps the shape it was painted with. `paintEdges = "facet"` keeps
+  per-facet paint.
+- The level importer bakes a `terrace` block into `level.terrace`. An LDtk
+  IntGrid layer, mapped in `ldtk.terrace` to slope, ramp, wall or a number,
+  writes `hardness.png`; each corner averages the cells around it. The
+  preview cuts the same shelves and draws a line along each wall's top.
+  `tua level new --terrain` adds an empty Terrain layer whose unpainted
+  cells keep the painted slope.
+- Measured on the Mac from the island's 45 × 45 map: the terraced collider
+  builds in about 9 ms, and the ground mesh with its paint layer in about
+  19 ms with hardness 0.6.
+
 ## Later, with evidence
 
 - Copy an image-only change without rebuilding the project's code, which
@@ -182,9 +206,12 @@ own commit.
 - Have `tua dev` mark modules that asset pipelines generate, and have the
   game replace their data in place on reload, so numbers changed in a level
   manifest apply without a restart.
-- Vertical cliff walls placed along terrace edges.
 - An LDtk IntGrid of height levels as a coarse height source, softened by
   hardness.
+- A Terrain layer finer than the level grid, for walls and trails narrower
+  than two cells. Mapped IntGrid layers must share the level's grid today.
+- Mipmapped or filtered paint, if paint much finer than the screen shimmers
+  in practice.
 - Larger worlds: chunked terrain and distance detail, measured on the
   handheld first.
 

@@ -150,6 +150,13 @@ versioning and the [compatibility policy](docs/project/releases.md#compatibility
   own hardness. With hardness 1, shelves now meet at vertical walls, which
   `Scene3D.groundMesh` draws in the cliff color, every other shelf a little
   darker. `terrace.detail` sets how finely the collider follows them.
+- Paint where a level's ground keeps its slope, steps up in ramps or stands
+  in walls on an LDtk IntGrid layer mapped in `ldtk.terrace`, or in a
+  grayscale PNG. A manifest's `terrace` block reaches the game as
+  `level.terrace`, with the painted hardness baked into `hardness.png`, and
+  the preview draws the same shelves with a line along each wall.
+  `tua level new --terrain` adds an empty Terrain layer. A ground style can
+  set `paintEdges`.
 - Add `pond:setTerrain(field)`, which has a water surface measure its depths,
   foam and ripples over another heightfield. Under `tua dev`, saving the
   island example's height or paint image now reshapes the running island in
