@@ -82,7 +82,7 @@ def run(args):
         "runtime_wrapper_sha256": digest(RUNTIME),
         "love_executable": love, "love_sha256": digest(Path(love)),
     }
-    log = ""
+    status_file = output / "runtime.tsv"
     try:
         version = subprocess.run([tua, "--version", "--json"], capture_output=True, text=True, check=True)
         metadata["compiler_provenance"] = json.loads(version.stdout)
@@ -102,18 +102,9 @@ def run(args):
             shutil.copy2(RUNTIME, game / "__tua_replay_runtime.lua")
             (game / "main.lua").write_text('require("__tua_replay_runtime")\n')
             conf = game / "conf.lua"
-            prefix = ""
             if conf.exists():
                 conf.rename(game / "__tua_replay_conf.lua")
-                prefix = 'require("__tua_replay_conf")\n'
-            isolation = ('io.stdout:setvbuf("no")\n'
-                         f'love.filesystem.setIdentity("{identity}")\n'
-                         'local setIdentity = love.filesystem.setIdentity\n'
-                         f'love.filesystem.setIdentity = function() return setIdentity("{identity}") end\n'
-                         'print("TUA_REPLAY_SAVE\\t" .. love.filesystem.getSaveDirectory())\n')
-            conf.write_text(isolation + prefix + 'local original = love.conf\nfunction love.conf(t)\n'
-                            '  if original then original(t) end\n'
-                            f'  t.identity = "{identity}"\nend\n')
+            shutil.copy2(RUNTIME.with_name("conf.lua"), conf)
             module = args.scenario_module
             if scenario:
                 shutil.copy2(scenario, game / "__tua_replay_scenario.lua")
@@ -133,7 +124,7 @@ def run(args):
             with (output / "runtime.log").open("w") as runtime_log:
                 subprocess.run(command, env=environment, stdout=runtime_log,
                                stderr=subprocess.STDOUT, timeout=args.timeout, check=True)
-            log = (output / "runtime.log").read_text()
+            log = status_file.read_text(errors="replace") if status_file.is_file() else ""
             if f"TUA_REPLAY_OK\t{args.frames}" not in log.splitlines():
                 raise ValueError("Runtime exited without completing scenario verification")
             if capture and len(list((output / "frames").glob("*.png"))) != args.frames:
@@ -149,8 +140,7 @@ def run(args):
         metadata.update(status="failed", error=str(error))
         raise
     finally:
-        if (output / "runtime.log").exists():
-            log = (output / "runtime.log").read_text(errors="replace")
+        log = status_file.read_text(errors="replace") if status_file.is_file() else ""
         for line in log.splitlines():
             if line.startswith("TUA_REPLAY_RUNTIME\t"):
                 fields = line.split("\t")

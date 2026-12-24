@@ -20,6 +20,8 @@ use crate::traceback::remap_traceback_text;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TestOptions {
+    /// Native LÖVE scenarios have a separate argument grammar from Busted.
+    pub replay: Option<crate::ReplayOptions>,
     /// Optional file or directory relative to the configured test discovery root.
     pub path: Option<PathBuf>,
     pub busted: Option<PathBuf>,
@@ -33,7 +35,7 @@ pub struct TestOptions {
 
 pub(crate) fn run_tests(
     cwd: &Path,
-    mut loaded: LoadedConfig,
+    loaded: LoadedConfig,
     options: &TestOptions,
 ) -> Result<String, CliError> {
     let cwd = fs::canonicalize(cwd)
@@ -119,34 +121,7 @@ pub(crate) fn run_tests(
         )));
     }
 
-    if test_root.is_some()
-        && workspace
-            .primary_source_root()
-            .join("__tua_tests__")
-            .exists()
-    {
-        return Err(CliError::usage(
-            "__tua_tests__ is reserved for dedicated test output; rename that source directory",
-        ));
-    }
-    let output = TestOutput::new(&cwd)?;
-    loaded.config.out = output.0.clone();
-    loaded.config.emit_maps = true;
-    let built = build_project_excluding(&cwd, loaded, false, &excluded, true, Some(&workspace))?;
-    if built
-        .diagnostics
-        .iter()
-        .any(|d| d.severity == DiagnosticSeverity::Error)
-    {
-        return Err(CliError::from_diagnostics(
-            "test build failed",
-            built.diagnostics,
-        ));
-    }
-    let mut diagnostics = tua_core::format_diagnostics_for_cli(&built.diagnostics);
-    if !diagnostics.is_empty() {
-        diagnostics.push('\n');
-    }
+    let (output, diagnostics) = build_test_output(&cwd, loaded, &workspace, &excluded, true)?;
     let executable = options
         .busted
         .clone()
@@ -272,8 +247,50 @@ fn resolve_executable(cwd: &Path, path: &Path) -> PathBuf {
     }
 }
 
+/// Build against the original project's input ownership, keeping normal
+/// output untouched. Both native replays and Busted use this layout.
+pub(crate) fn build_test_output(
+    cwd: &Path,
+    mut loaded: LoadedConfig,
+    workspace: &ProjectWorkspace,
+    excluded: &[&Path],
+    include_tests: bool,
+) -> Result<(TestOutput, String), CliError> {
+    if include_tests
+        && workspace.test_source_root().is_some()
+        && workspace
+            .primary_source_root()
+            .join("__tua_tests__")
+            .exists()
+    {
+        return Err(CliError::usage(
+            "__tua_tests__ is reserved for dedicated test output; rename that source directory",
+        ));
+    }
+    let output = TestOutput::new(cwd)?;
+    loaded.config.out = output.0.clone();
+    loaded.config.emit_maps = true;
+    let built =
+        build_project_excluding(cwd, loaded, false, excluded, include_tests, Some(workspace))?;
+    if built
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == DiagnosticSeverity::Error)
+    {
+        return Err(CliError::from_diagnostics(
+            "test build failed",
+            built.diagnostics,
+        ));
+    }
+    let mut diagnostics = tua_core::format_diagnostics_for_cli(&built.diagnostics);
+    if !diagnostics.is_empty() {
+        diagnostics.push('\n');
+    }
+    Ok((output, diagnostics))
+}
+
 static NEXT_OUTPUT: AtomicU64 = AtomicU64::new(0);
-struct TestOutput(PathBuf);
+pub(crate) struct TestOutput(pub(crate) PathBuf);
 impl TestOutput {
     fn new(root: &Path) -> Result<Self, CliError> {
         let parent = root.join(".tua");

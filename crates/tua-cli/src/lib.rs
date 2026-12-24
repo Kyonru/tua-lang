@@ -16,6 +16,7 @@ mod level_new;
 mod linter;
 mod love;
 mod package;
+mod replay;
 mod shaders;
 mod source;
 mod source_map;
@@ -30,4 +31,5 @@ pub use args::{
 pub use build_info::{build_info, BuildInfo};
 pub use command::{run_command, run_lsp_command, run_watch_command};
 pub use error::CliError;
+pub use replay::ReplayOptions;
 pub use testing::TestOptions;

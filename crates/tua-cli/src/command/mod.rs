@@ -17,6 +17,14 @@ pub fn run_command(
     cwd: impl AsRef<Path>,
 ) -> Result<String, CliError> {
     match command {
+        CommandName::Replay => {
+            let replay = options
+                .test
+                .replay
+                .as_ref()
+                .ok_or_else(|| CliError::usage("usage: tua replay SCENARIO [options]"))?;
+            crate::replay::run(cwd.as_ref(), replay)
+        }
         CommandName::Test => {
             let loaded =
                 tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;

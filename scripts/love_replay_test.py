@@ -36,13 +36,14 @@ assert 'require("__tua_replay_runtime")' in (root / 'main.lua').read_text()
 assert (root / '__tua_replay_game.lua').read_text() == 'original game'
 conf = (root / 'conf.lua').read_text()
 assert conf.index('setIdentity') < conf.index('require')
-assert os.environ['TUA_REPLAY_IDENTITY'] in conf
+assert "TUA_REPLAY_IDENTITY" in conf
 save = pathlib.Path(os.environ['TUA_REPLAY_OUTPUT']) / os.environ['TUA_REPLAY_IDENTITY']
 save.mkdir()
 (save / 'test-save').write_text('disposable')
-print('TUA_REPLAY_SAVE\\t' + str(save), flush=True)
-print('TUA_REPLAY_RUNTIME\\t11.5.0\\tLuaJIT fixture\\tfalse')
-print('TUA_REPLAY_OK\\t' + os.environ['TUA_REPLAY_FRAMES'])
+with (save.parent / 'runtime.tsv').open('w') as status:
+    print('TUA_REPLAY_SAVE\\t' + str(save), file=status)
+    print('TUA_REPLAY_RUNTIME\\t11.5.0\\tLuaJIT fixture\\tfalse', file=status)
+    print('TUA_REPLAY_OK\\t' + os.environ['TUA_REPLAY_FRAMES'], file=status)
 ''')
         self.args = argparse.Namespace(project=self.project, tua=str(self.tua), love=str(self.love),
             output=self.root / "evidence", scenario=self.scenario, scenario_module=None,
@@ -68,7 +69,7 @@ print('TUA_REPLAY_OK\\t' + os.environ['TUA_REPLAY_FRAMES'])
             love_replay.run(self.args)
 
     def test_missing_verification_fails_and_preserves_logs(self):
-        self.love.write_text(f"#!{sys.executable}\nprint('stopped early')\n")
+        self.love.write_text(f"#!{sys.executable}\nprint('stopped early')\nprint('TUA_REPLAY_OK\\t3')\n")
         with self.assertRaisesRegex(ValueError, "without completing"):
             love_replay.run(self.args)
         self.assertEqual(json.loads((self.args.output / 'provenance.json').read_text())["status"], "failed")

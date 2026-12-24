@@ -18,6 +18,7 @@ Commands:
   fmt       Format project source files
   lint      Run standard and configured lint rules
   test      Build and run unit tests with Busted
+  replay    Run a scripted input scenario in native LÖVE
   build     Check and emit Lua output
   package   Build, then package the game as a .love, desktop app, or web site
   traceback Remap generated Lua traceback lines to Tua source
@@ -42,7 +43,7 @@ Options:
   --target <kind>   With package, love (default), windows, macos, web, or custom:<name>
   --list-targets    With package, print configured custom targets as JSON without building
   --love <path>     With package, the LOVE for Windows directory or love.app to fuse with;
-                    with dev or check, the LOVE executable to run
+                    with dev, replay or check, the LOVE executable to run
   --web-player <path> With package --target web, the LÖVE 11.5 standalone player directory
   --no-launch       With dev, watch and prepare hot reload output without starting LOVE
   --name <name>     With package, the game name (default: project directory name)
@@ -111,12 +112,14 @@ pub enum CommandName {
     ShaderTools,
     DialogueExtract,
     Test,
+    Replay,
 }
 
 impl CommandName {
     fn parse(raw: &str) -> Option<Self> {
         Some(match raw {
             "test" => Self::Test,
+            "replay" => Self::Replay,
             "init" => Self::Init,
             "actions" => Self::Actions,
             "level" => Self::Level,
@@ -140,6 +143,7 @@ impl CommandName {
 
 pub fn command_help(command: CommandName) -> &'static str {
     match command {
+        CommandName::Replay => crate::replay::HELP,
         CommandName::Test => "tua test - build and run unit tests with Busted\n\nUsage:\n  tua test [SOURCE-PATH] [--busted PATH] [--filter PATTERN] [--tags TAGS] [--lua PATH] [--list] [--report PATH] [--coverage PATH]\n\n--list returns JSON discovery without executing tests.\n--report writes structured JSON results with mapped source locations.\n--coverage writes source-mapped JSON line coverage (requires LuaCov).\n\nDiscovers *_spec.tua, *_spec.luau, and *_spec.lua below [test].source or source in adopted projects.\nSOURCE-PATH is relative to that discovery root. Builds into temporary .tua output,\nthen runs an installed Busted executable (TUA_BUSTED or busted on PATH).\nTests run with the generated output as their working directory.\n",
         CommandName::DialogueExtract => "tua dialogue-extract - export source text IDs and defaults as JSON\n\nUsage:\n  tua dialogue-extract\n\nReads project dialogue sources only; never executes Lua or overwrites catalogs.\nReview differences and merge additions into configured Lua catalogs.\n",
         CommandName::ShaderTools => "tua shader-tools - test installed shader validators\n\nUsage:\n  tua shader-tools\n\nReports JSON using a built-in shader in an isolated directory; does not load the project.\n",
@@ -193,6 +197,15 @@ where
 
     let command = CommandName::parse(&args[0])
         .ok_or_else(|| CliError::usage(format!("unknown command `{}`", args[0])))?;
+
+    if command == CommandName::Replay {
+        let mut options = CommandOptions::default();
+        options.test.replay = Some(crate::ReplayOptions::parse(&args[1..])?);
+        return Ok(CliAction::Command {
+            name: command,
+            options,
+        });
+    }
 
     if command == CommandName::Actions {
         return if args.get(1).map(String::as_str) == Some("init") && args.len() == 2 {

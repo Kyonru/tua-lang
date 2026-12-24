@@ -33,7 +33,7 @@ pub(crate) fn executable_hash() -> io::Result<String> {
     hash_reader(File::open(std::env::current_exe()?)?)
 }
 
-fn hash_reader(reader: impl io::Read) -> io::Result<String> {
+pub(crate) fn hash_reader(reader: impl io::Read) -> io::Result<String> {
     use std::fmt::Write;
     let digest = sha256_reader(reader)?;
     let mut hex = String::with_capacity(64);

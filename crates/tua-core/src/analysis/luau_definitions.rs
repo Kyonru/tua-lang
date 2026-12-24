@@ -1658,6 +1658,10 @@ fn append_qualified_game_definitions(
         .love_version
         .is_some()
     {
+        source.push_str(include_str!(
+            "../../../../scripts/love_replay/context.d.luau"
+        ));
+        source.push('\n');
         source.push_str(AUDIO_DEFINITION);
         source.push('\n');
         source.push_str(SPRITE_DEFINITION);
