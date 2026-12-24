@@ -417,6 +417,19 @@ impl Generator {
         }
         for item in crate::love_api_extra::type_field_items(name, "") {
             let mut signatures = self.signatures(item)?;
+            if name == "Font" && item.label == "getWrap" {
+                // Plain and colored text both return an array of wrapped lines.
+                if signatures.len() != 2
+                    || signatures
+                        .iter()
+                        .any(|(_, result)| result != "(number, TuaLoveCatalogTable)")
+                {
+                    return Err("Unexpected pinned Font:getWrap catalog shape".into());
+                }
+                for (_, result) in &mut signatures {
+                    *result = "(number, {string})".into();
+                }
+            }
             if name == "Mesh" && item.label == "setVertices" {
                 if signatures.len() != 3
                     || signatures[0].0

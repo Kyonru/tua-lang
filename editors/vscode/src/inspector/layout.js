@@ -20,7 +20,7 @@ function readLayouts(sample, describe) {
   return {
     rows, frame: sample.frame, selected: rows.has(sample.selected) ? sample.selected : undefined,
     picking: sample.picking === true, picked: Number.isSafeInteger(sample.picked) ? sample.picked : 0,
-    limited: sample.limited === true, detail: sample.detail,
+    limited: sample.limited === true, pickLimited: sample.pickLimited === true, detail: sample.detail,
   };
 }
 
@@ -98,6 +98,7 @@ function layoutGroup(entry, prefix) {
     parent.children.push(item);
     nodes.set(row.id, item);
   }
+  if (live && sample.pickLimited) group.children.push({ id: key + "/pick-limit", label: "Pick search limited", description: "Some boxes were skipped", icon: "info" });
   if (sample.limited) group.children.push({ id: key + "/limit", label: "Layout sample limited", description: "Collapse unused branches", icon: "info" });
   return group;
 }

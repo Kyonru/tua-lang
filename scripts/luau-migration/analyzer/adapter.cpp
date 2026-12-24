@@ -550,6 +550,8 @@ struct Preflight : AstVisitor
     std::set<std::string> globalDefinitions;
     std::vector<DirectGlobalWrite> directGlobalWrites;
     std::set<std::string> preferredModules;
+    const Json* replacements = nullptr;
+    std::map<std::string, Location> replacementUses;
     std::map<const AstLocal*, bool> preferredBindings;
     std::vector<PreferredModuleShadow> preferredShadows;
     std::vector<tua_editor::AuthoredSelfAssignment> selfAssignments;
@@ -575,6 +577,8 @@ struct Preflight : AstVisitor
             unavailable = environment.at("unavailableGlobals").get<std::set<std::string>>();
             members = environment.at("members").get<std::map<std::string, std::set<std::string>>>();
             preferredModules = environment.value("preferredGameModules", std::set<std::string>{});
+            if (!stockLua && environment.contains("runtimeReplacements"))
+                replacements = &environment.at("runtimeReplacements");
         }
     }
 
@@ -604,6 +608,8 @@ struct Preflight : AstVisitor
     bool visit(AstExprGlobal* node) override
     {
         const std::string_view name = node->name.value;
+        if (replacements && replacements->contains(node->name.value))
+            replacementUses.try_emplace(node->name.value, node->location);
         if (runtimeGlobals && !typeExpressionDepth && name != kParseNameError && name != "require")
             runtimeGlobals->recordRead(*node);
         // Same lexical identities used by the trusted M1 domain extractor.
@@ -1083,6 +1089,7 @@ struct ValidatedSource
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
     std::set<std::string> globalDefinitions;
+    std::map<std::string, Location> replacementUses;
     std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
     std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
     std::shared_ptr<const std::vector<tua_editor::AuthoredSelfAssignment>> selfAssignments;
@@ -1148,6 +1155,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         runtimeGlobals->collectTopLevel(*result.root);
         validated.runtimeGlobals = std::move(runtimeGlobals);
     }
+    validated.replacementUses = std::move(visitor.replacementUses);
     validated.globalWrites = std::move(visitor.globalWrites);
     validated.globalDefinitions = std::move(visitor.globalDefinitions);
     if (!visitor.directGlobalWrites.empty())
@@ -1693,6 +1701,7 @@ struct Session
     tua_domain_spike::SignalIndexCache signalIndex;
     std::optional<uint64_t> revision;
     tua_runtime_globals::ScopeImports runtimeGlobalImports;
+    std::map<ModuleName, std::map<std::string, ModuleName>> implicitImports;
     std::unique_ptr<Frontend> frontend;
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
@@ -1766,6 +1775,7 @@ struct Session
         frontend.reset();
         incompleteImportInterfaces.clear();
         runtimeGlobalImports.owners.clear();
+        implicitImports.clear();
     }
 };
 
@@ -2602,6 +2612,43 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
             metrics["i18nCatalogDirtyModules"] = dirty;
         }
+        // The emitter imports unshadowed module globals without a source
+        // require. Give the frontend the same dependency, preserving authored
+        // positions and normal reverse invalidation on replacement edits.
+        if (!environment.is_null() && environment.contains("runtimeReplacements"))
+        {
+            const auto& replacements = environment.at("runtimeReplacements");
+            session.implicitImports.clear();
+            std::vector<ModuleName> inputs;
+            for (const auto& [name, _] : session.resolver.sources)
+            {
+                const auto found = session.validated.find("authored:" + name);
+                if (found == session.validated.end() || roles.value(name, "authored") != "authored")
+                    continue;
+                for (const auto& [global, location] : found->second.replacementUses)
+                {
+                    const auto& target = replacements.at(global).get_ref<const std::string&>();
+                    if (target == name || session.ownedHelpers.count(global) || !session.resolver.sources.count(target))
+                        continue;
+                    session.implicitImports[name].emplace(global, target);
+                    inputs.push_back(name);
+                    inputs.push_back(target);
+                }
+            }
+            frontend.parseModules(inputs);
+            for (const auto& [name, imports] : session.implicitImports)
+            {
+                auto& consumer = *frontend.sourceNodes.at(name);
+                for (const auto& [global, target] : imports)
+                {
+                    if (consumer.requireSet.contains(target))
+                        continue;
+                    consumer.requireSet.insert(target);
+                    consumer.requireLocations.emplace_back(target, session.validated.at("authored:" + name).replacementUses.at(global));
+                    frontend.sourceNodes.at(target)->dependents.insert(name);
+                }
+            }
+        }
         // Every domain hook is attached by now; none may see a project's value.
         if (rebuild)
             tua_host::releaseOwnedHelpers(frontend.globals, frontend.builtinTypes, session.ownedHelpers);
@@ -2647,7 +2694,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 session.initializationReads.emplace(source.name, std::move(reads.findings));
         };
 #endif
-    if (!session.resolver.runtimeRequireEdges.empty())
+    if (!session.resolver.runtimeRequireEdges.empty() || !session.implicitImports.empty())
         frontend.prepareModuleScope = [&session, &frontend, cancellation](const ModuleName& name, const ScopePtr& scope, bool) {
             const auto lookup = [&session](const ModuleName& module) -> const tua_runtime_globals::SourceFacts* {
                 const auto found = session.validated.find("authored:" + module);
@@ -2656,6 +2703,19 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             };
             session.runtimeGlobalImports.prepare(frontend, name, scope, session.resolver.edges,
                 session.resolver.runtimeRequireEdges, lookup, *cancellation);
+            if (const auto imports = session.implicitImports.find(name); imports != session.implicitImports.end())
+            {
+                for (const auto& [global, target] : imports->second)
+                {
+                    const auto provider = frontend.moduleResolver.getModule(target);
+                    const auto type = provider && provider->returnType ? first(provider->returnType) : std::nullopt;
+                    const auto symbol = frontend.getSourceModule(name)->names->get(global.c_str());
+                    if (symbol.value)
+                        scope->bindings.emplace(Symbol(symbol), Binding{type.value_or(frontend.builtinTypes->unknownType)});
+                    if (provider)
+                        session.runtimeGlobalImports.owners[name].push_back(provider);
+                }
+            }
         };
     else
         frontend.prepareModuleScope = nullptr;

@@ -43,7 +43,7 @@ export type LayoutEligible = (index: number) -> boolean
 export type LayoutWeight = { read weight: number }
 export type LayoutSize = number | "fit" | LayoutWeight | ((weight: number) -> LayoutWeight)
 export type LayoutFont<F> = {
-  read getWrap: (self: F, text: string, limit: number) -> (number, unknown),
+  read getWrap: (self: F, text: string, limit: number) -> (number, {string}),
   read getHeight: (self: F) -> number,
   read getLineHeight: (self: F) -> number,
 }

@@ -1007,11 +1007,18 @@ local function extent(count, pitch, cell)
   return count > 0 and (count - 1) * pitch + cell or 0
 end
 
+-- Allow a few units of floating-point roundoff in size comparisons only.
+-- Keep point containment and cell boundaries exact.
+local function excess(required, available)
+  local difference = required - available
+  return difference > available * 2 ^ -50 and difference or 0
+end
+
 local function gridSize(node, width)
   local columns = max(1, floor((width + node.gap) / node.pitchX))
-  if columns > 1 and extent(columns, node.pitchX, node.cellWidth) > width then
+  if columns > 1 and excess(extent(columns, node.pitchX, node.cellWidth), width) > 0 then
     columns = columns - 1
-  elseif extent(columns + 1, node.pitchX, node.cellWidth) <= width then
+  elseif excess(extent(columns + 1, node.pitchX, node.cellWidth), width) == 0 then
     columns = columns + 1
   end
   local rows = ceil(node.count / columns)
@@ -1020,16 +1027,29 @@ local function gridSize(node, width)
     extent(rows, node.pitchY, node.cellHeight)
 end
 
+-- Carry the rounding error to the next item so fractional sizes do not
+-- accumulate into a spurious line break or overflow in a long row.
+local function accumulate(total, correction, amount)
+  local delta = amount - correction
+  local sum = total + delta
+  return sum, (sum - total) - delta
+end
+
 -- Pack preferred widths first. Each line distributes its own spare space
 -- exactly like a row. Store placement on the children, without line tables.
 local function wrapLines(node, width)
   local children = node.children
   local widest, height = 0, 0
-  local start, used, tallest = nil, 0, 0
+  local start, used, tallest, correction = nil, 0, 0, 0
   for index = 1, #children + 1 do
     local child = children[index]
     if not child or child.visible then
-      if start and (not child or used + node.gap + child.w > width) then
+      local nextWidth, nextCorrection
+      if child then
+        nextWidth, nextCorrection =
+          accumulate(used, correction, (start and node.gap or 0) + child.w)
+      end
+      if start and (not child or excess(nextWidth, width) > 0) then
         local spare =
           distribute(children, width - used, "w", "weightX", "maxWidth", start, index - 1)
         local x = 0
@@ -1041,15 +1061,18 @@ local function wrapLines(node, width)
             x = x + item.share + node.gap
           end
         end
-        widest = max(widest, x - node.gap)
+        -- Distribution cannot exceed the budget unless an item was
+        -- already too wide. Summing fractional shares again can drift.
+        widest = max(widest, used, min(width, x - node.gap))
         height = height + tallest
-        start, used, tallest = nil, 0, 0
+        start, tallest = nil, 0
         if child then
+          nextWidth, nextCorrection = child.w, 0
           height = height + node.gap
         end
       end
       if child then
-        used = used + (start and node.gap or 0) + child.w
+        used, correction = nextWidth, nextCorrection
         start = start or index
         tallest = max(tallest, child.h)
       end
@@ -1091,7 +1114,7 @@ local function measure(node, stats)
   local width, height = node.contentWidth, node.contentHeight
   if node.children then
     width, height = 0, 0
-    local count = 0
+    local count, correction = 0, 0
     if node.kind == "fan" then
       node.focusIndex = nil
     end
@@ -1102,12 +1125,12 @@ local function measure(node, stats)
         end
         local gap = count > 0 and node.gap or 0
         if node.kind == "row" or node.kind == "wrap" then
-          width = width + gap + child.w
+          width, correction = accumulate(width, correction, gap + child.w)
         else
           width = max(width, child.w)
         end
         if node.kind == "column" then
-          height = height + gap + child.h
+          height, correction = accumulate(height, correction, gap + child.h)
         else
           height = max(height, child.h)
         end
@@ -1280,8 +1303,8 @@ local function arrange(node, x, y, w, h, stats)
     node.requiredHeight = node.contentHeight + node.top + node.bottom
   end
   write(bounds, x, y, w, h)
-  node.overflowX = max(0, node.requiredWidth - w)
-  node.overflowY = max(0, node.requiredHeight - h)
+  node.overflowX = excess(node.requiredWidth, w)
+  node.overflowY = excess(node.requiredHeight, h)
   local fits = node.overflowX == 0 and node.overflowY == 0
   local children = node.children
   if not children then
@@ -1319,7 +1342,7 @@ local function arrange(node, x, y, w, h, stats)
           end
           cw = stretch(child.w, child.weightX, child.maxWidth, slotWidth)
           cx = cx + (slotWidth - cw) * point[1]
-          if cw > slotWidth or child.h > slotHeight then
+          if excess(cw, slotWidth) > 0 or excess(child.h, slotHeight) > 0 then
             fits = false
           end
         else
@@ -1389,11 +1412,16 @@ function Node:arrange(viewport, stats)
     return true
   end
 
+  -- A failed pass can leave a renderer caching a new wrap width even
+  -- when its measured size did not change. Retry the entire tree once.
+  if self.incomplete then
+    invalidateSubtree(self)
+  end
   -- Compare values, since a caller may reuse and overwrite the same viewport.
-  if self.fits == nil or self.fits == HIDDEN then
-    measure(self, stats)
-  elseif
-    self.viewX == viewport.x
+  if
+    self.fits ~= nil
+    and self.fits ~= HIDDEN
+    and self.viewX == viewport.x
     and self.viewY == viewport.y
     and self.viewWidth == viewport.width
     and self.viewHeight == viewport.height
@@ -1402,6 +1430,10 @@ function Node:arrange(viewport, stats)
       stats.visited = 1
     end
     return self.fits
+  end
+  self.incomplete = true
+  if self.fits == nil or self.fits == HIDDEN then
+    measure(self, stats)
   end
   local w = stretch(self.w, self.weightX, self.maxWidth, viewport.width)
   if self.widthDependents > 0 and resolveWidths(self, w) then
@@ -1414,9 +1446,10 @@ function Node:arrange(viewport, stats)
   local fits = arrange(self, x, y, w, h, stats)
   self.viewX, self.viewY = viewport.x, viewport.y
   self.viewWidth, self.viewHeight = viewport.width, viewport.height
-  self.overflowX = max(self.overflowX, w - viewport.width)
-  self.overflowY = max(self.overflowY, h - viewport.height)
+  self.overflowX = max(self.overflowX, excess(w, viewport.width))
+  self.overflowY = max(self.overflowY, excess(h, viewport.height))
   self.fits = fits and self.overflowX == 0 and self.overflowY == 0
+  self.incomplete = false
   return self.fits
 end
 

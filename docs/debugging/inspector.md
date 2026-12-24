@@ -169,9 +169,11 @@ for drawing and update them as the game moves. See the
 Arbitrary drawing transforms and shader effects are invisible to the picker.
 
 The editor samples up to 16 roots, 80 visible rows and 24 levels, with a
-512-node traversal limit per sample or pick. Collapse unused branches if
-the sample reaches its limit. Only the selected node sends the full box
-details. Sampling never calls `arrange` or `Layout.inspect`. With **Layouts**
+512-node traversal limit per sample or pick. Hidden roots release their
+slots. Collapse unused branches to fit more rows in a sample. Picking searches
+front to back. **Pick search limited** means some boxes were skipped, so an
+unvisited box may have a higher draw order. Only the selected node sends
+the full box details. Sampling never calls `arrange` or `Layout.inspect`. With **Layouts**
 disabled at launch, the editor installs no layout hooks.
 
 ## Control updates {#control-updates}

@@ -27,7 +27,7 @@ test("layout instrumentation is opt-in, bounded and never rearranges the game", 
 test("layout rows require a real parent and resolve origins locally", () => {
   const row = { kind: "box", width: 90, height: 30, count: 0 };
   const origin = { name: "label", path: "/game/src/main.tua", file: "main.tua", line: 3 };
-  const layouts = readLayouts({ frame: 9, selected: 2, rows: [
+  const layouts = readLayouts({ frame: 9, selected: 2, pickLimited: true, rows: [
     { ...row, id: 1, kind: "row", count: 1 },
     { ...row, id: 2, parent: 1, origin: { path: "forged" } },
     { ...row, id: 3, parent: 3 }, { ...row, id: 1, parent: 2 },
@@ -35,6 +35,7 @@ test("layout rows require a real parent and resolve origins locally", () => {
   assert.equal(layouts.rows.size, 2);
   const entry = { session: { active: true }, connectionGeneration: 4, snapshot: { layouts }, status: "connected" };
   const group = layoutGroup(entry, "test");
+  assert(group.children.some(row => row.label === "Pick search limited"));
   const child = findLayout(group, 2);
   assert.equal(child.label, "label");
   assert.deepEqual(child.arguments, ["test:layouts:4", "select", 2]);

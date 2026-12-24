@@ -137,6 +137,21 @@ jobs:
             Windows) python3 scripts/qualify-framework.py --tua target/debug/tua.exe --output target/framework-ci ;;
             *) python3 scripts/qualify-framework.py --tua target/debug/tua --output target/framework-ci ;;
           esac
+      - name: Replay layout examples and inspect the running playground
+        if: runner.os == 'Linux'
+        env:
+          ALSOFT_DRIVERS: "null"
+          TUA_LOVE: /usr/bin/love
+        run: |
+          for scenario in moonpost:90 inventory:66 night-passage:132 layout-playground:60; do
+            name="${scenario%:*}"
+            project="examples/framework/$name"
+            xvfb-run --auto-servernum python3 scripts/love_replay.py \
+              --project "$project" --scenario "$project/tests/replay.lua" \
+              --frames "${scenario#*:}" --fps 30 --tua target/debug/tua \
+              --love "$TUA_LOVE" --output "target/framework-ci/$name"
+          done
+          xvfb-run --auto-servernum node editors/vscode/scripts/layout-inspector-e2e.js
       - name: Upload framework qualification logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

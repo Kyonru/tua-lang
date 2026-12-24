@@ -170,3 +170,36 @@ return panel:contains(10, 10)
     ));
     assert_definition_text(server.output(), 24, &uri, source, "inspect");
 }
+
+#[test]
+fn layout_completion_tracks_replacement_edits() {
+    let project = TempProject::new("layout-replacement");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'lua51'\n",
+    );
+    let source = "return Layout.custom()\n";
+    let replacement = "return { custom = function() return 'project' end }\n";
+    project.write("src/main.tua", source);
+    project.write("src/tualayout.lua", replacement);
+    let uri = project.uri_for("src/main.tua");
+    let provider = project.uri_for("src/tualayout.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(did_open(&provider, replacement));
+    server.send(completion_request(2, &uri, source, "Layout."));
+    let labels = completion_labels(server.output(), 2);
+    assert!(
+        labels.contains(&"custom") && !labels.contains(&"rect"),
+        "{labels:?}"
+    );
+
+    server.send(did_change(&provider, "return { other = 42 }\n", 2));
+    server.send(completion_request(3, &uri, source, "Layout."));
+    let labels = completion_labels(server.output(), 3);
+    assert!(
+        labels.contains(&"other") && !labels.contains(&"custom"),
+        "{labels:?}"
+    );
+}

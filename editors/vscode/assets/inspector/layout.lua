@@ -7,21 +7,59 @@ end
 local records, nodes, roots, expanded = weak("k"), weak("v"), weak("v"), weak("k")
 local modules = weak("k")
 local serial, frame, picked = 0, 0, 0
-local selected, picking, installed, overflow = nil, false, false, false
+local selected, picking, installed, pickLimited = nil, false, false, false
+local waiting = weak("k")
 local maxRoots, maxRows, maxDepth, maxVisits = 16, 80, 24, 512
 
 local function trackRoot(node, record)
+  if not node.visible then
+    if roots[record.slot] == node then
+      roots[record.slot] = nil
+    end
+    waiting[node] = nil
+    return
+  end
   if roots[record.slot] == node then
     return
   end
   for i = 1, maxRoots do
-    if not roots[i] or roots[i].parent then
+    if not roots[i] or roots[i].parent or not roots[i].visible then
       roots[i] = node
       record.slot = i
+      waiting[node] = nil
       return
     end
   end
-  overflow = true
+  waiting[node] = true
+end
+
+-- A retained screen may be hidden or collected without another arrangement.
+-- Admit waiting roots without requiring the game to invalidate its layout.
+local function refreshRoots()
+  local slot = 1
+  for _ = 1, maxRoots do
+    local node = next(waiting)
+    if not node then
+      return false
+    end
+    if node.visible and not node.parent then
+      while slot <= maxRoots do
+        local root = roots[slot]
+        if not root or root.parent or not root.visible then
+          break
+        end
+        slot = slot + 1
+      end
+      if slot > maxRoots then
+        return true
+      end
+      roots[slot] = node
+      records[node].slot = slot
+      slot = slot + 1
+    end
+    waiting[node] = nil
+  end
+  return next(waiting) ~= nil
 end
 
 local function arrange(self, viewport, stats)
@@ -127,10 +165,14 @@ end
 function M.reset()
   selected, picking, M.changed = nil, false, false
   expanded = weak("k")
+  pickLimited = false
 end
 
 function M.command(action, id)
   local node = nodes[id]
+  if action ~= "open" and action ~= "close" then
+    pickLimited = false
+  end
   if action == "clear" then
     selected, picking = nil, false
   elseif action == "pick" then
@@ -216,7 +258,7 @@ function M.snapshot()
   if not path then
     selected = nil
   end
-  local rows, seen, visits, limited = {}, {}, 0, overflow
+  local rows, seen, visits, limited = {}, {}, 0, refreshRoots()
   -- Keep sibling order. Reserve enough space for any selected ancestors
   -- still outside the budget, even when a very wide branch comes first.
   local reserved = path and #path or 0
@@ -285,6 +327,7 @@ function M.snapshot()
     picking = picking,
     picked = picked,
     limited = limited,
+    pickLimited = pickLimited,
     detail = path and details(path[1], path[#path]),
   }
 end
@@ -295,38 +338,51 @@ end
 
 local function hit(x, y)
   local best, priority, visits = nil, -math.huge, 0
+  local limited = refreshRoots()
   local function visit(node, depth)
     visits = visits + 1
-    if depth > maxDepth or not records[node] or not node.visible then
+    if depth > maxDepth then
+      limited = true
+      return
+    end
+    if not records[node] or not node.visible then
       return
     end
     local shown, clip, order = presentation(node)
     if clip and not contains(clip, x, y) then
       return
     end
-    if order >= priority and contains(shown or node.bounds, x, y) then
-      best, priority = node, order
-    end
+    -- Visit frontmost descendants first. Equal draw order keeps the
+    -- first hit, even when the visit budget runs out on a large stack.
     if node.children then
-      for _, child in ipairs(node.children) do
+      for i = #node.children, 1, -1 do
         if visits >= maxVisits then
+          limited = true
           break
         end
-        visit(child, depth + 1)
+        visit(node.children[i], depth + 1)
       end
     end
+    if order > priority and contains(shown or node.bounds, x, y) then
+      best, priority = node, order
+    end
   end
-  for i = 1, maxRoots do
+  for i = maxRoots, 1, -1 do
     local root = roots[i]
-    if root and not root.parent and type(root.fits) == "boolean" then
+    if root and not root.parent and root.visible and type(root.fits) == "boolean" then
+      if visits >= maxVisits then
+        limited = true
+        break
+      end
       visit(root, 1)
     end
   end
-  return best
+  return best, limited
 end
 
 local function pick(x, y)
-  local node = hit(x, y)
+  local node
+  node, pickLimited = hit(x, y)
   picking, M.changed = false, true
   local path = pathTo(node)
   if not path then

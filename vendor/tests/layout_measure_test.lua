@@ -98,6 +98,33 @@ assert(not pcall(root.arrange, root, Layout.rect(0, 0, 200, 100)))
 assert(root:arrange(original))
 assert(root.bounds.width == 100 and branch.bounds.width == 100 and leaf.bounds.width == 100)
 
+-- A sibling can throw after another renderer has cached new line breaks
+-- with exactly the same measured dimensions. Retry at the original width.
+local cachedWidth
+local text = Layout.box({
+  height = Layout.fit,
+  measure = function(width)
+    cachedWidth = width
+    return 50, 10
+  end,
+})
+local sibling = Layout.box({
+  height = Layout.fit,
+  measure = function(width)
+    assert(width ~= 200)
+    return 50, 10
+  end,
+})
+local groupWithError = Layout.column({ children = { text, sibling } })
+assert(groupWithError:arrange(original))
+assert(not pcall(groupWithError.arrange, groupWithError, Layout.rect(0, 0, 200, 100)))
+assert(cachedWidth == 200)
+assert(groupWithError:arrange(original))
+assert(cachedWidth == 100 and text.bounds.width == cachedWidth)
+local retry = {}
+assert(groupWithError:arrange(original, retry))
+assert(retry.measured == 0 and retry.arranged == 0)
+
 local font = {
   getWrap = function(_, text, limit)
     assert(text == "A B")

@@ -16,6 +16,8 @@ drawing and hit testing. The game owns rendering and input.
 
 Tua bundles `tualayout.lua` when you use `Layout`. In plain Lua, use
 `local Layout = require("tualayout")`. The helper works without LÖVE.
+If your project supplies its own `tualayout.lua`, the implicit `Layout`
+and an explicit `require("tualayout")` use that module's interface.
 
 ## Center a pause panel
 
@@ -156,6 +158,8 @@ after padding. Return the content width and height as finite, nonnegative
 numbers, excluding padding. A sprite, custom text renderer or plain Lua
 project can supply its own metrics. Keep any wrapped lines or glyph positions
 in game-owned storage. Avoid editing the tree inside a callback.
+If a measurement raises an error, the next arrangement rebuilds the tree's
+measurements, even when you restore the previous viewport.
 
 | Dimension | Limit passed to the callback |
 | --- | --- |
@@ -172,7 +176,9 @@ is available. It differs from an unbounded limit.
 font's `getWrap` and returns the widest line and total height. Omit width
 for explicit line breaks only. The optional fourth argument is the advance
 per line in logical units. It defaults to `font:getHeight() * font:getLineHeight()`.
-Layout never loads or releases fonts.
+Custom fonts must implement `getWrap(text, limit)` and return the widest
+line's width followed by an array of line strings. Layout never loads or
+releases fonts.
 
 ## Scroll an inventory
 

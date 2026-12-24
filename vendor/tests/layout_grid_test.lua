@@ -115,6 +115,52 @@ assert(flexible.bounds.width == 45 and lastTag.bounds.y == 29 and after.bounds.y
 assert(not panel:arrange(Layout.rect(0, 0, 20, 100)))
 assert(tags.overflowX == 10)
 
+-- Filling the available space should fit even with fractional shares.
+for _, count in ipairs({ 5, 7 }) do
+  local items = {}
+  for i = 1, count do
+    items[i] = Layout.box({ height = 20 })
+  end
+  local line = Layout.wrap({ gap = 4, children = items })
+  for width = 320, 1920 do
+    assert(line:arrange(Layout.rect(0, 0, width, 20)))
+    assert(line.overflowX == 0)
+  end
+end
+
+-- Even a compensated sum can end one representable value above the
+-- viewport when the input itself comes from division.
+for _, count in ipairs({ 7, 100 }) do
+  local items = {}
+  for i = 1, count do
+    items[i] = Layout.box({ width = 450 / count, height = 20 })
+  end
+  local line = Layout.wrap({ children = items })
+  for width = 450, 520 do
+    for _, item in ipairs(items) do
+      item:setConstraints({ width = width / count, height = 20 })
+    end
+    assert(line:arrange(Layout.rect(0, 0, width, 20)))
+    assert(items[count].bounds.y == 0)
+  end
+end
+
+for _, container in ipairs({ Layout.wrap, Layout.row, Layout.column }) do
+  local items = {}
+  for i = 1, 10 do
+    items[i] = Layout.box({ width = 20.3, height = 20.3 })
+  end
+  local line = container({ children = items })
+  assert(line:arrange(Layout.rect(0, 0, 203, 203)))
+  if container == Layout.wrap then
+    assert(items[10].bounds.y == 0)
+    assert(line:arrange(Layout.rect(0, 0, 202.999, 203)))
+    assert(items[10].bounds.y == 20.3)
+    assert(not line:arrange(Layout.rect(0, 0, 20.299, 203)))
+    assert(line.overflowX > 0)
+  end
+end
+
 -- The inverse query must agree with generated fractional cell edges without
 -- introducing a tolerance that would steal pixels from a neighboring gap.
 local fractional = Layout.grid({ count = 10000, cellWidth = 10.1, cellHeight = 15.2, gap = 1.3 })

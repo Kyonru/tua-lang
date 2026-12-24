@@ -128,3 +128,51 @@ layouts.command("open", summary.rows[2].id)
 local bounded = layouts.snapshot()
 assert(bounded.limited and #bounded.rows <= 80)
 io.write(inspect.snapshot(), "\n")
+
+large:setVisible(false)
+root:setVisible(false)
+local layers = {}
+for i = 1, 600 do
+  layers[i] = Layout.box()
+end
+local stack = Layout.stack({ children = layers })
+stack:arrange(viewport)
+local stackId = layouts.snapshot().rows[1].id
+assert(pick(22) == stackId - 1, "last child must be in front")
+assert(layouts.snapshot().pickLimited)
+package.loaded.main.layoutPresentation[layers[599]] = { order = 2 }
+assert(pick(22) == stackId - 2, "explicit order overrides sibling order")
+layouts.reset()
+stack:setVisible(false)
+
+local screens = {}
+for i = 1, 16 do
+  screens[i] = Layout.box()
+  screens[i]:arrange(viewport)
+  screens[i]:setVisible(false)
+  screens[i]:arrange(viewport)
+end
+local current = Layout.box()
+current:arrange(viewport)
+local currentId = layouts.snapshot().rows[1].id
+assert(pick(22) == currentId)
+for _, screen in ipairs(screens) do
+  screen:setVisible(true)
+  screen:arrange(viewport)
+end
+assert(layouts.snapshot().limited)
+screens[16]:setVisible(false)
+assert(not layouts.snapshot().limited)
+screens[16]:setVisible(true)
+screens[16]:arrange(viewport)
+assert(layouts.snapshot().limited)
+current:setVisible(false)
+local restored = layouts.snapshot()
+assert(#restored.rows == 16 and not restored.limited)
+current:setVisible(true)
+current:arrange(viewport)
+assert(layouts.snapshot().limited)
+screens[1] = nil
+collectgarbage()
+collectgarbage()
+assert(not layouts.snapshot().limited and layouts.command("select", currentId))
