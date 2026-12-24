@@ -286,10 +286,10 @@ configuration and save contracts.
 Update the CLI and editor extension together. Projects upgrading from 0.12.0
 that use the former Tua syntax need source conversion. Keep a project checkpoint
 and the older tools for rollback, and follow the
-[migration guide](https://github.com/Kyonru/tua-lang/blob/v1.0.0/archive/luau-migration/migrate-to-luau.md). Run `tua check`,
+[migration guide](https://github.com/Kyonru/tua/blob/v1.0.0/archive/luau-migration/migrate-to-luau.md). Run `tua check`,
 `tua fmt --check` and `tua build`, then test the game and its saved progress.
 Experimental 3D, completion features and opt-in previews remain subject to
-change. See the [compatibility policy](https://github.com/Kyonru/tua-lang/blob/v1.0.0/docs/releases.md#compatibility-policy).
+change. See the [compatibility policy](https://github.com/Kyonru/tua/blob/v1.0.0/docs/releases.md#compatibility-policy).
 
 ### Changes
 
@@ -4161,26 +4161,26 @@ from 0.3.0:
 - Project source and `tua.toml` files require no migration for this coordinated
   release.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...v1.0.0
-[1.0.0-alpha]: https://github.com/Kyonru/tua-lang/compare/v0.12.0...af0e3a8189e441804079afe7ff5052e25b5e7ce7
-[0.12.0]: https://github.com/Kyonru/tua-lang/compare/v0.11.0...v0.12.0
-[0.11.0]: https://github.com/Kyonru/tua-lang/compare/v0.10.0...v0.11.0
-[0.10.0]: https://github.com/Kyonru/tua-lang/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/Kyonru/tua-lang/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/Kyonru/tua-lang/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/Kyonru/tua-lang/compare/v0.6.1...v0.7.0
-[0.6.1]: https://github.com/Kyonru/tua-lang/compare/v0.6.0...v0.6.1
-[0.6.0]: https://github.com/Kyonru/tua-lang/compare/v0.5.1...v0.6.0
-[0.5.1]: https://github.com/Kyonru/tua-lang/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/Kyonru/tua-lang/compare/v0.4.1...v0.5.0
-[0.4.1]: https://github.com/Kyonru/tua-lang/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/Kyonru/tua-lang/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/Kyonru/tua-lang/compare/v0.2.9...v0.3.0
-[0.2.9]: https://github.com/Kyonru/tua-lang/compare/v0.2.8...v0.2.9
-[0.2.8]: https://github.com/Kyonru/tua-lang/compare/v0.2.7...v0.2.8
-[0.2.7]: https://github.com/Kyonru/tua-lang/compare/v0.2.6...v0.2.7
-[0.2.6]: https://github.com/Kyonru/tua-lang/compare/v0.2.5...v0.2.6
-[0.2.5]: https://github.com/Kyonru/tua-lang/compare/v0.2.0...v0.2.5
-[0.2.0]: https://github.com/Kyonru/tua-lang/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/Kyonru/tua-lang/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Kyonru/tua/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Kyonru/tua/compare/v0.12.0...v1.0.0
+[1.0.0-alpha]: https://github.com/Kyonru/tua/compare/v0.12.0...af0e3a8189e441804079afe7ff5052e25b5e7ce7
+[0.12.0]: https://github.com/Kyonru/tua/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/Kyonru/tua/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/Kyonru/tua/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/Kyonru/tua/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/Kyonru/tua/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Kyonru/tua/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/Kyonru/tua/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/Kyonru/tua/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/Kyonru/tua/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/Kyonru/tua/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/Kyonru/tua/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/Kyonru/tua/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Kyonru/tua/compare/v0.2.9...v0.3.0
+[0.2.9]: https://github.com/Kyonru/tua/compare/v0.2.8...v0.2.9
+[0.2.8]: https://github.com/Kyonru/tua/compare/v0.2.7...v0.2.8
+[0.2.7]: https://github.com/Kyonru/tua/compare/v0.2.6...v0.2.7
+[0.2.6]: https://github.com/Kyonru/tua/compare/v0.2.5...v0.2.6
+[0.2.5]: https://github.com/Kyonru/tua/compare/v0.2.0...v0.2.5
+[0.2.0]: https://github.com/Kyonru/tua/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Kyonru/tua/releases/tag/v0.1.0

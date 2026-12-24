@@ -46,7 +46,7 @@ committing to a public API or considering a native dependency.
 ### F8.1 · Position one panel {#f8-1}
 
 See the [rectangle guide](../../features/layout.md) and
-[resizable pause panel](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/layout.tua).
+[resizable pause panel](https://github.com/Kyonru/tua/blob/main/examples/features/src/layout.tua).
 The runtime suite checks bounds and output reuse. CLI and editor tests cover
 typing, emitted Lua, completion and hover.
 
@@ -75,7 +75,7 @@ to test fixed, measured and flexible children together.
   Evaluate percentages and aspect ratios separately, including a percentage
   inside a parent whose size depends on its children.
 
-The [Beacon Run HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/hud_layout.tua)
+The [Beacon Run HUD](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/hud_layout.tua)
 anchors two rows with flexible space between the controls. All 102 frames
 of the 800 × 480 native replay matched the original hand-positioned version
 byte for byte. The packaged smoke test also checks 960 × 540 and reports
@@ -107,14 +107,14 @@ the [benchmark results](#f83-measurements).
 
 See [measured text](../../features/layout.md#measure-wrapped-text) and the
 [translated choice example](design.md#measurement).
-The [showcase recording test](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/tests/layout.lua)
+The [showcase recording test](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/tests/layout.lua)
 checks that 120 draws leave choices stationary with no further font measurements.
 The rich replay resizes and switches to French mid-line.
 
 - [x] Give a leaf a measurement callback that receives available space.
   Offer an optional LÖVE font adapter and allow custom text or sprite metrics.
   Reuse measurements until content, font metrics or relevant constraints change.
-- [x] Use the [dialogue showcase presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+- [x] Use the [dialogue showcase presenter](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/presenter.tua)
   to test wrapped choices, per-choice fonts and the extra reason shown for a
   disabled choice. Make the measured bounds available to the drawing code.
 - [x] Switch languages and resize during [text reveal](../../features/dialogue/presentation.md).
@@ -124,7 +124,7 @@ The rich replay resizes and switches to French mid-line.
 ### F8.5 · Lay out only the inventory cells in view {#f8-5}
 
 See the [grid and wrapping guide](../../features/layout.md#scroll-an-inventory),
-[playable mineral cabinet](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/inventory)
+[playable mineral cabinet](https://github.com/Kyonru/tua/tree/main/examples/framework/inventory)
 and [scroll measurements](#f85-measurements).
 
 - [x] Add uniform grids, wrapping groups, content extents, scroll limits
@@ -139,7 +139,7 @@ and [scroll measurements](#f85-measurements).
 ### F8.6 · Arrange cards and radial menus {#f8-6}
 
 See the [fan and arc guide](../../features/layout.md#fan-out-a-hand-of-cards) and
-[Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage).
+[Night Passage](https://github.com/Kyonru/tua/tree/main/examples/framework/night-passage).
 Its LÖVE replay covers a stationary pointer, overlapping cards,
 dragging, keyboard reordering, all six sectors and a resize from 1100 × 720
 to 720 × 680.
@@ -156,7 +156,7 @@ to 720 × 680.
 ### F8.7 · Animate without fighting layout {#f8-7}
 
 See [Animate a layout](../../features/layout.md#animate-a-layout) and the
-[headless screen test](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/night-passage/tests/presentation.lua).
+[headless screen test](https://github.com/Kyonru/tua/blob/main/examples/framework/night-passage/tests/presentation.lua).
 Night Passage uses a shared spring for all seven cards and a private tween
 group for the wheel. The 132-frame native replay changes direction halfway
 through a resize and picks moving items. The headless test closes the screen
@@ -245,16 +245,16 @@ to check which helpers each one needs.
   and limits. Include the measured tradeoffs of direct and retained layouts.
 
 **Evidence.** [Moonpost](../../features/layout.md#run-moonpost) uses a single stack
-for all five parts of the screen. The [headless test](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/board.lua)
+for all five parts of the screen. The [headless test](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/tests/board.lua)
 checks four viewport sizes, 60 unchanged frames per size, all 48 stamp
-positions and both languages on emitted Lua. The [90-frame replay](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/replay.lua)
+positions and both languages on emitted Lua. The [90-frame replay](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/tests/replay.lua)
 on LÖVE 11.5 clicks a moving card, a scrolling grid cell and a moving
 pause button at coordinates recorded during drawing. It also changes the
 window size and language, reverses the pause animation, delivers all three
 letters and restarts the route.
 
-The [CLI tests](https://github.com/Kyonru/tua-lang/blob/main/crates/tua-cli/tests/layout.rs)
-exercise module selection and emitted behavior. The [language server tests](https://github.com/Kyonru/tua-lang/blob/main/crates/tua-lsp/src/server/tests/layout.rs)
+The [CLI tests](https://github.com/Kyonru/tua/blob/main/crates/tua-cli/tests/layout.rs)
+exercise module selection and emitted behavior. The [language server tests](https://github.com/Kyonru/tua/blob/main/crates/tua-lsp/src/server/tests/layout.rs)
 check completion, hover, signature help and definition targets. Built-in
 members open their declaring record. A local table named `Layout` still
 opens its own source. See the [cost comparison](#f810-measurements).
@@ -289,10 +289,10 @@ then jump to its declaration. Widen the card to 432 px and verify the next
 sample clears the warning. Repeat with inspection disabled to check that
 the game receives normal input and does no inspection work.
 
-**Evidence.** The [native replay](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/scripts/layout-inspector-e2e.js)
+**Evidence.** The [native replay](https://github.com/Kyonru/tua/blob/main/editors/vscode/scripts/layout-inspector-e2e.js)
 checks branch requests, picking with the guides off, source mapping, the
 64 px shortfall and recovery. A VSCodium development host opened the correct
-source line from the picked row. The [fixture](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/test/fixtures/layout-inspector.lua)
+source line from the picked row. The [fixture](https://github.com/Kyonru/tua/blob/main/editors/vscode/test/fixtures/layout-inspector.lua)
 covers draw order, clips, input suppression, removal and a 1,000-child
 column. With the category off, no layout sampler or constructor wrapper
 loads. The ordinary 60-frame playground replay passed and its guide
@@ -481,7 +481,7 @@ and their cost before deciding whether the added convenience is worth it.
 ### F8.3 measurements {#f83-measurements}
 
 Run `luajit benchmarks/layout.lua` from the project root, or use `lua` for
-an interpreter run. The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout.lua)
+an interpreter run. The [benchmark](https://github.com/Kyonru/tua/blob/main/benchmarks/layout.lua)
 builds a column with 4 or 256 toolbars, each containing three boxes. It
 checks the same output against hand-positioned rectangles and direct
 `rect:split` calls. Both alternatives track input changes manually.
@@ -522,7 +522,7 @@ and `55edebafd9c9`. The benchmark prefix was `71609b092fa7`.
 ### F8.5 measurements {#f85-measurements}
 
 Run `luajit benchmarks/layout-grid.lua` from the repository root. The
-[benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout-grid.lua)
+[benchmark](https://github.com/Kyonru/tua/blob/main/benchmarks/layout-grid.lua)
 uses a 648 × 510 viewport, seven columns, 84 × 86 cells and a gap of 10.
 Each scroll computes the visible range, writes each visible cell into one
 reused rectangle and queries a pointer. No draw calls run. All three sizes
@@ -544,9 +544,9 @@ lower-power devices. Runtime and benchmark SHA-256 prefixes were
 
 ### F8.7 measurements {#f87-measurements}
 
-Build [Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage)
+Build [Night Passage](https://github.com/Kyonru/tua/tree/main/examples/framework/night-passage)
 first. Run `luajit benchmarks/layout-motion.lua` from the repository root.
-The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout-motion.lua)
+The [benchmark](https://github.com/Kyonru/tua/blob/main/benchmarks/layout-motion.lua)
 updates the emitted presentation at a simulated 60 Hz, then reads one card
 and the wheel offset. Each active workload changes its target every 12 ticks.
 Times include arranging the tree on a change. Across 60 additional updates
@@ -569,7 +569,7 @@ Benchmark and emitted presentation SHA-256 prefixes were `038797aedc0d` and
 ### F8.9 measurements {#f89-measurements}
 
 Run `luajit benchmarks/layout-inspect.lua` from the repository root. This
-[benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout-inspect.lua)
+[benchmark](https://github.com/Kyonru/tua/blob/main/benchmarks/layout-inspect.lua)
 uses one wrap and 1,000 retained children. Each arrangement hits the cache
 and visits only the root. Inspection then copies all 1,001 visible entries.
 

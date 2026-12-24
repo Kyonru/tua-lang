@@ -94,7 +94,7 @@ end
 The actual typed function signature supplies the semantic receiver and
 parameter types. Documentation tags supplement rather than replace it.
 See [Objects and prototypes](classes.md) and the
-[runnable example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/comments.tua).
+[runnable example](https://github.com/Kyonru/tua/blob/main/examples/features/src/comments.tua).
 
 ## Choose The Right Annotation
 

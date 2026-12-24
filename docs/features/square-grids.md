@@ -332,6 +332,6 @@ tua build
 love build
 ```
 
-The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/grid.tua)
+The [feature tour](https://github.com/Kyonru/tua/blob/main/examples/features/src/grid.tua)
 finds an eight-way range and route around a wall and compares four-way
 movement.

@@ -952,7 +952,7 @@ including compatible linked documents.
 
 ![VSCodium dialogue playtest showing a translated line, voice cue and transcript](../../assets/editor/dialogue-playtest.png)
 
-Try the [runnable harbor playtest](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/playtest)
+Try the [runnable harbor playtest](https://github.com/Kyonru/tua/tree/main/examples/dialogue/playtest)
 with the following mock input and the French locale.
 
 ```json

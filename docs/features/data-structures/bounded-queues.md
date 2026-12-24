@@ -99,4 +99,4 @@ Use a queue for bounded FIFO work such as effects or commands. An array is still
 appropriate for indexed data, sorting, or very small collections. Measure the
 actual workload before claiming a frame-time benefit. See
 `benchmarks/bounded-queue.lua` for separate CPU and GC-stopped allocation probes,
-and [the example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/bounded_queue.tua).
+and [the example](https://github.com/Kyonru/tua/blob/main/examples/features/src/bounded_queue.tua).

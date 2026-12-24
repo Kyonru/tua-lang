@@ -873,7 +873,7 @@ function debugInfoText() {
 
 async function reportIssue() {
   const body = encodeURIComponent(`<!-- Review before submitting. No source code is included. -->\n\n\`\`\`\n${debugInfoText()}\n\`\`\`\n`);
-  const uri = vscode.Uri.parse(`https://github.com/Kyonru/tua-lang/issues/new?body=${body}`);
+  const uri = vscode.Uri.parse(`https://github.com/Kyonru/tua/issues/new?body=${body}`);
   await vscode.env.openExternal(uri);
 }
 

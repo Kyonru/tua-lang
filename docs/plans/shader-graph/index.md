@@ -72,8 +72,8 @@ graph. The reference files in Feather are
   recoverable regions and disable structural edits in uncertain regions.
   Discard late results. Reconcile layout through scoped declaration identity
   and syntax matching, and auto-layout nodes when matches are ambiguous.
-  [Existing shader buffer synchronization](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/src/shader-documents.js) ·
-  [Existing stale shader result handling](https://github.com/Kyonru/tua-lang/blob/main/crates/tua-lsp/src/server/shaders.rs)
+  [Existing shader buffer synchronization](https://github.com/Kyonru/tua/blob/main/editors/vscode/src/shader-documents.js) ·
+  [Existing stale shader result handling](https://github.com/Kyonru/tua/blob/main/crates/tua-lsp/src/server/shaders.rs)
 
 ## Macro editing and specialization
 
@@ -100,7 +100,7 @@ graph. The reference files in Feather are
    on open, graph-to-text and text-to-graph edits, comments, multiple editor
    splits, unsaved edits, and undo and redo. Verify that stale requests and
    malformed text leave user edits intact.
-   [Wave shader fixture](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/wave.glsl)
+   [Wave shader fixture](https://github.com/Kyonru/tua/blob/main/examples/features/src/assets/wave.glsl)
 2. **Add full-body and macro fixtures.** Cover vertex and pixel code, scoped
    variables, loops, early exits, helper functions, nested directives,
    inactive branches, and includes. Test both successful macro inlining and

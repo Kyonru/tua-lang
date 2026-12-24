@@ -61,7 +61,7 @@ Game code reads and changes the same explicit store.
     slots, replay simulations, and separate game worlds.
 
 **Feature tour.** The tour creates and updates an observable game state. Open
-[`store.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/store.tua).
+[`store.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/store.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ## Store API

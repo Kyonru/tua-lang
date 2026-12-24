@@ -87,7 +87,7 @@ frequency sets the spring response in Hz. A damping ratio of 0.5 lets
 the bob oscillate. Gravity can pull it below the resting length.
 The final `false` disables collisions between the two connected bodies.
 
-Try **S** in the [physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics)
+Try **S** in the [physics workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/physics)
 to switch the joint between rigid and elastic. Push with **A** or **D**,
 then press **F1** to see both joint anchors and fixture outlines.
 
@@ -168,5 +168,5 @@ joint anchors for every joint in the world, including joints on bodies
 without registered fixtures. A line joins separated anchors. A hinge
 with coincident anchors appears as one dot.
 
-Source: [physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics).
+Source: [physics workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/physics).
 See the [API reference](reference.md) for signatures.

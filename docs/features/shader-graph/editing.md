@@ -103,7 +103,7 @@ Game-side sends appear separately in binding previews.
 
 <div markdown>
 
-Try [controls.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/controls.glsl).
+Try [controls.glsl](https://github.com/Kyonru/tua/blob/main/examples/features/src/assets/controls.glsl).
 Change X in the offset and press Tab to edit Y. You can keep typing as the
 graph refreshes. Controls apply changes in order and stop if the source
 changes unexpectedly. Pick a tint. If you pick again while the first
@@ -149,7 +149,7 @@ conditional declarations and unsupported types available as source.
 ### Bind a texture
 
 For a two-image example, open
-[shader_controls.tua](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/shader_controls.tua).
+[shader_controls.tua](https://github.com/Kyonru/tua/blob/main/examples/features/src/shader_controls.tua).
 **Choose sprite** shows the draw call. **Choose image** or **Choose noise**
 on an Image binding shows how to send an existing project texture.
 **Sample at UV** creates a wired Sample Texture draft. No image files
@@ -456,7 +456,7 @@ destination lacks a unique compatible stage input.
 The clipboard accepts up to 64 cards in a versioned Tua fragment. For source
 blocks without a matching operation, use **Code Preview** to copy GLSL.
 
-Try [selection.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/selection.glsl)
+Try [selection.glsl](https://github.com/Kyonru/tua/blob/main/examples/features/src/assets/selection.glsl)
 from the features example. In the helper, select **Cosine** and Shift-click
 **Sine**. Copy them, switch to **effect** and paste. The internal wire survives.
 The helper parameter is out of scope. Connect **time** to the new Sine's

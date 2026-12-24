@@ -6,7 +6,7 @@ icon: lucide/eye
 
 **Implemented.** This plan decides the deferred W39 (local node probes), W40
 (preview settings) and `Preview` rows of the
-[authoring inventory](https://github.com/Kyonru/tua-lang/blob/main/editors/vscode/test/shader-graph-inventory.csv).
+[authoring inventory](https://github.com/Kyonru/tua/blob/main/editors/vscode/test/shader-graph-inventory.csv).
 W41 (paired game preview) and W42 (apply to a target) stay deferred.
 
 Start with one interaction on `examples/features/src/assets/wave.glsl`. Turn on

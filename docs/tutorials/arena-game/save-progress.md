@@ -52,7 +52,7 @@ unlocks or a best score would require distinct fields and their own update rules
 
 ## 2. Declare owned, typed data
 
-The [complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/07-save-progress)
+The [complete checkpoint](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/07-save-progress)
 adds these responsibilities:
 
 | File | Responsibility |
@@ -189,7 +189,7 @@ See [Typed Save Contracts](../../features/save-contracts.md) for the full contra
 - Start a fresh run, leave before clearing it, and resume the previous boundary.
 - Request a reset and cancel. Confirm that the same checkpoint is still available.
 
-Try the [standalone save and resume example](https://github.com/Kyonru/tua-lang/tree/main/examples/love/love-save)
+Try the [standalone save and resume example](https://github.com/Kyonru/tua/tree/main/examples/love/love-save)
 to practice persistence in a smaller project.
 
 Next: [profile and measure this same game](profile-the-game.md).

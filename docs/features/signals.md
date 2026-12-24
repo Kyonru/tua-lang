@@ -67,7 +67,7 @@ the systems in the example below.
 
 **Feature tour.** The tour declares typed events, registers handlers and emits payloads.
 Open
-[`signals.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/signals.tua).
+[`signals.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/signals.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ## Signal API

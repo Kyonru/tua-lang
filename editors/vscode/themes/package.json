@@ -7,7 +7,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Kyonru/tua-lang.git"
+    "url": "https://github.com/Kyonru/tua.git"
   },
   "engines": {
     "vscode": "^1.94.0"

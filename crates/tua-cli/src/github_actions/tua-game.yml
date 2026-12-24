@@ -23,7 +23,12 @@ jobs:
           set -euo pipefail
           version="@TUA_VERSION@"
           archive="tua-${version}-x86_64-unknown-linux-gnu.tar.gz"
-          release="https://github.com/Kyonru/tua-lang/releases/download/v${version}"
+          release="https://github.com/Kyonru/tua/releases/download/v${version}"
+          # The v1.0.0 attestation records the repository name before the rename.
+          source_repo="Kyonru/tua"
+          if [[ "$version" == "1.0.0" ]]; then
+            source_repo="Kyonru/tua-lang"
+          fi
           install_dir="$RUNNER_TEMP/tua"
           mkdir -p "$install_dir"
           curl --fail --location --retry 3 --silent --show-error \
@@ -32,8 +37,8 @@ jobs:
             "$release/$archive.sha256" -o "$install_dir/$archive.sha256"
           (cd "$install_dir" && sha256sum --check "$archive.sha256")
           gh attestation verify "$install_dir/$archive" \
-            --repo Kyonru/tua-lang \
-            --signer-workflow Kyonru/tua-lang/.github/workflows/release.yml
+            --repo "$source_repo" \
+            --signer-workflow "$source_repo/.github/workflows/release.yml"
           tar -xzf "$install_dir/$archive" -C "$install_dir"
           cli="$install_dir/tua-${version}-x86_64-unknown-linux-gnu/tua"
           test "$("$cli" --version)" = "tua ${version}"

@@ -40,8 +40,8 @@ test("release notes move from Unreleased into a dated version and update links",
 
 - Previous release.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v0.2.8...HEAD
-[0.2.8]: https://github.com/Kyonru/tua-lang/releases/tag/v0.2.8
+[Unreleased]: https://github.com/Kyonru/tua/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Kyonru/tua/releases/tag/v0.2.8
 `;
   const released = releasedChangelog(changelog, "0.2.8", "0.2.9", "2026-08-01");
 
@@ -81,8 +81,8 @@ Prepared release.
 
 - Release workflow.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/Kyonru/tua-lang/compare/v0.2.9...v0.3.0
+[Unreleased]: https://github.com/Kyonru/tua/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Kyonru/tua/compare/v0.2.9...v0.3.0
 `;
   const docs = "shasum -a 256 tua-0.3.0-darwin-arm64.vsix\n";
   assert.doesNotThrow(() => assertPreparedRelease(changelog, docs, "0.3.0"));
@@ -140,8 +140,8 @@ version = "0.2.8"
 
 - Previous release.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v0.2.8...HEAD
-[0.2.8]: https://github.com/Kyonru/tua-lang/releases/tag/v0.2.8
+[Unreleased]: https://github.com/Kyonru/tua/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Kyonru/tua/releases/tag/v0.2.8
 `,
     );
     fs.writeFileSync(
@@ -198,8 +198,8 @@ Prepared release.
 
 - Previous release.
 
-[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/Kyonru/tua-lang/compare/v0.2.9...v0.3.0
+[Unreleased]: https://github.com/Kyonru/tua/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Kyonru/tua/compare/v0.2.9...v0.3.0
 `);
     fs.writeFileSync(path.join(root, "docs", "project", "releases.md"),
       "shasum -a 256 tua-0.3.0-darwin-arm64.vsix\n");

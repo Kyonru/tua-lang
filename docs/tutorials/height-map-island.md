@@ -12,7 +12,7 @@ in the running game.
 
 ![A hiker stands on a grassy hill above the sea, drawn in large pixels, with the top and bottom of the view blurred](../assets/tutorials/height-map-island/pixel-look.png)
 
-The [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island)
+The [island example](https://github.com/Kyonru/tua/tree/main/examples/3d/scene3d-island)
 builds on the same pieces with a cabin, a dock, a boat and sea glass to collect.
 
 ## Before you start
@@ -166,7 +166,7 @@ Close the window to stop the game.
 ## 3. Plant trees and rocks
 
 The trees and rocks are built from flat-colored triangles. Save
-[`lowpoly.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/3d/scene3d-island/src/lowpoly.tua)
+[`lowpoly.tua`](https://github.com/Kyonru/tua/blob/main/examples/3d/scene3d-island/src/lowpoly.tua)
 from the island example as `src/lowpoly.tua`. It builds a mesh from cones,
 boxes and lumpy blobs, and colors each triangle from a palette image with one
 pixel per color.
@@ -695,4 +695,4 @@ Build and run the game once more. The image at the top of this page shows the re
 - Paint `maps/island-height.png` in an image editor to reshape the island, and change the ground colors in `maps/island.json`. See [Color the ground and preview it in LDtk](../features/levels/authoring.md#color-the-ground-and-preview-it-in-ldtk).
 - Add your own LDtk objects, such as a cabin or a dock, in [Place entities and draw routes in LDtk](../features/levels/authoring.md#place-entities-and-draw-routes-in-ldtk).
 - Step the hill into shelves: paint Ramp or Wall cells on the Terrain layer in LDtk, and pass `terrace = level.terrace` to `Scene3D.heightmap`. See [Step the ground into terraces](../features/levels/authoring.md#step-the-ground-into-terraces).
-- Read the [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island) for swimming, gliding and climbing, a boat, a conversation, and lighting profiles for slower hardware.
+- Read the [island example](https://github.com/Kyonru/tua/tree/main/examples/3d/scene3d-island) for swimming, gliding and climbing, a boat, a conversation, and lighting profiles for slower hardware.

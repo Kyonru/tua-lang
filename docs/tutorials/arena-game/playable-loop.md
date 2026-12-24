@@ -29,7 +29,7 @@ Close the window to quit. These menus use keyboard shortcuts; the text is not a
 set of clickable buttons. Returning to the window after focus loss requires an
 explicit resume.
 
-The [complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/01-playable-loop)
+The [complete checkpoint](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/01-playable-loop)
 is the starting project. To make a working copy, copy the whole checkpoint folder,
 including `tua.toml` and `src/`. Open that copy as you read. The snippets below
 highlight parts of the complete source files, including the session and LÖVE host.
@@ -225,9 +225,9 @@ If restart speeds up an animation, check that old tween groups or callbacks are 
 longer being updated. The [state-machine preview](../../features/state-machines.md#preview-the-graph)
 shows authored routes; live state still belongs to the running session.
 
-Use the [playable character example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/playable-character)
+Use the [playable character example](https://github.com/Kyonru/tua/tree/main/examples/tutorials/playable-character)
 to practice movement, sprite animation, and camera follow in a small project. The
-[pause and input example](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/pause-input)
+[pause and input example](https://github.com/Kyonru/tua/tree/main/examples/framework/pause-input)
 shows how a menu can keep animating while gameplay is paused.
 
 See [input](../../features/input.md), [sprites](../../features/sprites.md), [camera](../../features/camera.md)

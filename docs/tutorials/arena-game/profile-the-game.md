@@ -84,7 +84,7 @@ for capture navigation, source links, optional flame charts and exports.
 ## 3. Reproduce the workload without instrumentation
 
 From the full repository checkout, follow
-[Repeat the measurements](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/08-profile-the-game#repeat-the-measurements)
+[Repeat the measurements](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/08-profile-the-game#repeat-the-measurements)
 for the exact terminal commands, binary paths and fresh output paths. The runner
 compiles a frozen reference and the current typed source, then runs them in independent
 LÖVE processes. It alternates which variant runs first.
@@ -156,7 +156,7 @@ Timing was less decisive. Two valid batches showed small median changes at 128 e
 while smaller-wave results varied and sometimes became worse. There was **no reliable
 CPU or p95 improvement across batches**. Behavior-tree work still dominated the profile.
 The full trial ranges, runtime identities and unfavorable measurements are retained in
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-08.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-08.md).
 
 The small change is retained for its measured allocation reduction and simpler work
 selection; it is not presented as a frame-rate improvement or a solution to the main

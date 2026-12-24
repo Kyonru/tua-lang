@@ -7,9 +7,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Read [SUPPORT.md](https://github.com/Kyonru/tua-lang/blob/main/SUPPORT.md) and the [documentation](https://kyonru.github.io/tua-lang/) first. Use the bug template for a reproducible defect.
+        Read [SUPPORT.md](https://github.com/Kyonru/tua/blob/main/SUPPORT.md) and the [documentation](https://kyonru.github.io/tua/) first. Use the bug template for a reproducible defect.
 
-        **Never include vulnerability details or secrets.** Use the private process in [SECURITY.md](https://github.com/Kyonru/tua-lang/blob/main/SECURITY.md).
+        **Never include vulnerability details or secrets.** Use the private process in [SECURITY.md](https://github.com/Kyonru/tua/blob/main/SECURITY.md).
   - type: textarea
     id: question
     attributes:

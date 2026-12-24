@@ -34,7 +34,7 @@ are stationary targets in this chapter; movement and attacks come next.
 
 ## Start from chapter 1
 
-Copy your first checkpoint or open the [completed chapter 2 source](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/02-combat-waves).
+Copy your first checkpoint or open the [completed chapter 2 source](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/02-combat-waves).
 The existing `movement.tua` stays unchanged. Add these files and changes:
 
 | File | New responsibility |
@@ -126,7 +126,7 @@ This is an explicit capacity policy layered over `objectPool`; the pool itself
 is not told a maximum. The same ownership rule applies to cosmetic pools: copy hit
 coordinates into an effect, reject excess effects at a chosen bound, and release all
 active effects on reset or disable. A dropped cosmetic effect must never undo damage.
-The retained [small enemy-wave example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/enemy-wave)
+The retained [small enemy-wave example](https://github.com/Kyonru/tua/tree/main/examples/tutorials/enemy-wave)
 contains a separate, bounded defeat-ring pool if you want to explore that variation. Pooling demonstrates ownership and bounded reuse, not a
 measured performance improvement. An aim point at the exact muzzle does not define
 a direction, so that attempt produces no projectile and still starts the normal firing cooldown.

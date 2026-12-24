@@ -16,5 +16,5 @@ referenced. Use plain Lua tables for everything else.
 A bounded queue rejects new items when it is full, so the game decides what
 to drop. A priority queue grows as needed and never rejects an item.
 
-The [feature tour](https://github.com/Kyonru/tua-lang/tree/main/examples/features/src)
+The [feature tour](https://github.com/Kyonru/tua/tree/main/examples/features/src)
 uses both in `bounded_queue.tua` and `priority_queue.tua`.

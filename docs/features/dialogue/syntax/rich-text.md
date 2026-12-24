@@ -311,5 +311,5 @@ runtime does not load fonts, shaders, images or sounds or automatically animate
 text.
 
 Try the [LÖVE showcase](../showcase.md) and press **F3** for the rich-text tour.
-Its [`rich_styles.tua`](https://github.com/kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/rich_styles.tua)
+Its [`rich_styles.tua`](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/rich_styles.tua)
 illustrates how rendering can consume these semantic keys.

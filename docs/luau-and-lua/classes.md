@@ -74,7 +74,7 @@ assert(actors[1].elapsed == 1 and actors[2].elapsed == 1.5)
 ```
 
 Both implementations satisfy the same structural contract.
-The [polymorphism feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/polymorphism.tua)
+The [polymorphism feature example](https://github.com/Kyonru/tua/blob/main/examples/features/src/polymorphism.tua)
 shows a mixed update loop and explicit adapters.
 
 ### Generic factories {#generic-classes}

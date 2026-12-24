@@ -88,7 +88,7 @@ snapshots after localization and placeholder expansion, reveals complete Unicode
 extended grapheme clusters, and optionally returns speech-blip cues. It never
 advances the dialogue or plays audio.
 
-The runnable [reveal example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/reveal)
+The runnable [reveal example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/reveal)
 uses combining accents, emoji sequences, flags, Indic text, and CJK text, plus a
 literal placeholder value that resembles a directive.
 
@@ -226,7 +226,7 @@ Translations contain raw markup templates; placeholder values remain literal tex
 `tua dialogue-extract` adds `format: "rich"` and `plainTemplate` to rich entries,
 while `text` retains the authored template for translation.
 
-The [runnable example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/rich)
+The [runnable example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/rich)
 uses an authored script and a typed document. Typed schema-8 documents are also
 supported directly:
 

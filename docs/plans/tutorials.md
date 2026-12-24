@@ -369,17 +369,17 @@ other contributors' work separate. Do not push or publish without authorization.
 | --- | --- | --- |
 | Existing dialogue starter | Complete | `examples/dialogue/first-conversation`; `b1d4d112`, `edb2c04c`, `52647cee` |
 | M0 | Complete | API/source audit below; no runtime changes required |
-| M1 | Complete | `examples/tutorials/playable-character`; `8a11c484`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/playable-character.md) |
-| M2 | Complete | `examples/framework/pause-input`; `257701a2`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/game-flow.md) |
-| M3 | Complete | `examples/love/love-save`; `46a9df23`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/save-and-resume.md) |
-| M4 | Complete | `examples/tutorials/enemy-wave`; `936b615a`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/enemy-wave.md) |
-| M5 | Complete in C2 | `02-combat-waves`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-02.md) |
-| M6 | Complete in C4 | `04-sound`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-04.md) |
-| M7 | Complete in C5 | `05-visual-feedback`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-05.md) |
-| M8 | Complete in C3 | `03-enemy-decisions`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-03.md) |
-| M9 | Complete in C6 | `06-conversation-and-language`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-06.md) |
-| M10 | Complete in C8 | `08-profile-the-game`; [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-08.md) |
-| M11 | Complete in C9 | [Whole-path qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-09.md) |
+| M1 | Complete | `examples/tutorials/playable-character`; `8a11c484`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/playable-character.md) |
+| M2 | Complete | `examples/framework/pause-input`; `257701a2`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/game-flow.md) |
+| M3 | Complete | `examples/love/love-save`; `46a9df23`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/save-and-resume.md) |
+| M4 | Complete | `examples/tutorials/enemy-wave`; `936b615a`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/enemy-wave.md) |
+| M5 | Complete in C2 | `02-combat-waves`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-02.md) |
+| M6 | Complete in C4 | `04-sound`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-04.md) |
+| M7 | Complete in C5 | `05-visual-feedback`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-05.md) |
+| M8 | Complete in C3 | `03-enemy-decisions`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-03.md) |
+| M9 | Complete in C6 | `06-conversation-and-language`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-06.md) |
+| M10 | Complete in C8 | `08-profile-the-game`; [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-08.md) |
+| M11 | Complete in C9 | [Whole-path qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-09.md) |
 
 ## Original M0 audit and implementation baseline
 
@@ -472,7 +472,7 @@ Published the cumulative `01-playable-loop` checkpoint and project landing page.
 Input, movement, sprites, camera and state-machine flow now share one session
 boundary. Emitted-Lua tests cover 100 cycles; native replay covers pause/focus,
 animation/camera freeze, transition input, reset and screen-space HUD. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-01.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-01.md).
 Existing standalone examples remain available; their migration audit is pending.
 
 ## C2 completion
@@ -481,7 +481,7 @@ Integrated aimed projectiles and live ECS health with the C1 session. Player mov
 and bullets share fixed ticks; feedback observes counters and never changes damage.
 Rate, lifecycle and swept-collision tests passed; native replay verified feedback
 parity, aimed hits, pause/focus, reset, wave clear and next-wave behavior. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-02.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-02.md).
 
 ## C3 completion
 
@@ -491,7 +491,7 @@ account for moving enemies; surviving intents apply only after projectile damage
 Player health and game over extend the existing session. Native replay verifies
 natural defeat/restart and feedback parity. The selected compiler rejects incorrect
 known-field types but accepts unknown context field assignment; see the exact probe
-in [qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-03.md).
+in [qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-03.md).
 
 ## C4 completion
 
@@ -500,7 +500,7 @@ with typed testable host policy. Native Source clocks verify pause/resume; repea
 restarts retain one music voice and shutdown stops playback. Original generated WAV
 fixtures are bundled with provenance; the replay MP4 remains silent. Enemy shadows
 were added separately to the existing combat examples and carried into C4. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-04.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-04.md).
 
 ## C5 completion
 
@@ -508,7 +508,7 @@ Integrated split-source hit shading with initialized candidates, queued/synchron
 loading, visible availability/progress, retry and last-good fallback. Native Canvas
 pixel assertions verify scope; compile/include/setup failures and disposal are covered.
 Inherited gameplay/audio tests pass with the shader integrated. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-05.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-05.md).
 
 ## C6 completion
 
@@ -518,7 +518,7 @@ Modal input/focus ownership blocks gameplay, and completing readiness requests o
 next wave. Rest/close/restart cancel pending requests. Native small-window and emitted
 Lua tests cover locale identity, selection, fallback and effect counts; an invalid
 literal key probe fails checking. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-06.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-06.md).
 
 ## C7 completion
 
@@ -528,7 +528,7 @@ fresh runtime objects, and handles validated historical migration, damaged-copy
 acceptance and confirmed reset. Domain validation blocks unusable values without
 rewriting them. The isolated two-process suite and four native scenarios pass; French
 title/reset screens were inspected at 640×480. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-07.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-07.md).
 
 ## C8 completion
 
@@ -540,7 +540,7 @@ trials and separate allocation probes are retained. Allocation fell by 4.69 KiB 
 120 simulation ticks; CPU/p95 results varied and do not establish a reliable speedup.
 Behavior trees remain the dominant sampled cost. The initial idle-contaminated fixture
 was corrected before the reported measurements. See
-[qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-08.md).
+[qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-08.md).
 
 ## C9 completion
 
@@ -556,7 +556,7 @@ The reusable `scripts/qualify-arena-tutorials.py` records clean-copy hashes, com
 identity and native provenance. This is agent-led qualification, not a human usability
 study or a fresh performance benchmark. Existing standalone guides are retained after
 consumer review. See
-[whole-path qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/tutorials/arena-game-09.md).
+[whole-path qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/tutorials/arena-game-09.md).
 
 The current C1–C9 tutorial plan is complete. Future feature series require a separate
 learning goal; no additional chapter is implied by this completion.

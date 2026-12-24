@@ -136,6 +136,6 @@ to move for a better view of the gate.
 The capsule and route continue to determine where the enemy can go. See the
 [model and playback reference](../../features/experimental-3d/reference.md#models-and-playback)
 for clip durations, one-shots, and playback controls. The
-[complete courtyard example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/courtyard-3d) contains the finished source and assets.
+[complete courtyard example](https://github.com/Kyonru/tua/tree/main/examples/3d/courtyard-3d) contains the finished source and assets.
 
 [Previous chapter](import-static-models.md) · [Series overview](index.md)

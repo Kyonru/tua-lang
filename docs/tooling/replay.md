@@ -101,7 +101,7 @@ tua replay tests/held.tua --frames 120 --fps 60 --seed 71
 
 LÖVE projects provide both type aliases automatically. Choose `Game` to match
 your entry's return value. If your game returns a shared module, use
-`typeof(model)` as in the [pause menu example](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/pause-input/tests/first-shot.tua).
+`typeof(model)` as in the [pause menu example](https://github.com/Kyonru/tua/blob/main/examples/framework/pause-input/tests/first-shot.tua).
 Tua checks the scenario against that type. The runner passes the actual return
 value without runtime type validation.
 

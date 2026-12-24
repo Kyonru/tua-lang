@@ -338,11 +338,11 @@ also checks that five of them work together in a single tree.
 
 | Source | Current work to compare with the prototype |
 | --- | --- |
-| [Beacon Run](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/deck.tua) | Position HUD labels and calculate offsets from measured key names |
-| [First Conversation](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/first-conversation/src/main.tua) | Space choices at fixed intervals while the text can wrap |
-| [Dialogue Showcase](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua) | Measure options, accumulate heights and scroll the focused choice into view |
-| [Starfall](https://github.com/Kyonru/tua-lang/blob/main/examples/games/starfall/src/hud.tua) | Center animated titles and banners using the screen width |
-| [Screens](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/screens/src/ui.tua) | Place headings and hints at fixed offsets |
+| [Beacon Run](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/deck.tua) | Position HUD labels and calculate offsets from measured key names |
+| [First Conversation](https://github.com/Kyonru/tua/blob/main/examples/dialogue/first-conversation/src/main.tua) | Space choices at fixed intervals while the text can wrap |
+| [Dialogue Showcase](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/presenter.tua) | Measure options, accumulate heights and scroll the focused choice into view |
+| [Starfall](https://github.com/Kyonru/tua/blob/main/examples/games/starfall/src/hud.tua) | Center animated titles and banners using the screen width |
+| [Screens](https://github.com/Kyonru/tua/blob/main/examples/framework/screens/src/ui.tua) | Place headings and hints at fixed offsets |
 
 ## Scope and open decisions
 

@@ -11,8 +11,8 @@ Learn how Tua is built, how releases work and where to contribute.
 - [Architecture](architecture.md) explains crate ownership, shared compiler
   analysis, editor requests and build flows.
 
-The [Tua repository](https://github.com/Kyonru/tua-lang) contains the source
-and contribution guides. See [Contributing](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md),
-[Support](https://github.com/Kyonru/tua-lang/blob/main/SUPPORT.md) and
-[Security](https://github.com/Kyonru/tua-lang/blob/main/SECURITY.md) for the
+The [Tua repository](https://github.com/Kyonru/tua) contains the source
+and contribution guides. See [Contributing](https://github.com/Kyonru/tua/blob/main/CONTRIBUTING.md),
+[Support](https://github.com/Kyonru/tua/blob/main/SUPPORT.md) and
+[Security](https://github.com/Kyonru/tua/blob/main/SECURITY.md) for the
 corresponding participation and reporting paths.

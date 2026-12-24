@@ -26,7 +26,7 @@ local restored = Dialogue.new(scene, options)
 restored:restore(saved)
 ```
 
-The [checkpoint example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/checkpoint)
+The [checkpoint example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/checkpoint)
 round-trips line, choice and suspended-wait positions. `checkpoint()` returns an
 owned plain record. `restore()` accepts only a fresh idle player; invalid data,
 incompatible content or a throwing resolver leaves that player idle. No automatic
@@ -110,7 +110,7 @@ assert(resumed:getLocals().visits == 3)
 assert(resumed:getContext().coins == 20)
 ```
 
-The [typed checkpoint example](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/checkpoint/src/context_demo.tua)
+The [typed checkpoint example](https://github.com/Kyonru/tua/blob/main/examples/dialogue/checkpoint/src/context_demo.tua)
 includes the shared context and authored script. Shared context definitions retain
 checkpoint-local inference through imports and forwarding modules. Constructed
 players can also be exported directly, returned by a factory, or exposed as named
@@ -175,7 +175,7 @@ player:dispose()
 resumed:dispose()
 ```
 
-The runnable [settled checkpoint example](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/actions/src/checkpoint-demo.tua)
+The runnable [settled checkpoint example](https://github.com/Kyonru/tua/blob/main/examples/dialogue/actions/src/checkpoint-demo.tua)
 counts handler calls and verifies that restore leaves the count unchanged.
 The same option works on event-registry and context factories, including contexts
 that combine actions and events.
@@ -215,7 +215,7 @@ the checkpoint version. The v2 Save example is deliberately scoped to its own sc
 
 ## Persist checkpoints with Save
 
-The [checkpoint example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/checkpoint)
+The [checkpoint example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/checkpoint)
 includes a typed `Save.contract` recipe for a context-backed conversation:
 
 ```tua
@@ -247,7 +247,7 @@ by this recipe. Storage timing remains a host decision.
 
 ## Recover consequential host actions
 
-The [durable dialogue recipe](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/durable)
+The [durable dialogue recipe](https://github.com/Kyonru/tua/tree/main/examples/dialogue/durable)
 shows how to recover one local purchase using existing `Dialogue.actions` and
 `Save.contract` APIs. It persists an operation ID before dispatch, then saves the
 coins/inventory change and its boolean receipt together. Recovery loads that record
@@ -337,7 +337,7 @@ Each entry has a session-local numeric `id`, `kind` (`"line"` or `"choice"`),
 stable localized speaker identity; `speaker` is the displayed name. Selected
 replies use their option ID as `textId`. No context, locals, action/event payloads,
 rich-text trees, portrait or audio objects are retained. The
-[feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/dialogue.tua)
+[feature example](https://github.com/Kyonru/tua/blob/main/examples/features/src/dialogue.tua)
 shows capture, browsing and redaction.
 
 Records preserve the original text and locale. Locale/context refreshes do not

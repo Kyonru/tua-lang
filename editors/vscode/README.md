@@ -4,7 +4,7 @@
 
 Tua uses the upstream Luau type checker for both `.tua` and `.luau` files and builds readable Lua 5.1-compatible source for LuaJIT and LÖVE 11.x. The extension bundles the matching language server. Open a folder with `tua.toml` to get completion, diagnostics, navigation, and formatting.
 
-[Install from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua) · [Install from Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua) · [Download a VSIX](https://github.com/Kyonru/tua-lang/releases) · [Read the quickstart](https://kyonru.github.io/tua-lang/getting-started/quickstart/)
+[Install from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua) · [Install from Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua) · [Download a VSIX](https://github.com/Kyonru/tua/releases) · [Read the quickstart](https://kyonru.github.io/tua/getting-started/quickstart/)
 
 ![A Tua game workspace with source editing, run configurations, project files, and asset references](docs/screenshots/workspace.png)
 
@@ -18,8 +18,8 @@ Standard Luau generics and structural types work across files. Keep ordinary
 Lua modules and LÖVE APIs in the same project. You can open the generated Lua
 beside its source to see what will run.
 
-Opt-in [localization](https://kyonru.github.io/tua-lang/features/localization/) completes
-catalog keys and shows locale coverage. [Typed save contracts](https://kyonru.github.io/tua-lang/features/save-contracts/)
+Opt-in [localization](https://kyonru.github.io/tua/features/localization/) completes
+catalog keys and shows locale coverage. [Typed save contracts](https://kyonru.github.io/tua/features/save-contracts/)
 help check persisted game state and recover damaged saves. Both game helpers
 are included in generated output only when referenced.
 
@@ -48,7 +48,7 @@ function love.draw()
 end
 ~~~
 
-The extension bundles its server for your platform. A separate CLI is useful for terminal builds, but it is not required for editor features. See [Installation](https://kyonru.github.io/tua-lang/getting-started/installation/) if you prefer a manual VSIX or a custom server.
+The extension bundles its server for your platform. A separate CLI is useful for terminal builds, but it is not required for editor features. See [Installation](https://kyonru.github.io/tua/getting-started/installation/) if you prefer a manual VSIX or a custom server.
 
 For coding agents, supported VS Code agents can discover Tua's read-only MCP
 tools from the extension. Editor agents can also build, run, debug, and read
@@ -62,7 +62,7 @@ Setup does not add `tua` to your shell's `PATH`.
 ## See your project before you run it
 
 The following views were captured from the extension running in VS Code with
-its optional Indigo Carbon theme. The [Starfall example](https://github.com/Kyonru/tua-lang/tree/main/examples/games/starfall)
+its optional Indigo Carbon theme. The [Starfall example](https://github.com/Kyonru/tua/tree/main/examples/games/starfall)
 supplies the game source. Static previews read source without executing the
 game; enable experimental previews with `tua.preview.enabled`. The seeded
 procedural-map preview runs only its own temporary sample project and never
@@ -118,12 +118,12 @@ Any?** to trace where that information was lost.
 Diagnostics and quick fixes appear beside the code. You can organize imports
 and apply source fixes where Tua can verify the edit. LÖVE
 callbacks have snippets and signature checks; API calls have parameter
-documentation. The [LÖVE 11.5 reference](https://kyonru.github.io/tua-lang/tooling/lsp/#love-authoring)
+documentation. The [LÖVE 11.5 reference](https://kyonru.github.io/tua/tooling/lsp/#love-authoring)
 is also available offline from the Command Palette.
 
 To inspect what will run, use **Tua: Open Generated Lua Beside Tua** and jump
 between source and output. Tua also provides formatting and semantic
-highlighting. [Format on save](https://kyonru.github.io/tua-lang/tooling/formatter/)
+highlighting. [Format on save](https://kyonru.github.io/tua/tooling/formatter/)
 can be enabled in VS Code settings. Normal completion works by default; inline
 suggestions and the local Ollama fallback are separate opt-in features.
 
@@ -265,7 +265,7 @@ finished picture, and the eye on a card shows that card's value. Open the
 **Preview** tab to choose a sprite, tint and blend mode, set the values your
 game sends, or play `time`. Previews follow unsaved edits and never change the
 GLSL. They use WebGL, so check the final result in LÖVE. See
-[Preview values and the finished shader](https://github.com/Kyonru/tua-lang/blob/main/docs/features/shader-graph/workspace.md#preview-rendered-values).
+[Preview values and the finished shader](https://github.com/Kyonru/tua/blob/main/docs/features/shader-graph/workspace.md#preview-rendered-values).
 
 Click **Frame branch** on Code Preview to fit the path it inspects. On the
 canvas, press **F** to frame the selected path or group. Step with `[` and
@@ -298,7 +298,7 @@ Detaching keeps the call’s
 label and description and gives the private helpers independent copies of
 their node details. Follow breadcrumbs back to the exact instance. **Palette → Custom GLSL function** checks a definition
 before inserting it. Use VS Code undo and redo
-for shader edits in either view. [Shader Graph walkthrough](https://kyonru.github.io/tua-lang/features/shader-graph/#edit-a-shader-in-shader-graph)
+for shader edits in either view. [Shader Graph walkthrough](https://kyonru.github.io/tua/features/shader-graph/#edit-a-shader-in-shader-graph)
 
 ## Optional setup
 
@@ -319,10 +319,10 @@ LÖVE, and debugging or Busted tests require their respective tools.
 
 ## Learn more
 
-- [Quickstart](https://kyonru.github.io/tua-lang/getting-started/quickstart/) · [Luau in Tua](https://kyonru.github.io/tua-lang/luau-and-lua/language/) · [Examples](https://kyonru.github.io/tua-lang/getting-started/examples/)
-- [LSP features and settings](https://kyonru.github.io/tua-lang/tooling/lsp/) · [Debugging](https://kyonru.github.io/tua-lang/tooling/debugging/) · [Testing](https://kyonru.github.io/tua-lang/tooling/testing/)
+- [Quickstart](https://kyonru.github.io/tua/getting-started/quickstart/) · [Luau in Tua](https://kyonru.github.io/tua/luau-and-lua/language/) · [Examples](https://kyonru.github.io/tua/getting-started/examples/)
+- [LSP features and settings](https://kyonru.github.io/tua/tooling/lsp/) · [Debugging](https://kyonru.github.io/tua/tooling/debugging/) · [Testing](https://kyonru.github.io/tua/tooling/testing/)
 - [Editor reference](docs/editor-reference.md) for named runs, multiplayer, setup, controls, configuration, and detailed preview behavior.
-- [Troubleshooting](https://kyonru.github.io/tua-lang/getting-started/troubleshooting/) · [Report an issue](https://github.com/Kyonru/tua-lang/issues)
+- [Troubleshooting](https://kyonru.github.io/tua/getting-started/troubleshooting/) · [Report an issue](https://github.com/Kyonru/tua/issues)
 
 The screenshots show actual editor views. [Screenshot capture and verification notes](docs/screenshots/README.md) are available for contributors.
 

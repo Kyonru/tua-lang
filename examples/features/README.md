@@ -324,7 +324,7 @@ path in [shaders.tua](src/shaders.tua). Change **Hue Shift → Shift** from
 `0.33333333` to `0.0`, or set **Effect Mix → Opacity** to `0.0`. Both edits
 restore the original image. Save and rebuild to reload the game shader.
 
-Follow the [Shader Graph guide](https://kyonru.github.io/tua-lang/features/shader-graph/) for a first edit.
+Follow the [Shader Graph guide](https://kyonru.github.io/tua/features/shader-graph/) for a first edit.
 To try Shader Graph, run **Tua: Open Shader Graph** on the shader path in
 [shaders.tua](src/shaders.tua) and edit the wave multiplier directly on its
 number card. Drag the `20.0` output to the multiplier's **B** input to see how

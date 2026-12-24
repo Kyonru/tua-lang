@@ -249,5 +249,5 @@ calls retain their Lua meaning.
 The bundled Smiti18n revision is recorded in
 `vendor/runtime/smiti18n/UPSTREAM.md`; its license is copied with every build
 that uses the adapter. See the runnable
-[`examples/features` localization source](https://github.com/kyonru/tua-lang/blob/main/examples/features/src/localization.tua)
+[`examples/features` localization source](https://github.com/Kyonru/tua/blob/main/examples/features/src/localization.tua)
 for a small game-facing example.

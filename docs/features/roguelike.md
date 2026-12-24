@@ -174,4 +174,4 @@ time-based behavior. These omitted features should be added as separate,
 tested APIs when game projects need them.
 
 For a runnable project source, see
-[`examples/features/src/roguelike.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/roguelike.tua).
+[`examples/features/src/roguelike.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/roguelike.tua).

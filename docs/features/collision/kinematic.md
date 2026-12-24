@@ -107,7 +107,7 @@ queries have no moving object to compare against. Pass
 
 ## Platforms and character movement
 
-In the [collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision),
+In the [collision workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/collision),
 press **2** for platformer mode. Use **A/D** to move, **Space** to jump
 and **S** to drop. The line under the first ledge shows its travel range.
 
@@ -254,5 +254,5 @@ and sensor outlines. If a busy area slows down, sample
 [`world:inspectSpatial(true)`](reference.md#spatial-diagnostics) once a second
 to locate crowded cells and measure lookup work over each interval.
 
-Source: [collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision).
+Source: [collision workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/collision).
 See the [API reference](reference.md) for all signatures.

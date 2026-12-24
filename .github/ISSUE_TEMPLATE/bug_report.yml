@@ -9,7 +9,7 @@ body:
       value: |
         Thanks for reporting a problem. Search existing issues first and use a minimal reproduction when possible.
 
-        **Do not report security vulnerabilities here.** Follow [SECURITY.md](https://github.com/Kyonru/tua-lang/blob/main/SECURITY.md) instead.
+        **Do not report security vulnerabilities here.** Follow [SECURITY.md](https://github.com/Kyonru/tua/blob/main/SECURITY.md) instead.
   - type: dropdown
     id: area
     attributes:

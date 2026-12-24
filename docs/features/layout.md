@@ -44,7 +44,7 @@ assert(panel:contains(240, 150))
 
 `align` keeps the requested size even if the panel extends beyond its parent.
 For a panel that must fit, cap its dimensions at the available space as in
-[the resizable pause panel](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/layout.tua).
+[the resizable pause panel](https://github.com/Kyonru/tua/blob/main/examples/features/src/layout.tua).
 
 Use `love.graphics.rectangle("fill", panel:unpack())` to draw the panel.
 Pass pointer coordinates in the same units to `panel:contains(x, y)`.
@@ -102,8 +102,8 @@ For a label, supply its size or [measure it with your font](#measure-wrapped-tex
 to check a pointer. Keep the same `bounds` reference across arrangements.
 Treat it as read-only and use your own rectangle for temporary calculations.
 
-See [the toolbar example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/layout.tua)
-and [Beacon Run's HUD](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/hud_layout.tua).
+See [the toolbar example](https://github.com/Kyonru/tua/blob/main/examples/features/src/layout.tua)
+and [Beacon Run's HUD](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/hud_layout.tua).
 Beacon Run anchors two rows on its fixed canvas and arranges them once per
 level visit. For a resizable game, arrange again when the logical area changes.
 
@@ -177,9 +177,9 @@ the screen closes. Use `choice.bounds` for the whole highlight.
 The [dialogue showcase](dialogue/showcase.md#use-layout-for-a-dialogue-screen) keeps rich glyph positions,
 choice labels and the selected disabled reason in one column. It uses the
 same measured rows for highlights and scrolling. The
-[panel row](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
+[panel row](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
 allocates the available width to the
-[text column](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/text_layout.tua)
+[text column](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/text_layout.tua)
 after reserving any portrait space.
 
 ### Measurement reference
@@ -213,7 +213,7 @@ releases fonts.
 
 ## Scroll an inventory
 
-[The mineral cabinet](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/inventory)
+[The mineral cabinet](https://github.com/Kyonru/tua/tree/main/examples/framework/inventory)
 lets you select any of 10,000 stones. It keeps one grid and reuses one rectangle
 to draw the visible cells. Try **End** to reach the last row, then resize the window.
 
@@ -244,7 +244,7 @@ The grid fits four columns and two rows on screen. Its content overflows
 vertically, so `arrange` returns `false` as expected. Layout keeps the full
 extent and leaves clipping, input and scrolling to the game. In LÖVE, use
 `love.graphics.setScissor(grid.viewport:unpack())` before the loop and restore
-the previous clip afterwards. See [the running example](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/inventory/src/main.tua).
+the previous clip afterwards. See [the running example](https://github.com/Kyonru/tua/blob/main/examples/framework/inventory/src/main.tua).
 
 ### Grid reference
 
@@ -290,7 +290,7 @@ assert(clip:reveal(choice, 200, 80) == 40)
 ```
 
 Call `reveal` when focus or geometry changes. Calling it every frame would
-override manual scrolling. The [dialogue presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+override manual scrolling. The [dialogue presenter](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/presenter.tua)
 uses this pattern for replies with a disabled reason.
 
 ## Wrap variable-width items
@@ -322,7 +322,7 @@ An uncapped fit width requests one unbroken line. Use a fill width or set
 
 ## Fan out a hand of cards
 
-In [Night Passage](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/night-passage),
+In [Night Passage](https://github.com/Kyonru/tua/tree/main/examples/framework/night-passage),
 hover over a card to raise it, then drag it to change the order. Click the
 wheel to give the selected card a new ability. [See how the hand moves](#animate-a-layout).
 
@@ -379,7 +379,7 @@ Draw the focused card last. When the pointer moves, test cards in reverse
 drawing order and undo the rotation around each pivot. Picking every frame
 can make a newly raised card lose focus just because it moved. During a
 drag, compare against `hand:pose(i, true)` to ignore lift and spread.
-See the [picking and reordering code](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/night-passage/src/main.tua).
+See the [picking and reordering code](https://github.com/Kyonru/tua/blob/main/examples/framework/night-passage/src/main.tua).
 
 ### Fan reference
 
@@ -492,7 +492,7 @@ with `visit:defer`.
 
 ### Move a hand with one spring
 
-The [Night Passage presentation code](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/night-passage/src/presentation.tua)
+The [Night Passage presentation code](https://github.com/Kyonru/tua/blob/main/examples/framework/night-passage/src/presentation.tua)
 keeps one set of coordinates per card ID and shares a single
 [Motion spring](motion/springs.md) across all seven cards.
 
@@ -604,7 +604,7 @@ one-based index or `nil`. An out-of-range starting index returns `nil`.
 
 The game decides when to move focus or activate an item. Keep a stable ID
 when items reorder. If the selected item disappears, choose a fallback or
-clear focus before the next move. The [mineral cabinet](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/inventory)
+clear focus before the next move. The [mineral cabinet](https://github.com/Kyonru/tua/tree/main/examples/framework/inventory)
 maps arrows and the D-pad to the same [Input](input.md) actions.
 
 ## Position groups and overlays
@@ -766,7 +766,7 @@ place affects other parts of the screen, such as a translated clue pushing
 two replies down. Build it once and let `arrange` skip unchanged branches.
 
 Here is the cost of positioning 256 rows of three boxes each on an Apple
-M3 Max with LuaJIT 2.1. The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/layout.lua)
+M3 Max with LuaJIT 2.1. The [benchmark](https://github.com/Kyonru/tua/blob/main/benchmarks/layout.lua)
 checks identical geometry. The direct version tracks changes in game code.
 
 | Approach | Unchanged | One label changes width | All rows resize | Retained memory |
@@ -798,7 +798,7 @@ a report. Calling both in sequence measures the second, usually cached pass.
 
 [![Layout playground showing a 260 px destination in 196 px of available space](../assets/examples/layout-playground.png)](../assets/examples/layout-playground.png)
 
-Run the [layout playground](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/layout-playground)
+Run the [layout playground](https://github.com/Kyonru/tua/tree/main/examples/framework/layout-playground)
 and click **Destination**. Its 260 px minimum exceeds the available 196 px.
 The orange hatching marks the 64 px overflow. Drag the slider to **432 px**
 to make the row fit, or press **Space** to watch it expand. The cyan outline
@@ -862,7 +862,7 @@ The guide overlay runs in the example. It sends no reports to VS Code.
 
 ## Run Moonpost
 
-In [Moonpost](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/moonpost),
+In [Moonpost](https://github.com/Kyonru/tua/tree/main/examples/framework/moonpost),
 an owl needs help delivering three letters. Open `examples/framework/moonpost`
 and run `tua dev`. Pick a postcard that matches the clue, then press
 **Enter** to send the letter. Press **H** for another clue.
@@ -874,8 +874,8 @@ while the game runs.
 
 | Try it | What to look for | Source |
 | --- | --- | --- |
-| Press **L** and narrow the window | The longer French clue wraps. The replies move down and the selected card stays stamped. | [Measure the clue](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/src/main.tua) and [keep the dialogue state](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/src/letters.tua) |
-| Click a card as it rises | `Layout.toLocal` maps the pointer into the pose you saw on the last frame. The front card gets the first chance to handle the click. | [Pick a card](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/src/board.tua) |
+| Press **L** and narrow the window | The longer French clue wraps. The replies move down and the selected card stays stamped. | [Measure the clue](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/src/main.tua) and [keep the dialogue state](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/src/letters.tua) |
+| Click a card as it rises | `Layout.toLocal` maps the pointer into the pose you saw on the last frame. The front card gets the first chance to handle the click. | [Pick a card](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/src/board.tua) |
 | Press **I** and scroll | The [stamp book](../assets/examples/moonpost-stamps.png) clips the grid to its viewport. Drawing and picking use the same scroll position. | [Scroll an inventory](#scroll-an-inventory) |
 | Close the book and press **Esc** twice | The pause panel reverses mid-slide. A single offset moves the panel and all its hit areas together. | [Match the drawing transform](#match-the-drawing-transform) |
 

@@ -48,7 +48,7 @@ A normal edit rechecks only dirty modules and their actual dependent
 closure. Explicit project graph requests have bounded, incremental
 candidate qualification and cancellation. Executable authored type
 functions and analysis-time execution of project code remain disallowed.
-See the [migration status in the repository](https://github.com/Kyonru/tua-lang/blob/main/docs/plans/luau-migration-status.md) for the qualified
+See the [migration status in the repository](https://github.com/Kyonru/tua/blob/main/docs/plans/luau-migration-status.md) for the qualified
 revisions. The original extension and patch evidence is retained in
 `archive/luau-migration/` in the source repository.
 

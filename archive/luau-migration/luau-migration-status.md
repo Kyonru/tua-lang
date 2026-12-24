@@ -4221,7 +4221,7 @@ qualification, and M8 requires a replay using its final HEAD.
 ### Public Windows preview qualification
 
 - The user approved a separate Windows-only test branch in the public
-  `Kyonru/tua-lang` repository after reviewing source and log visibility.
+  `Kyonru/tua` repository after reviewing source and log visibility.
   `ci/luau-windows-preview-01` contains one commit
   `e245400ff485b3a3949807c4d9dccdadcfc4dd48` based on the already-public
   `main` commit `ccc44d1501a899056cccf8e5883cbae72fbc60b7`. Its implementation
@@ -4238,7 +4238,7 @@ qualification, and M8 requires a replay using its final HEAD.
   ID `173027252`. A subsequent authenticated GitHub listing filtered by both
   that title and ID returned no matches. The branch has a read-only Windows
   job with no artifact upload.
-- The [public Windows job](https://github.com/Kyonru/tua-lang/actions/runs/49025236670/job/150796103545)
+- The [public Windows job](https://github.com/Kyonru/tua/actions/runs/49025236670/job/150796103545)
   passed pinned native input preparation, offline MSVC build and linkage
   inspection, and extracted Windows archive and VSIX smoke. It passed the
   stock LÖVE standalone and fused game launch with 16 frames, 46 profiler
@@ -4266,7 +4266,7 @@ qualification, and M8 requires a replay using its final HEAD.
   shader operand repair. Verification confirmed the previous snapshot as
   the parent, the reviewed path set and a clean diff. The authenticated
   HTTPS push succeeded with the workflow unchanged. The
-  [recovery job](https://github.com/Kyonru/tua-lang/actions/runs/49027743623/job/150804180476)
+  [recovery job](https://github.com/Kyonru/tua/actions/runs/49027743623/job/150804180476)
   passed its native MSVC build, archive and VSIX smoke, installed VS Code
   with stock LÖVE Run/Restart/Stop and console mapping, and standalone and
   fused launch with 16 frames and 45 profiler samples mapped to game,
@@ -10398,7 +10398,7 @@ qualification, and M8 requires a replay using its final HEAD.
   `1e0df109d9d73a39d4cd620853b395e8acd4c224a1f0623e09a882f062580874`.
   The separate Rust container retry needs its offline cached
   `serde_json` crate and index copied into the fresh container first.
-- The approved [Windows run](https://github.com/Kyonru/tua-lang/actions/runs/49351309739)
+- The approved [Windows run](https://github.com/Kyonru/tua/actions/runs/49351309739)
   used public snapshot `6fcfee45`. It passed the native build, both
   extracted packages, installed adopted editor and stock LÖVE including
   standalone, fused, Run, Restart, Stop and console mapping. The broader
@@ -10435,7 +10435,7 @@ Subsequent changes to editor caching require their own exact requalification.
   mapped debugger and profiler, and all three real VS Code suites.
   `verify-ci-check-storage-retry.log` SHA
   `e4e7ab438f18b904f8d842bf9ab223c394b7da03988983c618a37f6729b90ccb`.
-- [Native Linux x64](https://github.com/Kyonru/tua-lang/actions/runs/49360266109/job/151905117706)
+- [Native Linux x64](https://github.com/Kyonru/tua/actions/runs/49360266109/job/151905117706)
   passed the offline build and packaged archives, the three installed
   VS Code suites, canonical examples, watch/dev, debugger, stock LÖVE and
   all 1,708 active Rust tests. Three were ignored. The public snapshot
@@ -10445,7 +10445,7 @@ Subsequent changes to editor caching require their own exact requalification.
   Temporary deploy key `173219944` was revoked and absence verified.
   `linux-native/linux-job-151905117706.log` SHA
   `5b40f07bc67fa04fab2dc3437cae0eafff3755d83a9d947f1628f8b8fb7c5311`.
-- [Native Windows x64](https://github.com/Kyonru/tua-lang/actions/runs/49361392408/job/151909162099)
+- [Native Windows x64](https://github.com/Kyonru/tua/actions/runs/49361392408/job/151909162099)
   passed the offline MSVC build, archives, stock standalone and fused
   LÖVE, three installed editor suites, and all 1,669 active Rust tests.
   One was ignored. Approved public snapshot
@@ -10544,9 +10544,9 @@ The evidence root is
   workflow and documentation exclusions appear in each `source-audit.json`.
   Both passed the offline native build, archives, three installed
   VS Code suites, and stock standalone and fused LÖVE.
-  [Linux](https://github.com/Kyonru/tua-lang/actions/runs/49367985071/job/151932804232)
+  [Linux](https://github.com/Kyonru/tua/actions/runs/49367985071/job/151932804232)
   passed 1,708 Rust tests with three ignored and zero failures.
-  [Windows](https://github.com/Kyonru/tua-lang/actions/runs/49367983843/job/151932801732)
+  [Windows](https://github.com/Kyonru/tua/actions/runs/49367983843/job/151932801732)
   passed 1,669 with one ignored and zero failures. The native runs cover
   installed Run, Restart, Stop and the mapped console. The Windows
   sidebar assertions cover external file changes and unsaved module edits.

@@ -255,7 +255,7 @@ tua test
 
 `check` validates the project, `fmt --check` verifies formatting, and `test`
 executes assertions. One does not replace the others. A complete example is
-available in [`examples/tooling/unit-testing`](https://github.com/Kyonru/tua-lang/tree/main/examples/tooling/unit-testing).
+available in [`examples/tooling/unit-testing`](https://github.com/Kyonru/tua/tree/main/examples/tooling/unit-testing).
 
 ## Output And Runtime Boundaries
 

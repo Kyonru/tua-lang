@@ -4,7 +4,7 @@ icon: lucide/home
 
 # Tua
 
-**Luau tooling for stock LÖVE and LuaJIT.**
+**A modular game development framework and toolchain for Luau, LuaJIT, and LÖVE.**
 
 Write standard Luau in `.tua` or `.luau` files, get editor feedback from the
 upstream Luau type checker, and compile to readable Lua 5.1-compatible source.
@@ -178,10 +178,10 @@ lint rules have separate guides: [Formatter](tooling/formatter.md) and [Linter](
   request and build flows, and where changes belong.
 - [External API And MCP](tooling/external-api-bridge.md) documents the shipped,
   read-only stdio JSON-RPC API and MCP adapter for trusted local tools.
-- [Contributing](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md),
-  [Security](https://github.com/Kyonru/tua-lang/blob/main/SECURITY.md), and
-  [Support](https://github.com/Kyonru/tua-lang/blob/main/SUPPORT.md) document
+- [Contributing](https://github.com/Kyonru/tua/blob/main/CONTRIBUTING.md),
+  [Security](https://github.com/Kyonru/tua/blob/main/SECURITY.md), and
+  [Support](https://github.com/Kyonru/tua/blob/main/SUPPORT.md) document
   project participation, private vulnerability reporting, and help channels.
 
 Source, issues, and releases are available in the
-[Tua GitHub repository](https://github.com/Kyonru/tua-lang).
+[Tua GitHub repository](https://github.com/Kyonru/tua).

@@ -121,7 +121,7 @@ def changelog_notes(changelog: str, version: str) -> str:
             raise ValueError(f"CHANGELOG.md release summary for {version} is empty")
         body = re.sub(r"^#### ", "## ", body, flags=re.MULTILINE)
         body += (
-            f"\n\nSee the [full changelog](https://github.com/Kyonru/tua-lang/"
+            f"\n\nSee the [full changelog](https://github.com/Kyonru/tua/"
             f"blob/v{version}/CHANGELOG.md) for every change in this release."
             "\n\nDownload the CLI archive or platform-specific VS Code extension below. "
             "Checksums are available in `SHA256SUMS`."

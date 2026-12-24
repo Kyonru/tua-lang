@@ -10,7 +10,7 @@ Explore complete dialogue presentations and borrow host adapters for your own ga
 
 ## Try the LÖVE showcase
 
-[Beacon Harbor](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/showcase)
+[Beacon Harbor](https://github.com/Kyonru/tua/tree/main/examples/dialogue/showcase)
 uses the same player for seven presentations: the original cinematic, storybook,
 transmission and subtitle styles, plus mythic, tactics and terminal frames. Lorelei
 character portraits retain their separate slate-and-sage backgrounds.
@@ -60,7 +60,7 @@ announcement waiting slots reject overflow. A restore creates a fresh player and
 stops stale presentation/audio; it does not replay a settled token action.
 
 The checkpoint demonstration is session-local. It is not a crash-safe gameplay
-save: use the [durable-action recipe](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/durable)
+save: use the [durable-action recipe](https://github.com/Kyonru/tua/tree/main/examples/dialogue/durable)
 when dialogue changes persistent inventory or rewards. Host preferences, transcript
 privacy and external effects remain the game's responsibility.
 
@@ -72,22 +72,22 @@ without moving the conversation's selection. Try **O** to move the portrait,
 **L** to change language, then resize the window. The portrait slot changes
 the width available for the full line and its replies.
 
-1. [Panel layout](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
+1. [Panel layout](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/panel_layout.tua)
    reserves space for the terminal rail and portrait. The middle column holds
    the heading, [measured text and choices](../layout.md#measure-wrapped-text)
    and space for the input hint.
-2. [The presenter](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/presenter.tua)
+2. [The presenter](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/presenter.tua)
    draws into the resulting rectangles. The game controls clipping, scroll,
    portrait art, speech tails and which glyphs have appeared.
-3. [Character staging](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/staging_layout.tua)
+3. [Character staging](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/staging_layout.tua)
    anchors the bubble to a speaker or the screen. The
-   [transcript](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/showcase/src/transcript.tua)
+   [transcript](https://github.com/Kyonru/tua/blob/main/examples/dialogue/showcase/src/transcript.tua)
    reuses the same button bounds for drawing and clicks.
 
 ## Draw dialogue manually
 
 If your game already owns the screen layout, start with
-[first-conversation](https://github.com/Kyonru/tua-lang/blob/main/examples/dialogue/first-conversation/src/main.tua).
+[first-conversation](https://github.com/Kyonru/tua/blob/main/examples/dialogue/first-conversation/src/main.tua).
 Its `love.draw` reads a snapshot, prints the line and numbers the replies
 using ordinary LÖVE coordinates. The input handler passes the selected
 option's ID to `player:choose()`. This project uses no Layout helper.
@@ -105,9 +105,9 @@ The [first dialogue tutorial](../../tutorials/first-dialogue.md) walks through b
 
 | Need | Start with |
 | --- | --- |
-| Plain conversations | `snapshot.node.text`, explicit `advance`/`choose`; [basics](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/basics) |
+| Plain conversations | `snapshot.node.text`, explicit `advance`/`choose`; [basics](https://github.com/Kyonru/tua/tree/main/examples/dialogue/basics) |
 | Custom styled text | `presenter.tua`, `font_cache.tua` and `text_layout.tua` for styled runs, portraits and [measured choices](../layout.md#measure-wrapped-text) |
-| Chatter or recorded voice | `audio.tua` plus an injected backend; [focused audio example](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/audio) |
+| Chatter or recorded voice | `audio.tua` plus an injected backend; [focused audio example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/audio) |
 | Non-pausing messages | A separate player; optionally borrow the bounded host queue |
 | Headless testing | `controller.tua` with fake backends, executed by `tests/controller.lua` |
 

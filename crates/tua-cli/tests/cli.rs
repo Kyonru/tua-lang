@@ -352,10 +352,14 @@ fn actions_init_adds_a_reviewable_workflow_without_overwriting_it() {
     assert!(!workflow.contains("@TUA_VERSION@"));
     assert!(workflow.contains(&format!("version=\"{}\"", env!("CARGO_PKG_VERSION"))));
     assert!(workflow.contains("tua-${version}-x86_64-unknown-linux-gnu.tar.gz"));
-    assert!(workflow.contains("releases/download/v${version}"));
+    assert!(workflow.contains("https://github.com/Kyonru/tua/releases/download/v${version}"));
     assert!(workflow.contains("sha256sum --check \"$archive.sha256\""));
     assert!(workflow.contains("gh attestation verify"));
-    assert!(workflow.contains("--signer-workflow Kyonru/tua-lang/.github/workflows/release.yml"));
+    assert!(workflow.contains(r#"source_repo="Kyonru/tua""#));
+    assert!(workflow.contains(r#"if [[ "$version" == "1.0.0" ]]; then"#));
+    assert!(workflow.contains(r#"source_repo="Kyonru/tua-lang""#));
+    assert!(workflow.contains(r#"--repo "$source_repo""#));
+    assert!(workflow.contains(r#"--signer-workflow "$source_repo/.github/workflows/release.yml""#));
     assert!(!workflow.contains("--source-ref"));
     assert!(workflow.contains("test \"$(\"$cli\" --version)\" = \"tua ${version}\""));
     assert!(workflow.contains("tua package --target love"));

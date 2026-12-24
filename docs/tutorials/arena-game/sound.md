@@ -35,7 +35,7 @@ The example's asset README contains their CC0 notice and provenance.
 
 ## Start from chapter 3
 
-Use [the complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/04-sound)
+Use [the complete checkpoint](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/04-sound)
 or add these pieces to your previous version:
 
 | File | Owns |

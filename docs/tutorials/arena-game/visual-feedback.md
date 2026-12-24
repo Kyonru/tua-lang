@@ -28,7 +28,7 @@ The status line reports loading progress, ready/off, or normal-sprite fallback.
 **F** disables all visual hit feedback. Reduced motion (**M**) removes recoil and
 shake but retains the brief flash/ring. Neither setting changes damage.
 
-Use [the complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/05-visual-feedback)
+Use [the complete checkpoint](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/05-visual-feedback)
 or add `hit-shader.tua` and `shaders/` to chapter 4. Combat now records the most
 recent hit entity ID; `main.tua` applies the existing impact decay only when drawing
 that live enemy. A dead enemy is gone from the query, so it receives no flash.

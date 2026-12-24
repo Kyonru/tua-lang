@@ -1,10 +1,10 @@
 [project]
-repo_url = "https://github.com/Kyonru/tua-lang"
-repo_name = "Kyonru/tua-lang"
+repo_url = "https://github.com/Kyonru/tua"
+repo_name = "Kyonru/tua"
 site_name = "Tua"
-site_description = "Luau tooling for stock LÖVE and LuaJIT."
+site_description = "A modular game development framework and toolchain for Luau, LuaJIT, and LÖVE."
 site_author = "Kyonru"
-site_url = "https://kyonru.github.io/tua-lang"
+site_url = "https://kyonru.github.io/tua"
 draft_docs = "/plans/"
 
 copyright = """
@@ -265,7 +265,7 @@ toggle.name = "Switch to light mode"
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
-link = "https://github.com/Kyonru/tua-lang"
+link = "https://github.com/Kyonru/tua"
 
 [project.markdown_extensions.admonition]
 [project.markdown_extensions.attr_list]

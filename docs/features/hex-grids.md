@@ -622,6 +622,6 @@ tua build
 love build
 ```
 
-The [feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/hex.tua)
+The [feature tour](https://github.com/Kyonru/tua/blob/main/examples/features/src/hex.tua)
 builds a layout, picks the cell under a point, marks a range, checks sight,
 keys a river edge and finds a route.

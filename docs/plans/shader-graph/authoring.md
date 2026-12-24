@@ -446,7 +446,7 @@ buffer and searches a virtualized graph in two splits. See the
 ## M8 · Qualify the installed workflow
 
 **Verified on macOS arm64 with the VSIX from `5a87806e`.** The
-[M8 qualification record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/shader-graph/m8.md)
+[M8 qualification record](https://github.com/Kyonru/tua/blob/main/benchmarks/shader-graph/m8.md)
 includes the hashes, host versions, split-view measurements, startup
 limitation and rendered results. All 275 in-scope inventory rows have
 evidence. Eight Later rows were deferred at that revision. Repeat the installed checks
@@ -689,7 +689,7 @@ References include [Godot's varying management][godot-varyings] and
 
 #### Remaining M13 work
 
-Use [stage-link.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/stage-link.glsl)
+Use [stage-link.glsl](https://github.com/Kyonru/tua/blob/main/examples/features/src/assets/stage-link.glsl)
 for the first interaction in each milestone. Start with the unmodified file,
 connect `gradient` to `band` and reopen the saved shader without a layout file.
 The named wire should still identify its producer and destination.

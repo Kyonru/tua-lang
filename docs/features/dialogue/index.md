@@ -147,10 +147,10 @@ lua main.lua
 ```
 
 The output shows `Ready?`, the two choice IDs and labels, then `Goodbye.`.
-The [runnable example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/basics)
+The [runnable example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/basics)
 also demonstrates loops, shared characters and both event clocks. To split a
 conversation across files, see [qualified targets](syntax/flow.md#connect-dialogue-files)
-and the [linked dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/project).
+and the [linked dialogue example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/project).
 
 ## Build and import a script
 
@@ -201,10 +201,10 @@ unsupported syntax prevent output. Generated internal node IDs use an `@` prefix
 that authored identifiers cannot use. The shared parser serves project checking and build/watch emission; it does not
 execute dialogue text.
 
-See the [dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/basics)
+See the [dialogue example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/basics)
 for the structured host and frontend development harness. The format is Tua-owned;
 compatibility with Love-Dialogue `.ld` files is not implied.
 
 **Feature tour.** The tour creates a typed dialogue player for headless use. Open
-[`dialogue.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/dialogue.tua).
+[`dialogue.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/dialogue.tua).
 See the [build and run instructions](../../getting-started/examples.md#examplesfeatures).

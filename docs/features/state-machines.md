@@ -96,7 +96,7 @@ or a callback key such as `onenterred` returns to the source event or state
 string from which Tua derived it.
 
 **Feature tour.** The tour declares events, callbacks and a checked state machine. Open
-[`state_machine.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/state_machine.tua).
+[`state_machine.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/state_machine.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ## Preview The Graph

@@ -96,7 +96,7 @@ against the reference approaches before committing to optimizations.
 - [ ] Extend native host qualification to the remaining release platforms
   through the normal CI and release workflows.
 
-The prototype includes a [matched collision benchmark](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/collision.lua).
+The prototype includes a [matched collision benchmark](https://github.com/Kyonru/tua/blob/main/benchmarks/collision.lua).
 It exercises 1,000 independent lanes with 2,000 colliders and compares
 game-controlled sweeps, rectangle queries and segment queries against
 Bump.lua 3.1.7 at revision

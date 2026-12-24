@@ -86,7 +86,7 @@ function releasedChangelog(contents, currentVersion, nextVersion, date) {
   }
 
   const currentLink =
-    `[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v${currentVersion}...HEAD`;
+    `[Unreleased]: https://github.com/Kyonru/tua/compare/v${currentVersion}...HEAD`;
   if (!contents.includes(currentLink)) {
     throw new Error(`CHANGELOG.md [Unreleased] link must start at v${currentVersion}`);
   }
@@ -98,8 +98,8 @@ function releasedChangelog(contents, currentVersion, nextVersion, date) {
 
   return released.replace(
     currentLink,
-    `[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v${nextVersion}...HEAD\n` +
-      `[${nextVersion}]: https://github.com/Kyonru/tua-lang/compare/` +
+    `[Unreleased]: https://github.com/Kyonru/tua/compare/v${nextVersion}...HEAD\n` +
+      `[${nextVersion}]: https://github.com/Kyonru/tua/compare/` +
       `v${currentVersion}...v${nextVersion}`,
   );
 }
@@ -125,10 +125,10 @@ function assertPreparedRelease(changelog, releaseDocs, version) {
   if (!/^### Release summary\s*$/m.test(section)) {
     throw new Error(`CHANGELOG.md ${version} needs a release summary`);
   }
-  const unreleasedLink = `[Unreleased]: https://github.com/Kyonru/tua-lang/compare/v${version}...HEAD`;
+  const unreleasedLink = `[Unreleased]: https://github.com/Kyonru/tua/compare/v${version}...HEAD`;
   const versionLink = changelog.split("\n").find(line => line.startsWith(`[${version}]: `));
   if (!changelog.includes(unreleasedLink) ||
-      !versionLink?.startsWith(`[${version}]: https://github.com/Kyonru/tua-lang/compare/v`) ||
+      !versionLink?.startsWith(`[${version}]: https://github.com/Kyonru/tua/compare/v`) ||
       !versionLink.endsWith(`...v${version}`)) {
     throw new Error(`CHANGELOG.md ${version} comparison links are incomplete`);
   }

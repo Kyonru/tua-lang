@@ -126,6 +126,6 @@ Protocol traces can help: temporarily set `tua.trace.server` to `messages` or
 `verbose` and `tua.log.verbosity` to `debug` or `trace`. Turn verbose tracing off
 again before comparing normal typing performance.
 
-Use the repository's [support and bug-report guidance](https://github.com/Kyonru/tua-lang/blob/main/SUPPORT.md).
+Use the repository's [support and bug-report guidance](https://github.com/Kyonru/tua/blob/main/SUPPORT.md).
 Report suspected security vulnerabilities through the private process in
-[SECURITY.md](https://github.com/Kyonru/tua-lang/blob/main/SECURITY.md).
+[SECURITY.md](https://github.com/Kyonru/tua/blob/main/SECURITY.md).

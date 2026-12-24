@@ -189,7 +189,7 @@ compiler errors.
 A file with outgoing links emits schema 11 using canonical runtime module keys.
 The player loads and validates linked modules when created, including cycles,
 and keeps one conversation state as it follows targets. No scripts or handlers
-execute during compiler or editor analysis. See the [linked dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/project)
+execute during compiler or editor analysis. See the [linked dialogue example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/project)
 and [player behavior](../player.md#linked-dialogue-documents).
 
 ## Choice conditions and reasons {#choice-conditions-and-reasons}

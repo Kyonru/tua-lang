@@ -109,7 +109,7 @@ source back to the original included file and line.
 `ShaderScan` is a built-in module: using it in Tua adds its runtime to the
 project build. The implementation is independent and follows the feature ideas
 of the [MIT-licensed LÖVE ShaderScan project](https://github.com/idbrii/love-shaderscan).
-The [feature-tour example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/shaders.tua)
+The [feature-tour example](https://github.com/Kyonru/tua/blob/main/examples/features/src/shaders.tua)
 shows the loading, update, and drawing flow with a bundled shader asset.
 The scanner and its `s` collection keep their method and `Shader` lookup types
 when exported from a Tua module. A lookup can be `nil` before its first
@@ -198,7 +198,7 @@ names are rejected when the list is submitted.
 
 For a complete loading screen with progress, error display, retry, and a
 transition into gameplay, see
-[`examples/features/src/shader_preload.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/shader_preload.tua).
+[`examples/features/src/shader_preload.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/shader_preload.tua).
 Wire it into a LÖVE entry point like this:
 
 ```tua

@@ -98,7 +98,7 @@ For a fixed-rate game, pass edges to the [FixedStep input buffer](fixed-step.md#
 
 **Feature tour.** The tour shows named bindings and a manually forwarded wheel event.
 Open
-[`input.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/input.tua).
+[`input.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/input.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ```mermaid
@@ -239,7 +239,7 @@ same two flags. Keep a separate event queue if order or counts matter.
 While one binding holds an action down, pressing a second binding for that
 action does not trigger another press. Forwarding updates directional pairs too.
 
-See the [fixed-step example](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/fixed-step/src/main.tua)
+See the [fixed-step example](https://github.com/Kyonru/tua/blob/main/examples/framework/fixed-step/src/main.tua)
 for a jump that survives a frame with no simulation ticks.
 
 ## Controls And Pairs

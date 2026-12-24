@@ -171,7 +171,7 @@ to 65535, with a minimum of one for weights and zero for pixel values.
 
 ### Diagnose a narrow card
 
-Open the [layout playground](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/layout-playground).
+Open the [layout playground](https://github.com/Kyonru/tua/tree/main/examples/framework/layout-playground).
 Press **D** to hide its guides and pick **Pine Ridge**. The selected
 `destination` box needs at least 260 px. The card leaves 196 px after
 padding, the image and the gap. **Width +64 px** shows the shortfall.
@@ -252,8 +252,8 @@ frame to compare positions and sizes. A visible text effect or custom draw
 outside a box can still escape geometry checks.
 
 To add cases to a project, copy the
-[case list](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/layout-preview.json)
-and [scenario](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/tests/layout-preview.lua)
+[case list](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/tests/layout-preview.json)
+and [scenario](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/tests/layout-preview.lua)
 into `tests/`, outside the game source. Provide 2–8 entries with unique
 lowercase IDs, dimensions from 64 to 2048, a locale and a scale from 0.5 to 4.
 The Lua function receives the case and a loader for the emitted main module.
@@ -271,7 +271,7 @@ first capture in this editor session. The same panel updates in place.
 Follow a changed case to see each affected box’s path, bounds and overflow
 before and after the change. Switching comparison projects or reloading
 the editor resets the baseline. For persistent evidence, use
-the [Moonpost regression workflow](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/README.md#check-layout-regressions).
+the [Moonpost regression workflow](https://github.com/Kyonru/tua/blob/main/examples/framework/moonpost/README.md#check-layout-regressions).
 Compare on the same host, LÖVE version, fonts and renderer. Pixel changes
 can come from rendering differences even when all bounds match.
 
@@ -288,7 +288,7 @@ boxes. Higher values win. For repeated instances, provide a short `label` in the
 entry, for example `{ label = "Player 2" }`. The source variable stays first.
 Labels longer than 96 bytes are ignored. The default order is zero. Reuse the same rectangles
 for drawing and update them as the game moves. See the
-[playground's destination view](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/layout-playground/src/main.tua).
+[playground's destination view](https://github.com/Kyonru/tua/blob/main/examples/framework/layout-playground/src/main.tua).
 Arbitrary drawing transforms and shader effects are invisible to the picker.
 
 The editor samples up to 16 roots, 80 visible rows and 24 levels, with a

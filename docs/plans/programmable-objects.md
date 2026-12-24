@@ -79,7 +79,7 @@ a reload. The emitted project omits Scene3D, Motion and native Physics.
 
 ### Crate measurements
 
-The [benchmark](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/tests/benchmark.lua)
+The [benchmark](https://github.com/Kyonru/tua/blob/main/examples/framework/prefabs/tests/benchmark.lua)
 compares the same collider dimensions, positions, stencil font and camera path.
 Manual cleanup uses a reverse removal loop. Individual scopes check liveness
 for every object. The batch shares a single cleanup function and keeps a

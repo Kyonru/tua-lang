@@ -16,20 +16,20 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 
 ## Example catalog
 
-Browse the [complete source catalog](https://github.com/Kyonru/tua-lang/tree/main/examples).
+Browse the [complete source catalog](https://github.com/Kyonru/tua/tree/main/examples).
 Projects are grouped by the workflow they teach.
 
 | Folder under `examples/` | What you will find |
 | --- | --- |
-| [`framework/`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework) | Starter, plain Lua helpers, screens, resources, timers, fixed-step, collision, physics, [motion and IK](../features/motion/index.md), [prefabs](../features/levels/prefabs.md), [inventory layout](../features/layout.md#scroll-an-inventory), [card hands and radial menus](../features/layout.md#fan-out-a-hand-of-cards) and pause/input examples. |
-| [`games/`](https://github.com/Kyonru/tua-lang/tree/main/examples/games) | Beacon Run, Starfall, the Love Tua bullet hell, Hex Scout and Grid Tactics. |
-| [`love/`](https://github.com/Kyonru/tua-lang/tree/main/examples/love) | Minimal and mixed Lua projects, saves, audio, authored levels and virtual resolution. |
-| [`3d/`](https://github.com/Kyonru/tua-lang/tree/main/examples/3d) | Experimental rendering, models, animation, movement, courtyard tutorial and playable 3D games. |
-| [`dialogue/`](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue) | Focused conversations, localization, actions, rich text, audio and the complete showcase. |
-| [`tooling/`](https://github.com/Kyonru/tua-lang/tree/main/examples/tooling) | Logging, project configuration, unit tests and intentional lint diagnostics. |
-| [`features/`](https://github.com/Kyonru/tua-lang/tree/main/examples/features) | The buildable language and game-helper tour. |
-| [`tutorials/`](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials) | The arena game checkpoints, playable character and enemy wave. |
-| [`type-libraries/`](https://github.com/Kyonru/tua-lang/tree/main/examples/type-libraries) | Copyable declaration subsets for existing Lua libraries. |
+| [`framework/`](https://github.com/Kyonru/tua/tree/main/examples/framework) | Starter, plain Lua helpers, screens, resources, timers, fixed-step, collision, physics, [motion and IK](../features/motion/index.md), [prefabs](../features/levels/prefabs.md), [inventory layout](../features/layout.md#scroll-an-inventory), [card hands and radial menus](../features/layout.md#fan-out-a-hand-of-cards) and pause/input examples. |
+| [`games/`](https://github.com/Kyonru/tua/tree/main/examples/games) | Beacon Run, Starfall, the Love Tua bullet hell, Hex Scout and Grid Tactics. |
+| [`love/`](https://github.com/Kyonru/tua/tree/main/examples/love) | Minimal and mixed Lua projects, saves, audio, authored levels and virtual resolution. |
+| [`3d/`](https://github.com/Kyonru/tua/tree/main/examples/3d) | Experimental rendering, models, animation, movement, courtyard tutorial and playable 3D games. |
+| [`dialogue/`](https://github.com/Kyonru/tua/tree/main/examples/dialogue) | Focused conversations, localization, actions, rich text, audio and the complete showcase. |
+| [`tooling/`](https://github.com/Kyonru/tua/tree/main/examples/tooling) | Logging, project configuration, unit tests and intentional lint diagnostics. |
+| [`features/`](https://github.com/Kyonru/tua/tree/main/examples/features) | The buildable language and game-helper tour. |
+| [`tutorials/`](https://github.com/Kyonru/tua/tree/main/examples/tutorials) | The arena game checkpoints, playable character and enemy wave. |
+| [`type-libraries/`](https://github.com/Kyonru/tua/tree/main/examples/type-libraries) | Copyable declaration subsets for existing Lua libraries. |
 
 Start with `framework/starter` for a minimal game, `love/love-minimal` for
 basic build and run, or [Beacon Run](#beacon-run) to see the systems working
@@ -68,13 +68,13 @@ flowchart TD
 
 | Source | What to learn |
 | --- | --- |
-| [`flow.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/flow.tua) | [Screens](../features/screens.md) own visits and loading transitions. |
-| [`library.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/library.tua) | [Assets](../features/resources.md) share and preload resources. |
-| [`level.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/level.tua) | [FixedStep](../features/fixed-step.md) drives gameplay at 120 Hz, with [timers](../features/timers.md) for waves and cooldowns. |
-| [`deck.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/deck.tua) | Draws the deck, actors, gate indicators and HUD with ordinary LÖVE graphics primitives. |
-| [`screenprint.glsl`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/assets/shaders/screenprint.glsl) | A [post-processing shader](../tooling/shaders.md) applies a vivid comic-print grade and selective halftone shading to the complete frame. |
-| [`profile.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/profile.tua) | A versioned [save contract](../features/save-contracts.md) stores progress. |
-| [`briefing.tdialogue`](https://github.com/Kyonru/tua-lang/blob/main/examples/games/beacon-run/src/briefing.tdialogue) | An authored [dialogue](../features/dialogue/index.md) branches by player choice. |
+| [`flow.tua`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/flow.tua) | [Screens](../features/screens.md) own visits and loading transitions. |
+| [`library.tua`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/library.tua) | [Assets](../features/resources.md) share and preload resources. |
+| [`level.tua`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/level.tua) | [FixedStep](../features/fixed-step.md) drives gameplay at 120 Hz, with [timers](../features/timers.md) for waves and cooldowns. |
+| [`deck.tua`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/deck.tua) | Draws the deck, actors, gate indicators and HUD with ordinary LÖVE graphics primitives. |
+| [`screenprint.glsl`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/assets/shaders/screenprint.glsl) | A [post-processing shader](../tooling/shaders.md) applies a vivid comic-print grade and selective halftone shading to the complete frame. |
+| [`profile.tua`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/profile.tua) | A versioned [save contract](../features/save-contracts.md) stores progress. |
+| [`briefing.tdialogue`](https://github.com/Kyonru/tua/blob/main/examples/games/beacon-run/src/briefing.tdialogue) | An authored [dialogue](../features/dialogue/index.md) branches by player choice. |
 
 Every level visit closes its timers, active audio and asset scope before
 the next visit starts. The pause screen stops gameplay updates while keeping
@@ -102,9 +102,9 @@ See [Packaging Games](../tooling/packaging.md) for standalone builds.
 
 ### Start smaller
 
-Copy [`examples/framework/starter`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/starter)
+Copy [`examples/framework/starter`](https://github.com/Kyonru/tua/tree/main/examples/framework/starter)
 to start with [named controls](../features/input.md) and [fixed-step movement](../features/fixed-step.md), or try
-[`examples/framework/framework-lua`](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/framework-lua)
+[`examples/framework/framework-lua`](https://github.com/Kyonru/tua/tree/main/examples/framework/framework-lua)
 to use the same lifecycle helpers from ordinary Lua.
 
 ### Qualification
@@ -143,7 +143,7 @@ The tour's `coverage.json` maps each documentation **Features** guide to a
 their imports from `src/main.tua`; `make build-features` compiles the sources.
 Both run in repository CI.
 
-The [feature file index](https://github.com/Kyonru/tua-lang/blob/main/examples/features/README.md)
+The [feature file index](https://github.com/Kyonru/tua/blob/main/examples/features/README.md)
 lists the language, game-helper, and Lua interop examples.
 
 Try the [Shader Graph guide](../features/shader-graph/index.md) to edit a runnable wave effect,

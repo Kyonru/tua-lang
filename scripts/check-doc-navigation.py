@@ -111,7 +111,7 @@ def check_example_links():
     # Resolve source links against the checkout so moved examples are caught
     # before GitHub Pages publishes links to main.
     pattern = re.compile(
-        r"https://github\.com/Kyonru/tua-lang/(?:blob|tree)/main/"
+        r"https://github\.com/Kyonru/tua/(?:blob|tree)/main/"
         r"(examples(?:/[^\s)#?>]*)?)(?=[\s)#?>]|$)"
     )
     count = 0

@@ -22,7 +22,7 @@ use ship with your game.
 
 [![A brass arm, a turquoise hose and a hanging lamp meet at the targeting ring in Soundings](../../assets/examples/motion-workshop.png)](../../assets/examples/motion-workshop.png)
 
-Run the [motion workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/motion)
+Run the [motion workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/motion)
 from its directory.
 
 ```sh
@@ -34,7 +34,7 @@ Watch the automatic sweep, then move the pointer. The ring marks your request.
 Click or press **Space** to tug the arm. Move beyond its reach to see where
 the wrist stops. Press **Esc** to quit.
 
-Follow one tick in [main.tua](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/motion/src/main.tua).
+Follow one tick in [main.tua](https://github.com/Kyonru/tua/blob/main/examples/framework/motion/src/main.tua).
 
 1. **`Motion.spring2`** moves the aim point toward the ring. An impulse gives it an upward kick.
 2. **Two-bone IK** bends the brass arm toward that point.
@@ -45,5 +45,5 @@ The last two steps use the wrist's solved position. Attaching the cable to
 the pointer would pull it away from the arm whenever the pointer went out of reach.
 
 For a shorter, graphics-free version, open the
-[feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/motion.tua).
+[feature tour](https://github.com/Kyonru/tua/blob/main/examples/features/src/motion.tua).
 See the [API reference](reference.md) for signatures, defaults and limits.

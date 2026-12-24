@@ -2,33 +2,33 @@
 
 <img src="docs/assets/icon.png" alt="Tua logo" width="72" align="right">
 
-**Luau tooling and an optional game framework for LÖVE and LuaJIT.**
+**A modular game development framework and toolchain for Luau, LuaJIT, and LÖVE.**
 
-[Documentation](https://kyonru.github.io/tua-lang/) ·
-[Download](https://github.com/Kyonru/tua-lang/releases/latest) ·
+[Documentation](https://kyonru.github.io/tua/) ·
+[Download](https://github.com/Kyonru/tua/releases/latest) ·
 [VS Code](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua) ·
 [Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua)
 
-Tua brings type-checked [Luau](https://luau.org/) to games built with
-[LÖVE](https://love2d.org/) and applications running on LuaJIT. Write ordinary
-Luau in `.tua` or `.luau` files, get compiler-backed editor assistance, and
-build readable, Lua 5.1-compatible code that runs on the existing Lua runtime.
+Build a [LÖVE](https://love2d.org/) game in standard [Luau](https://luau.org/)
+or add types to an existing Lua project one file at a time. Tua checks
+`.tua` and `.luau` files and compiles them to readable, Lua 5.1-compatible
+code that runs alongside your existing Lua modules on LuaJIT.
 
-Use Tua for a new game or adopt it gradually in an existing Lua project.
-It includes a compiler, CLI, language server, visual editor tools, and
-optional game systems that work with ordinary LÖVE callbacks and libraries.
+Choose the systems your game needs, from input and collision to dialogue
+and UI layout. Each works with ordinary LÖVE callbacks. You can also use
+the compiler, CLI, and editor tools on their own.
 
 ![Tua game workspace with source editing, project commands and asset navigation](docs/assets/editor/workspace.png)
 
 ## What can you do with Tua?
 
-| | |
+| Task | What Tua provides |
 | --- | --- |
 | **Write typed game code** | Standard Luau syntax, type inference, generics and LÖVE-aware completion. |
 | **Build games** | Compose scenes, timers, assets, fixed-step simulation, input, audio, ECS and other optional helpers. |
 | **Author content visually** | Edit shader graphs and branching dialogue, preview sprites, explore audio and manage localization. |
 | **Run and debug** | Launch and restart LÖVE, hot reload, inspect live game systems, profile and navigate runtime errors back to source. |
-| **Ship** | Format, lint, test, compile and package games for distribution. |
+| **Test and ship** | Run unit tests, replay gameplay scenarios in LÖVE and package games for distribution. |
 
 ## Get started
 
@@ -40,7 +40,7 @@ optional game systems that work with ordinary LÖVE callbacks and libraries.
 
 The extension bundles the matching Tua binary. For terminal workflows, download
 the standalone CLI for macOS (Apple silicon or Intel), Linux x64 or Windows x64
-from [GitHub Releases](https://github.com/Kyonru/tua-lang/releases).
+from [GitHub Releases](https://github.com/Kyonru/tua/releases).
 
 See the [installation guide](docs/getting-started/installation.md), [quickstart](docs/getting-started/quickstart.md)
 and [Luau learning guide](docs/getting-started/learn.md).

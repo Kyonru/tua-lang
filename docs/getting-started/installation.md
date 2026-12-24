@@ -15,7 +15,7 @@ Install Tua from one of these channels:
 
 - [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua)
 - [Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua)
-- [GitHub release VSIX packages](https://github.com/Kyonru/tua-lang/releases)
+- [GitHub release VSIX packages](https://github.com/Kyonru/tua/releases)
 
 The extension requires VS Code 1.94 or newer. Each published platform package
 contains the matching `tua` server binary and uses it automatically without
@@ -55,7 +55,7 @@ with [Debugging](../tooling/debugging/index.md) after installing the Tua extensi
 ### Install A VSIX Manually
 
 Download the VSIX matching your operating system and architecture from
-[GitHub Releases](https://github.com/Kyonru/tua-lang/releases). In VS Code, open
+[GitHub Releases](https://github.com/Kyonru/tua/releases). In VS Code, open
 the Extensions view, choose **Install from VSIX...**, and select the downloaded
 file.
 
@@ -75,7 +75,7 @@ development binary instead, run **Tua: Select Server** or set
 Tagged releases also provide standalone `tua` server/CLI archives for Linux
 x64, Windows x64, macOS Intel, and macOS Apple silicon. Choose the archive for
 your operating system and architecture from
-[GitHub Releases](https://github.com/Kyonru/tua-lang/releases), verify its
+[GitHub Releases](https://github.com/Kyonru/tua/releases), verify its
 checksum, and place the `tua` executable on `PATH`.
 
 Use the standalone CLI when you want Tua in a terminal, build script, or editor
@@ -126,4 +126,4 @@ library, or extra analyzer installation.
 Use `target/release/tua` for the CLI or select it as the VS Code server.
 
 Repository contributors should use the setup and verification workflows in
-[CONTRIBUTING.md](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/Kyonru/tua/blob/main/CONTRIBUTING.md).

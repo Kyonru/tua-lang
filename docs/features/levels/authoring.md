@@ -317,7 +317,7 @@ for example `../src/generated/island/preview.png`.
 The preview is copied into the build with the rest of the generated folder.
 The island's 704 × 704 preview takes about 160 KB.
 
-The [island example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/scene3d-island)
+The [island example](https://github.com/Kyonru/tua/tree/main/examples/3d/scene3d-island)
 keeps its height map, ground colors, terraces and water in
 `maps/island.json`, and its trees, rocks, buildings and characters in
 `maps/island.ldtk`, over this preview. The same LDtk level's Terrain layer

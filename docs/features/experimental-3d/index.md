@@ -73,7 +73,7 @@ collider and a billboard submitted each time a camera draws. An overhead map
 then sees the same enemy without advancing its simulation a second time.
 
 **Feature tour.** The tour picks a placed box from above without opening a window. Open
-[`box_picking.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/box_picking.tua).
+[`box_picking.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/box_picking.tua).
 See the [build and run instructions](../../getting-started/examples.md#examplesfeatures).
 
 ## Choose a guide

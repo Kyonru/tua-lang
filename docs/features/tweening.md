@@ -120,7 +120,7 @@ animations twice.
 `Tween.remove(t)` and `t:stop()` both stop a tween early.
 
 For a runnable pause menu with separate input routing and a native scenario,
-see [pause-input](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/pause-input).
+see [pause-input](https://github.com/Kyonru/tua/tree/main/examples/framework/pause-input).
 Poll input while paused to keep press/release edges current; gate gameplay
 updates separately from UI updates.
 
@@ -183,5 +183,5 @@ different name.
 
 **Feature tour.** The tour animates banner position and alpha with a delay and easing
 curve. Open
-[`tweening.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/tweening.tua).
+[`tweening.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/tweening.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).

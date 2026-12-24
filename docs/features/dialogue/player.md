@@ -196,7 +196,7 @@ separate commands. The core does not assume that unfinished external work can be
 stopped, rolled back, or treated as successful.
 
 The copyable typed host policy in
-[`examples/dialogue/actions`](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/actions)
+[`examples/dialogue/actions`](https://github.com/Kyonru/tua/tree/main/examples/dialogue/actions)
 uses existing player and handle APIs. It introduces no new runtime method or
 `.tdialogue` syntax. Its behavior is:
 

@@ -1353,7 +1353,7 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
     const issueBody = decodeURIComponent(issueUrl.split("body=")[1] || "");
 
     assert(
-      issueUrl.startsWith("https://github.com/Kyonru/tua-lang/issues/new?body="),
+      issueUrl.startsWith("https://github.com/Kyonru/tua/issues/new?body="),
       "report issue should open the project issue URL",
     );
     assert(

@@ -29,8 +29,8 @@ Both helpers are bundled only when referenced.
 
 | Example | What you can play |
 | --- | --- |
-| [Collision workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/collision) | Slide along walls, shoot an ECS target, jump onto a moving platform and ride a lift through a sensor. |
-| [Physics workshop](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/physics) | Falling and bouncing balls, a trigger and a pendulum that switches between a rigid joint and a physical spring with **S**. |
+| [Collision workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/collision) | Slide along walls, shoot an ECS target, jump onto a moving platform and ride a lift through a sensor. |
+| [Physics workshop](https://github.com/Kyonru/tua/tree/main/examples/framework/physics) | Falling and bouncing balls, a trigger and a pendulum that switches between a rigid joint and a physical spring with **S**. |
 
 Run either example from its project directory.
 

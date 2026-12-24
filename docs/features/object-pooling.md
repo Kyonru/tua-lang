@@ -143,7 +143,7 @@ small and deterministic. If resetting fails, the object remains active instead
 of entering the available stack in a partially reset state.
 
 **Feature tour.** The tour acquires and releases typed bullets. Open
-[`object_pool.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/object_pool.tua).
+[`object_pool.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/object_pool.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ## Lifecycle API

@@ -111,7 +111,7 @@ Use an object pool for short-lived effect payloads produced by the tree. Acquire
 an effect when an action requests it, attach it to an ECS entity, then destroy
 that entity and release the payload when its lifetime ends. Do not pool numeric
 entity IDs or create a tree or runner in `love.update`. The complete,
-[runnable ECS and pool example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/behavior_tree_ecs.tua)
+[runnable ECS and pool example](https://github.com/Kyonru/tua/blob/main/examples/features/src/behavior_tree_ecs.tua)
 shows effect release, a prewarmed pool, and headless updates. ECS schemas can
 name local type aliases: the example checks both the actor and runner without
 `any`.
@@ -145,7 +145,7 @@ collapse choices survive refreshes. Drag empty space to pan, and pinch or use
 Control/Command + wheel to zoom. Zoom and Fit buttons are also available.
 The visible preview follows edits; hidden previews refresh when reopened.
 
-Try the [feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/behavior_tree.tua)
+Try the [feature example](https://github.com/Kyonru/tua/blob/main/examples/features/src/behavior_tree.tua)
 for a complete tree.
 
 The preview reads source only; it never runs game code. Nodes supplied by a

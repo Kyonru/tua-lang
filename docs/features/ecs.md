@@ -127,7 +127,7 @@ Unrelated strings and shadowed ECS modules do not count as type references.
 Typing `ECS component` also offers a complete starter snippet.
 
 **Feature tour.** The tour defines components, spawns entities and updates a query. Open
-[`ecs.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/ecs.tua).
+[`ecs.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/ecs.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ## ECS Explorer

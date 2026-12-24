@@ -34,7 +34,7 @@ collision with scenery. The simple scene keeps these decisions visible.
 
 ## Start from chapter 2
 
-Use [the complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/03-enemy-decisions)
+Use [the complete checkpoint](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/03-enemy-decisions)
 or extend your chapter 2 files:
 
 | File | Change |

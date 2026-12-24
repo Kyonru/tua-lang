@@ -77,8 +77,8 @@ shader stage.
 
 ## Edit a shader in Shader Graph
 
-Try the runnable wave example from [examples/features](https://github.com/Kyonru/tua-lang/tree/main/examples/features).
-Its [wave.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/wave.glsl)
+Try the runnable wave example from [examples/features](https://github.com/Kyonru/tua/tree/main/examples/features).
+Its [wave.glsl](https://github.com/Kyonru/tua/blob/main/examples/features/src/assets/wave.glsl)
 shader shifts the horizontal texture coordinate with a sine wave.
 
 ### 1. Open the example
@@ -238,4 +238,4 @@ editor for arbitrary GLSL and control flow.
 | Understand preset behavior, masks, distortion or color math | [Nodes and presets](nodes.md) |
 | Load a shader, validate it or hot reload it in the game | [Shaders](../../tooling/shaders.md) |
 
-For more runnable effects, see the [feature tour shader examples](https://github.com/Kyonru/tua-lang/blob/main/examples/features/README.md).
+For more runnable effects, see the [feature tour shader examples](https://github.com/Kyonru/tua/blob/main/examples/features/README.md).

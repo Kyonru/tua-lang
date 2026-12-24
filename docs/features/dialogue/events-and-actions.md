@@ -82,7 +82,7 @@ schemas remain supported. Programmatic schema-4 documents use `id` on event
 records and require `documentId`; `source` is optional and, when supplied, must
 contain only positive integer `line` and `column` fields. Duplicate IDs are rejected
 before playback. See the runnable
-[event identity example](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/event-identity).
+[event identity example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/event-identity).
 
 ### Declare typed notification payloads
 
@@ -187,7 +187,7 @@ Earlier schemas still work. Programmatic events in such documents use
 `{kind = "reward", name = "reward", id = "victory.reward", anchor = "shown", delay = 0,
 payload = {coins = 10, item = {id = "shell"}}}` and set the document's `events` to the
 registry. Unknown events and invalid payloads fail during player construction.
-See the complete [typed events example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/events)
+See the complete [typed events example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/events)
 for multiple event types, legacy notifications, re-exports and context composition.
 
 ### Choose the right timing anchor
@@ -288,7 +288,7 @@ need the lifecycle guard shown above if handlers can change playback.
 
 Use an action when host code must return an outcome before dialogue continues.
 Timed events remain notifications; `update()` never invokes an action handler.
-The runnable [dialogue-actions example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/actions)
+The runnable [dialogue-actions example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/actions)
 includes standalone actions and composition with context and typed events.
 
 Declare `actions.tua`:

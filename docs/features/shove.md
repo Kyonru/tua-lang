@@ -12,7 +12,7 @@ notice accompany it.
 
 ## Draw at a fixed logical resolution
 
-Run `tua dev` in [examples/love/shove](https://github.com/Kyonru/tua-lang/tree/main/examples/love/shove). Resize the window and move the pointer over
+Run `tua dev` in [examples/love/shove](https://github.com/Kyonru/tua/tree/main/examples/love/shove). Resize the window and move the pointer over
 the letterbox bars. The marker follows the pointer only inside the viewport.
 The HUD is drawn on its own layer.
 
@@ -105,5 +105,5 @@ the gain for a scene with expensive pixel shaders.
 
 **Feature tour.** The tour converts a window pointer to virtual viewport coordinates.
 Open
-[`virtual_viewport.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/virtual_viewport.tua).
+[`virtual_viewport.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/virtual_viewport.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).

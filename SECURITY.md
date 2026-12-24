@@ -22,7 +22,7 @@ latest release before reporting an issue that may already be fixed.
 
 Use GitHub's **Report a vulnerability** form in this repository's Security tab:
 
-<https://github.com/Kyonru/tua-lang/security/advisories/new>
+<https://github.com/Kyonru/tua/security/advisories/new>
 
 If GitHub does not make private reporting available to your account, open a
 public issue containing only a request for a private maintainer contact. Do not

@@ -200,7 +200,7 @@ registry. Existing sprite-sheet calls retain their own animation-name checking.
 Scripts selecting expressions emit schema **7**, requiring
 `Dialogue.schemaVersion >= 7`. Portrait-only scripts keep their previous schema,
 and the new runtime accepts older schemas. See the runnable
-[expression example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/expressions)
+[expression example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/expressions)
 for two speakers, two players, and reset behavior.
 
 ### Optional static-image adapter
@@ -377,7 +377,7 @@ Adapters must map cadence (including language-appropriate word segmentation), ap
 profile intervals/gain/pitch variation, and use private deterministic RNG rather
 than gameplay RNG. They also own volume/mute, bounded polyphony, missing-asset
 fallback, audio suspension, skip policy and lifecycle cleanup. The optional
-[dialogue audio example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/audio)
+[dialogue audio example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/audio)
 implements these responsibilities with typed host code and ordinary LÖVE Sources.
 It includes two character voices, fixed source pools, a private pitch RNG, recording
 locale fallback, mute, pause/resume, silent finish and lifecycle cleanup. Replace
@@ -389,5 +389,5 @@ M mutes chatter, V mutes recordings, and R restarts. This is a copyable host pol
 not a new required audio engine. Its ASCII word-boundary callback is replaceable
 for other languages; pronunciation metadata is not synthesized speech. For pending actions, use the explicit [host skip policy](player.md#choose-an-advance-and-skip-policy) instead of bypassing their state.
 
-The [character presentation example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/expressions)
+The [character presentation example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/expressions)
 includes shared profiles, voice locale metadata, overrides, silence and plain-line reset.

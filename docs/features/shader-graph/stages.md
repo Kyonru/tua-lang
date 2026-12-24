@@ -110,7 +110,7 @@ includes uses in helpers whose stage cannot be established unambiguously.
 
 *Review the three GLSL changes before applying the cross-stage connection.*
 
-Open [stage-link.glsl](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/assets/stage-link.glsl).
+Open [stage-link.glsl](https://github.com/Kyonru/tua/blob/main/examples/features/src/assets/stage-link.glsl).
 Drag the `vec2` output of `gradient` in Vertex onto the `uv` input of `band`
 in Pixel. Review the proposed `meshUV` connection. **Edit connection** lets
 you change its name or endpoints. Cancel leaves the document untouched.

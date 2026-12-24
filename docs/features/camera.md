@@ -39,7 +39,7 @@ screen and world space.
     and `require` it.
 
 **Feature tour.** The tour creates and updates a camera following a player. Open
-[`camera.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/camera.tua).
+[`camera.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/camera.tua).
 See the [build and run instructions](../getting-started/examples.md#examplesfeatures).
 
 ```mermaid

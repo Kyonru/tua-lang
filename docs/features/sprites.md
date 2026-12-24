@@ -46,7 +46,7 @@ sheet declares `jump`, and completion only offers `idle` and `run`. Calling
 `play` with the animation that is already playing keeps its place, so calling
 it every frame is fine.
 
-The bundled [sprite feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/sprites.tua)
+The bundled [sprite feature example](https://github.com/Kyonru/tua/blob/main/examples/features/src/sprites.tua)
 uses the included 902 × 902 astronaut atlas. Its five nine-frame color
 animations cross row boundaries; the one-pixel `border` separates cells and
 does not shift the first frame.

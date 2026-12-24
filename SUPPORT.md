@@ -3,7 +3,7 @@
 The documentation site is the best starting point for installation, language,
 configuration, CLI, editor, LOVE, asset, and troubleshooting questions:
 
-<https://kyonru.github.io/tua-lang/>
+<https://kyonru.github.io/tua/>
 
 Useful references include the [installation guide](docs/getting-started/installation.md),
 [CLI reference](docs/tooling/cli.md), [language guide](docs/luau-and-lua/language/index.md),

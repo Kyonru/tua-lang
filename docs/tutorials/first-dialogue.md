@@ -32,7 +32,7 @@ Press **Space**, choose **1** or **2**, then press **Space** to acknowledge the
 farewell. **R** restarts; **Escape** quits. That is the whole example.
 
 To build your own copy by hand, continue with step 2. If you want to edit the
-[runnable starter](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/first-conversation)
+[runnable starter](https://github.com/Kyonru/tua/tree/main/examples/dialogue/first-conversation)
 instead, copy its folder and skip to step 4.
 
 ## 2. Create the project and write the conversation
@@ -222,12 +222,12 @@ You can stop after any step. These are independent capabilities, not prerequisit
 
 | Next need | Small next step | Runnable example |
 | --- | --- | --- |
-| Reuse a cast | [Share characters](../features/dialogue/characters-and-audio.md#share-characters-between-scripts), then add portrait metadata | [basics](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/basics) |
-| React to gameplay | [Typed context](../features/dialogue/conditions.md#typed-context-and-conversation-locals), then conditional replies | [context](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/context), [conditions](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/conditions) |
-| Improve presentation | [Reveal text](../features/dialogue/presentation.md); add [rich styles](../features/dialogue/syntax/rich-text.md#named-style-vocabulary) or [audio](../features/dialogue/characters-and-audio.md#describe-voices-and-character-chatter) independently | [reveal](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/reveal), [rich](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/rich), [audio](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/audio) |
-| Reach another language | Keep IDs stable, add catalogs and select a locale | [localization](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/localization) |
-| Change game state | Distinguish notification events from acknowledged actions | [events](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/events), [actions](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/actions) |
-| Resume later | Save a plain checkpoint before adding consequential rewards | [checkpoint](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/checkpoint), then [durable](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/durable) |
+| Reuse a cast | [Share characters](../features/dialogue/characters-and-audio.md#share-characters-between-scripts), then add portrait metadata | [basics](https://github.com/Kyonru/tua/tree/main/examples/dialogue/basics) |
+| React to gameplay | [Typed context](../features/dialogue/conditions.md#typed-context-and-conversation-locals), then conditional replies | [context](https://github.com/Kyonru/tua/tree/main/examples/dialogue/context), [conditions](https://github.com/Kyonru/tua/tree/main/examples/dialogue/conditions) |
+| Improve presentation | [Reveal text](../features/dialogue/presentation.md); add [rich styles](../features/dialogue/syntax/rich-text.md#named-style-vocabulary) or [audio](../features/dialogue/characters-and-audio.md#describe-voices-and-character-chatter) independently | [reveal](https://github.com/Kyonru/tua/tree/main/examples/dialogue/reveal), [rich](https://github.com/Kyonru/tua/tree/main/examples/dialogue/rich), [audio](https://github.com/Kyonru/tua/tree/main/examples/dialogue/audio) |
+| Reach another language | Keep IDs stable, add catalogs and select a locale | [localization](https://github.com/Kyonru/tua/tree/main/examples/dialogue/localization) |
+| Change game state | Distinguish notification events from acknowledged actions | [events](https://github.com/Kyonru/tua/tree/main/examples/dialogue/events), [actions](https://github.com/Kyonru/tua/tree/main/examples/dialogue/actions) |
+| Resume later | Save a plain checkpoint before adding consequential rewards | [checkpoint](https://github.com/Kyonru/tua/tree/main/examples/dialogue/checkpoint), then [durable](https://github.com/Kyonru/tua/tree/main/examples/dialogue/durable) |
 
 This tutorial uses [manual drawing](../features/dialogue/showcase.md#draw-dialogue-manually).
 For a screen that adapts to portraits, translated choices and long lines,

@@ -34,7 +34,7 @@ Movement and firing are blocked during conversation.
 
 ## Extend chapter 5
 
-Use the [complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/06-conversation-and-language)
+Use the [complete checkpoint](https://github.com/Kyonru/tua/tree/main/examples/tutorials/arena-game/checkpoints/06-conversation-and-language)
 or add these files to your chapter 5 project:
 
 | File | Responsibility |

@@ -10,13 +10,13 @@ especially when selecting a custom server binary.
 
 ## Published Channels
 
-- [GitHub Releases](https://github.com/Kyonru/tua-lang/releases) ship the
+- [GitHub Releases](https://github.com/Kyonru/tua/releases) ship the
   standalone `tua` archives, platform VSIX packages, per-file checksums, and
   the combined `SHA256SUMS` manifest.
 - [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SolenodonteLabs.tua)
   and [Open VSX](https://open-vsx.org/extension/SolenodonteLabs/tua) publish the same
   platform VSIX packages after the matching GitHub release is published.
-- [GitHub Pages](https://kyonru.github.io/tua-lang/) serves the public
+- [GitHub Pages](https://kyonru.github.io/tua/) serves the public
   documentation site from the repository's `main` branch.
 
 ## Supported Release Artifacts
@@ -47,7 +47,7 @@ executable with the Luau analyzer statically linked. The packages include
 upstream notices and a platform-specific SBOM under `third-party/luau/`.
 New projects created by `tua init` select Luau. Projects using the former
 Tua 0.12.0 syntax need source conversion before upgrading.
-[Archived migration guide](https://github.com/Kyonru/tua-lang/blob/main/archive/luau-migration/migrate-to-luau.md)
+[Archived migration guide](https://github.com/Kyonru/tua/blob/main/archive/luau-migration/migrate-to-luau.md)
 
 ## Verify A Download
 
@@ -72,7 +72,8 @@ Compare the printed value with the matching line in `SHA256SUMS`. On Windows,
 use `Get-FileHash <file> -Algorithm SHA256` and compare the result.
 
 With the GitHub CLI installed, substitute the filename you downloaded to
-verify that the artifact came from Tua's release workflow.
+verify the release. For v1.0.0, use the original repository name recorded
+in its attestation. For releases published after the rename, use `--repo Kyonru/tua`.
 
 ```bash
 gh attestation verify tua-1.0.0-aarch64-apple-darwin.tar.gz \
@@ -141,7 +142,7 @@ When a guide and your installed release differ, consult the changelog and the
 
 Release preparation, tagging, and publication are maintainer operations that
 follow the trusted release workflow. See
-[CHANGELOG.md](https://github.com/Kyonru/tua-lang/blob/main/CHANGELOG.md) for
+[CHANGELOG.md](https://github.com/Kyonru/tua/blob/main/CHANGELOG.md) for
 release-specific additions and migration notes.
 
 `make release-version VERSION=<version>` runs the local release checks and

@@ -13,7 +13,7 @@ instances. In Tua, write the factory in a typed game module and use a
 
 ![One courier holds the west gate open while the second waits in the depot](../../assets/examples/night-shift.png)
 
-From [examples/framework/prefabs](https://github.com/Kyonru/tua-lang/tree/main/examples/framework/prefabs),
+From [examples/framework/prefabs](https://github.com/Kyonru/tua/tree/main/examples/framework/prefabs),
 run `tua build` and then `love build`. Walk onto a yellow plate with **WASD**
 or the **arrow keys**. Press **Space** to switch couriers and walk through
 the gate. Hold **Tab** to watch the same room through a second camera.
@@ -70,13 +70,13 @@ Register cleanup immediately after each acquisition. If a later step fails,
 factory, close the child and return. The caller receives an error. Use
 `pcall` at the boundary where your game can recover. For a room that must
 load as a unit, wrap the whole load in another `spawn`, as
-[depot.tua](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/src/depot.tua)
+[depot.tua](https://github.com/Kyonru/tua/blob/main/examples/framework/prefabs/src/depot.tua)
 does. The workshop builds the replacement before closing the previous room.
 
 ## Choose an individual or shared lifetime
 
 Use an individual crate for a breakable box. Use a batch for scenery that
-leaves with the room. The workshop’s [fixtures module](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/src/fixtures.tua)
+leaves with the room. The workshop’s [fixtures module](https://github.com/Kyonru/tua/blob/main/examples/framework/prefabs/src/fixtures.tua)
 accepts the same placement data for either.
 
 ```tua
@@ -106,7 +106,7 @@ and need to register each one during construction.
 
 The [level importer](authoring.md#place-entities-and-draw-routes-in-ldtk)
 can bake both settings and links. The workshop uses these rules under
-`ldtk.entities.prefabs` in [depot.json](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/maps/depot.json).
+`ldtk.entities.prefabs` in [depot.json](https://github.com/Kyonru/tua/blob/main/examples/framework/prefabs/maps/depot.json).
 
 ```json
 {
@@ -147,7 +147,7 @@ update callback.
 
 ## Spawn an ECS enemy
 
-Use this snippet in the workshop with its [enemy module](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/src/enemy.tua).
+Use this snippet in the workshop with its [enemy module](https://github.com/Kyonru/tua/blob/main/examples/framework/prefabs/src/enemy.tua).
 
 ```tua
 local Enemy = require("enemy")
@@ -174,5 +174,5 @@ checks its scope before applying damage,
 so a late hit cannot damage a new drone that reused the same stats table.
 
 The
-[workshop benchmark](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/prefabs/tests/benchmark.lua)
+[workshop benchmark](https://github.com/Kyonru/tua/blob/main/examples/framework/prefabs/tests/benchmark.lua)
 compares handwritten cleanup, individual scopes and a shared batch.

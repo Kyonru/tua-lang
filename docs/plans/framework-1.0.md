@@ -4,7 +4,7 @@ icon: lucide/flag
 
 # Tua 1.0.0 framework roadmap
 
-**Status — [1.0.0 released](https://github.com/Kyonru/tua-lang/releases/tag/v1.0.0).** Tua has typed
+**Status — [1.0.0 released](https://github.com/Kyonru/tua/releases/tag/v1.0.0).** Tua has typed
 helpers for input, animation, audio, saves, dialogue, shaders and more. The 1.0
 helpers connect them over the life of a game, from entering a screen and loading
 assets to running the simulation and cleaning up when the player leaves.
@@ -649,16 +649,16 @@ crate and the yanked `serde`, `serde_core` and `serde_derive` versions.
 
 ### Published release qualification
 
-The [1.0.0 release workflow](https://github.com/Kyonru/tua-lang/actions/runs/51203175734)
+The [1.0.0 release workflow](https://github.com/Kyonru/tua/actions/runs/51203175734)
 passed on the final release commit, including native package smoke tests for
 all four targets. The Linux installed VSIX also passed the adopted-project
 LÖVE Run, Restart, Stop and mapped Game Console checks. The published Apple
 silicon CLI archive and VSIX passed independent checksum, attestation and
 extracted-binary smoke checks.
 
-The [registry publishing workflow](https://github.com/Kyonru/tua-lang/actions/runs/51211725317)
+The [registry publishing workflow](https://github.com/Kyonru/tua/actions/runs/51211725317)
 published all four VSIX targets to both Visual Studio Marketplace and Open VSX.
-The [documentation site](https://kyonru.github.io/tua-lang/) includes the guides,
+The [documentation site](https://kyonru.github.io/tua/) includes the guides,
 examples, measurements and screenshots. Native graphical qualification on
 Windows and full native Intel macOS editor coverage remain open follow-up work.
 

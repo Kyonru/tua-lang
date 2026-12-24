@@ -289,7 +289,7 @@ settings stored in a variable or returned by a helper while catching common
 misspellings. Omit the indexer to allow extra fields. This check uses static
 types and cannot validate data loaded at runtime.
 
-See the [read-only feature example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/readonly.tua)
+See the [read-only feature example](https://github.com/Kyonru/tua/blob/main/examples/features/src/readonly.tua)
 for supported uses.
 
 ## Imported values and callback results

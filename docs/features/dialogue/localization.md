@@ -10,7 +10,7 @@ Keep authored text identities stable, select translations at runtime and refresh
 
 ## Localize lines, choices and character names
 
-The runnable [localized dialogue example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/localization)
+The runnable [localized dialogue example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/localization)
 contains English and French catalogs, two simultaneous players and an intentionally
 missing French farewell. It checks the same API used by graphical hosts.
 

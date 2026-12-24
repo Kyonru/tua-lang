@@ -75,6 +75,6 @@ tua build
 tua dev
 ```
 
-The [complete courtyard example](https://github.com/Kyonru/tua-lang/tree/main/examples/3d/courtyard-3d)
+The [complete courtyard example](https://github.com/Kyonru/tua/tree/main/examples/3d/courtyard-3d)
 contains the completed game and its Kenney models. The [Scene3D API reference](../../features/experimental-3d/reference.md)
 and [options and results](../../features/experimental-3d/records/index.md) cover signatures and fields.

@@ -12,7 +12,7 @@ Use typed facts and player-owned locals to bind text and select branches or avai
 
 Use a shared context definition when scripts need player facts or their own counters.
 The host supplies facts explicitly; reading a binding never calls a gameplay method.
-[Run the complete example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/context).
+[Run the complete example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/context).
 
 ### 1. Declare serializable data in Tua
 
@@ -129,7 +129,7 @@ renderers, localization, character portraits and event clocks remain supported.
 
 Conditions read the latest **accepted** context and locals. Mutating the original
 host table has no effect until `updateContext` or `setLocals` accepts a replacement.
-The [conditional shop example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/conditions)
+The [conditional shop example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/conditions)
 builds and runs without graphics or audio.
 
 ### Route through a branch label

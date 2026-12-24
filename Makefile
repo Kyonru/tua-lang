@@ -23,7 +23,7 @@ VSCODE_DIR := editors/vscode
 VSIX := $(VSCODE_DIR)/tua-$(PROJECT_VERSION).vsix
 # vsce ignores the extension's subdirectory when rewriting README links, so
 # point them at this version's tag (as the release workflow does).
-VSCE_README_URLS := --baseContentUrl https://github.com/Kyonru/tua-lang/blob/v$(PROJECT_VERSION)/editors/vscode --baseImagesUrl https://github.com/Kyonru/tua-lang/raw/v$(PROJECT_VERSION)/editors/vscode
+VSCE_README_URLS := --baseContentUrl https://github.com/Kyonru/tua/blob/v$(PROJECT_VERSION)/editors/vscode --baseImagesUrl https://github.com/Kyonru/tua/raw/v$(PROJECT_VERSION)/editors/vscode
 EXAMPLE ?= examples/love/love-minimal
 ECS_BASE_REF ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
 ECS_LOVE_FLAGS ?=

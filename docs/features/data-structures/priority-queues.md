@@ -139,5 +139,5 @@ pops.
 
 The [grid tactics example](../square-grids.md#try-it) takes turns with a
 priority queue. The
-[feature tour](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/priority_queue.tua)
+[feature tour](https://github.com/Kyonru/tua/blob/main/examples/features/src/priority_queue.tua)
 orders two units by delay.

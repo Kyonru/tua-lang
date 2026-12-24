@@ -4,7 +4,7 @@ icon: lucide/messages-square
 
 # Tua dialogue: implementation plan
 
-Status: M0–M10 complete. See the [M10 qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M10.md)
+Status: M0–M10 complete. See the [M10 qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M10.md)
 for runnable examples, verification, videos, consuming-game integration and measured
 limits. The original design baseline was `46a70a89` / `2e179341`; those historical
 versions do not identify the current development compiler or an assigned release.
@@ -607,9 +607,9 @@ its implementation expands across compiler and runtime surfaces.
 Completed with an audit/decision record and preserved compatibility evidence;
 no production grammar or runtime behavior changed.
 
-- [Contracts and integration audit](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/CONTRACTS.md): stable identity, independent version boundaries,
+- [Contracts and integration audit](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/CONTRACTS.md): stable identity, independent version boundaries,
   ownership, future work limits/faults, checkpoint consequences and the minimal M1 proposal.
-- [Baseline guide and results](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/README.md): exact compiler/runtime and fixture/harness provenance,
+- [Baseline guide and results](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/README.md): exact compiler/runtime and fixture/harness provenance,
   separate CPU/allocation runs, native JIT-off/on reference rendering, and actual
   LSP completion/hover/definition/unsaved-edit workloads.
 - `crates/tua-cli/tests/dialogue_contracts.rs`: old scripts and structured data,
@@ -654,13 +654,13 @@ clearly incomplete translation to demonstrate coverage diagnostics.
 
 Implemented in `e773bec4`, with measured allocation cleanup in `370d0725`.
 The [dialogue guide](../features/dialogue/localization.md#localize-lines-choices-and-character-names)
-and [English/French example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/localization)
+and [English/French example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/localization)
 cover source fallback, scalar/plural placeholders, shared character names,
 independent locales, no-replay presentation refresh and schema compatibility.
 
 The existing Localization Explorer now includes source coverage/navigation;
 read-only extraction preserves translator edits. Watch and unsaved editor changes
-use shared analysis. See the [M1 verification and measurements](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M1.md)
+use shared analysis. See the [M1 verification and measurements](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M1.md)
 for exact clean compiler identities, validation, remaining costs and native captures.
 Installed-editor UI and large-catalog performance remain unqualified; M2's typed
 context/argument bindings and the M0 compiler probes are still pending.
@@ -700,8 +700,8 @@ retains inspection state, and disposal clears retained data and validators.
 Context-bound assets emit schema two; existing documents remain compatible.
 Shared editor analysis supplies diagnostics, completion, hover and declaration
 navigation. See the [context guide](../features/dialogue/conditions.md#typed-context-and-conversation-locals),
-[runnable example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/context),
-and [M2 validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M2.md).
+[runnable example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/context),
+and [M2 validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M2.md).
 The record preserves a narrower nested-shape generic inference/formatter follow-up;
 M2 uses concrete derived signatures and does not claim to repair arbitrary wrappers.
 Installed-editor UI and rendered showcase qualification remain outside this slice.
@@ -738,8 +738,8 @@ stop with an inspectable fault and require explicit recovery.
 Conditional assets use schema three; legacy/schema-one/schema-two playback remains
 supported. Limits and optional-value semantics are documented in the
 [condition guide](../features/dialogue/conditions.md#conditions-branches-and-available-choices). The
-[example](https://github.com/Kyonru/tua-lang/tree/main/examples/dialogue/conditions)
-and [M3 validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M3.md)
+[example](https://github.com/Kyonru/tua/tree/main/examples/dialogue/conditions)
+and [M3 validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M3.md)
 cover emitted Lua, imported typing, stale UI, failure atomicity and native LÖVE with
 JIT off/on. Installed-editor UI and rendered showcase qualification remain M10 work.
 
@@ -754,7 +754,7 @@ dependency or automatic gameplay action.
 uniqueness, owns metadata, and returns `eventId`, `documentId`, and source coordinates.
 Legacy records and schemas remain supported. Identity survives reordering and text
 edits; delivery still uses per-player generation/visit tokens. This is not persistent
-action execution or deduplication. See the [identity validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M4-event-identity.md).
+action execution or deduplication. See the [identity validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M4-event-identity.md).
 **Typed notifications implemented:** `Dialogue.events` reuses `Save.shape` runtime
 validation and inferred payload facts. Registry imports and bounded `@emit` JSON
 payloads have shared diagnostics, event/top-level argument completion, hover and
@@ -770,12 +770,12 @@ with source identity. Cancellation/restart/disposal invalidate stale results.
 Payloads and handler maps are captured at construction. Schema 6 composes actions,
 context and timed notifications. Async handles remain M7; checkpoint/reconciliation
 policy remains M8. There is no automatic retry or exactly-once guarantee. See the
-[action validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M4-actions.md).
+[action validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M4-actions.md).
 
 Follow-up: general tagged-record sibling-field narrowing is not yet available;
 use `events.read.name(notification)` for checked payload access. Nested JSON key
 completion can be expanded later; nested payload types already validate. See the
-[typed notification validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M4-typed-events.md).
+[typed notification validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M4-typed-events.md).
 
 - [x] Reuse existing declared-event/schema facts where possible to expose a typed
   action/event contract from a `.tua` module. Keep signal buses optional adapters.
@@ -806,7 +806,7 @@ sprite playback and image resources. Imported/re-exported expression diagnostics
 completion, hover and declaration navigation use shared core facts. Static-image
 and spriteSheet adapter recipes live in the dialogue guide. Animation IDs are host
 metadata; their existence is checked by the host's adapter, not by dialogue analysis.
-See the [M5 validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M5-expressions.md).
+See the [M5 validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M5-expressions.md).
 
 
 - [x] Extend shared character records with named expression metadata. Preserve the
@@ -833,12 +833,12 @@ rendering, shaping and audio. The official 1,187-case grapheme corpus is exercis
 emitted-runtime tests. Schema-8 typed documents now support rich presentation runs,
 pauses/rates, pronunciation hints and selected-template origin mappings. `.tdialogue`
 rich authoring, schema-8 emission, catalog checks and mark-name editor queries
-are implemented. See the [authoring qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M6-authoring.md).
-See the [reveal validation record](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M6-reveal.md).
+are implemented. See the [authoring qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M6-authoring.md).
+See the [reveal validation record](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M6-reveal.md).
 
 
 **Styled-text contract and runtime:** the
-[contract](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M6-text-contract.md)
+[contract](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M6-text-contract.md)
 defines explicit rich-text opt-in, renderer-neutral runs, source mappings, bounded
 marks and reveal timing. A separate unexpanded template resolver preserves literal
 placeholder insertion; existing string resolvers remain compatible. Typed runtime
@@ -891,7 +891,7 @@ text cannot execute host actions through a translated or substituted value.
 profiles support explicit line selection, overrides and silence. Locale fallback and
 mixing are declared policy; playback, cadence processing and lifecycle orchestration
 remain host-adapter work. Existing rich runs supply pronunciation hints. See the
-[audio metadata qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M7-audio-metadata.md).
+[audio metadata qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M7-audio-metadata.md).
 
 **Action-handle foundation implemented on the feature branch:** handlers may return
 typed `Dialogue.actionHandle` values. Single settlement, one-visit ownership,
@@ -900,8 +900,8 @@ Snapshots expose status and source identity. Host timeouts are explicit rejectio
 schema-9 authored waits and explicit suspension are implemented. Audio and host
 skip policy are implemented below. Wait updates complete at most one wait and discard
 excess time; suspension preserves clocks and defers action consumption.
-See the [action-handle qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M7-action-handles.md)
-and [wait/suspension qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M7-waits-suspension.md).
+See the [action-handle qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M7-action-handles.md)
+and [wait/suspension qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M7-waits-suspension.md).
 
 - [x] Attach optional voice/cue identifiers and pronunciation metadata to lines,
   with explicit subtitle and voice locale/fallback policy. Reuse `audioSystem`
@@ -954,9 +954,9 @@ real voice acting uses the same cue mapping. The bound host skip policy in
 `examples/dialogue/actions` refuses pending
 non-cancellable work and discarding settled results; accepted skip cancels the
 conversation through existing lifecycle APIs. See the
-[skip policy qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M7-skip-policy.md)
+[skip policy qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M7-skip-policy.md)
 and the
-[audio adapter qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M7-audio-adapter.md).
+[audio adapter qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M7-audio-adapter.md).
 
 ## M8 — Save/resume and bounded conversation history
 
@@ -972,15 +972,15 @@ in-flight action can be saved; restore dispatches nothing. The default registry
 exclusions and v1/v2 formats remain unchanged. A typed host recipe qualifies
 single-writer durable action reconciliation; the ordinary-dialogue Save recipe
 covers typed-local persistence and explicit host storage timing.
-See the [typed checkpoint qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M8-context-checkpoints.md).
-See the [plain checkpoint qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M8-plain-checkpoints.md).
+See the [typed checkpoint qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M8-context-checkpoints.md).
+See the [plain checkpoint qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M8-plain-checkpoints.md).
 
 - [x] Define a versioned, validated JSON-shaped checkpoint: document identity and
   compatible content version, stable position/choice IDs, locals, locale, logical
   timers, relevant event-delivery/action status, and deterministic execution state.
   V3 explicitly records settled action status and fingerprints compiled action
   contracts; opaque pending work is deliberately excluded. See the
-  [v3 qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M8-settled-checkpoints.md).
+  [v3 qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M8-settled-checkpoints.md).
 - [x] Specify what is deliberately not saved: closures, GPU/audio objects, opaque
   host handles, absolute wall-clock timestamps and the whole gameplay context.
   Rebind host context, handlers and presentation after restoring.
@@ -1005,7 +1005,7 @@ See the [plain checkpoint qualification](https://github.com/Kyonru/tua-lang/blob
   counters and receipts atomically in one Save candidate, reopens uncertain writes,
   and requires acknowledgement. External authorities must implement their own
   idempotency/lookup contract. See the
-  [reconciliation qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M8-durable-actions.md).
+  [reconciliation qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M8-durable-actions.md).
 - [x] Add an optional bounded transcript with text IDs, displayed text/locale,
   speaker identity and selected replies. Define capacity, eviction, redaction,
   save inclusion and whether history preserves original displayed translations.
@@ -1013,12 +1013,12 @@ See the [plain checkpoint qualification](https://github.com/Kyonru/tua-lang/blob
   oversized-record rejection, owned snapshots, redaction and clear/dispose cleanup.
   Checkpoints exclude history; restore does not replay it. Original displayed text
   and locale remain unchanged by refreshes. See the
-  [history qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M8-history.md).
+  [history qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M8-history.md).
 - [x] Provide an optional `Save.contract` recipe; leave storage and write timing
   to the host. Keep dialogue restart, checkpoint restore and transcript browsing
   distinct operations. The typed checkpoint example qualifies native process
   restarts and injected Save failures; see the
-  [Save recipe qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M8-save-recipe.md).
+  [Save recipe qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M8-save-recipe.md).
 
 **Acceptance:** checkpoint round-trips across line/choice/wait boundaries, schema
 changes, changed documents, corrupt data and locale changes are deterministic.
@@ -1030,7 +1030,7 @@ context objects. Core export/import works without a filesystem or LÖVE.
 
 **Complete.** The supported authoring/refactoring contract is qualified through
 core, CLI, LSP and native VS Code checks, including an isolated installed development
-VSIX. See the [M9 qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M9-authoring.md)
+VSIX. See the [M9 qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M9-authoring.md)
 for evidence, limits and reproduction. This is not a released-extension certification
 or a perceived-latency measurement.
 
@@ -1188,7 +1188,7 @@ synthetic protocol timing is not presented as perceived UI latency.
 
 ## M10 — LÖVE showcase, documentation and consuming-game qualification
 
-**Complete.** See the [M10 qualification](https://github.com/Kyonru/tua-lang/blob/main/benchmarks/dialogue/M10.md)
+**Complete.** See the [M10 qualification](https://github.com/Kyonru/tua/blob/main/benchmarks/dialogue/M10.md)
 for separate commits, headless/native outcomes, screenshots/video, provenance and
 matching game update/allocation/retained-memory measurements. Inline images were
 evaluated and deliberately left out of core syntax; accessibility and persistence

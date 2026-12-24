@@ -105,8 +105,8 @@ invalid voice limits report `TL5009` at the offending option.
 
 **Feature tour.** The tour declares audio cues and generates a short static sound. Use
 the audio-system example for listening. Open
-[`audio.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/audio.tua),
-[`audio_design.tua`](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/audio_design.tua).
+[`audio.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/audio.tua),
+[`audio_design.tua`](https://github.com/Kyonru/tua/blob/main/examples/features/src/audio_design.tua).
 See the [build and run instructions](../../getting-started/examples.md#examplesfeatures).
 
 ## Choose a guide
