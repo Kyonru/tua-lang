@@ -291,11 +291,10 @@ results rather than maintaining a second parser.
 - Target [headless layout helpers](docs/plans/headless-layout.md) for 1.1 or
   later. Follow the [developer experience audit](docs/plans/headless-layout-audit.md)
   and [F8.12–F8.19 plan](docs/plans/headless-layout.md#developer-experience).
-  First fix misleading overflow reports and stale source jumps. Make layout
-  inspection available in one launch and flag authoring mistakes in the CLI
-  and editor. Verify the full workflow in a fresh editor profile and measure
-  layout costs on lower-power hardware. Then evaluate visual guides, partial
-  updates, responsive previews and reversible edits. Games keep control of
+  On the branch, the CLI checks literal options. The editor explains sizing,
+  navigates to running boxes, compares isolated scenarios and previews
+  reversible width changes. Qualify these tools on lower-power hardware
+  and with assistive technology before release. Games keep control of
   drawing and interaction. General UI widgets remain deferred.
 - Shape Scene3D ground from painted height PNGs and place objects over it in
   LDtk, following the [terrain plan](docs/plans/scene3d-terrain.md).

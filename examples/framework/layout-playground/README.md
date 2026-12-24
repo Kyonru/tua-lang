@@ -43,12 +43,16 @@ pass. A **Cached** row can still overflow.
 
 ## Inspect from VS Code or VSCodium
 
-Enable **Runtime Inspection** and add **Layouts** under **Configure Runtime
-Inspection**. Start a new run, press **D** to hide the in-game guides, then
+Choose **Tua: Run with Layout Inspector**. Press **D** to hide the in-game guides, then
 choose **Pick in game** in the sidebar. Click **Pine Ridge** and open
 **Creation site**. Press **Right** eight times in the game to clear the
 64 px width warning. The [inspector guide](../../../docs/debugging/inspector.md#inspect-layouts)
 explains how the game shares its animation and clip with the picker.
+
+In `src/main.tua`, open Quick Fix on `local image = Layout.box(...)` and
+choose **Inspect in running game**. Use **Try width…** to change 124 to 100.
+Review **Apply to source…** before confirming. Undo reverses the buffer edit.
+**Reset width** restores the live instance.
 
 After building the example, run `node editors/vscode/scripts/layout-inspector-e2e.js`
 from the repository root to replay this interaction with LÖVE. Set

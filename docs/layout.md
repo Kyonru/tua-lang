@@ -763,7 +763,7 @@ to avoid keeping a node for every item.
 
 ## Inspect a layout
 
-In VS Code or VSCodium, enable [Layouts in the Runtime Inspector](debugging/inspector.md#inspect-layouts)
+In VS Code or VSCodium, choose [Run with Layout Inspector](debugging/inspector.md#inspect-layouts)
 to pick a box in the game and see which constraint caused an overflow.
 
 For a report in game code, call `Layout.inspect(root, viewport)` **in place of**

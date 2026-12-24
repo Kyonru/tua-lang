@@ -43,7 +43,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
   let lastRun = {};
   let currentCapture;
   let lastReplay;
-  let lastCpuProfile;
+  let lastCpuProfile, layoutBaseline;
   const disposables = [
     vscode.commands.registerCommand("tua.compareLayouts", async () => {
       if (!vscode.workspace.isTrusted) return vscode.window.showWarningMessage("Trust the workspace to run a layout scenario.");
@@ -53,7 +53,7 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
       if (!["lua", "json"].every(ext => fs.existsSync(path.join(cwd, "tests", "layout-preview." + ext)))) {
         return vscode.window.showInformationMessage("Add tests/layout-preview.json and tests/layout-preview.lua. The Moonpost example includes both.");
       }
-      const { captureLayouts, captureHtml } = require("../inspector/layout-captures");
+      const { captureLayouts, captureHtml, compareLayouts } = require("../inspector/layout-captures");
       try {
         const captures = await vscode.window.withProgress({
           location: vscode.ProgressLocation.Notification, title: "Comparing layouts", cancellable: true,
@@ -68,7 +68,9 @@ function registerLoveProjectRunner({ appendOutputLine, getClient, getServerComma
         });
         const panel = vscode.window.createWebviewPanel("tua.layoutComparison", "Layout comparison", vscode.ViewColumn.Beside,
           { enableScripts: false, localResourceRoots: [] });
-        panel.webview.html = captureHtml(captures);
+        const changes = layoutBaseline?.cwd === cwd ? compareLayouts(layoutBaseline.views, captures) : undefined;
+        panel.webview.html = captureHtml(captures, changes);
+        if (!changes) layoutBaseline = { cwd, views: captures.map(({ frame, ...facts }) => facts) };
       } catch (error) {
         if (error.name !== "AbortError") await vscode.window.showErrorMessage("Layout comparison failed. " + error.message.slice(0, 500));
       }

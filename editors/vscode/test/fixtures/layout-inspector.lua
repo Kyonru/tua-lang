@@ -148,6 +148,13 @@ end
 local large = Layout.column({ children = many })
 large:arrange(viewport)
 local summary = layouts.snapshot()
+assert(layouts.command("locate", 117))
+local lookup = layouts.snapshot()
+assert(lookup.request == 117 and lookup.searchLimited and #lookup.catalogue <= 80)
+local repeated = lookup.catalogue[4]
+assert(layouts.command("select", repeated.id))
+assert(not layouts.snapshot().detail.unique)
+layouts.command("close", summary.rows[2].id)
 assert(#summary.rows == 2)
 layouts.command("open", summary.rows[2].id)
 local bounded = layouts.snapshot()

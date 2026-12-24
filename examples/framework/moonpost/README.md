@@ -83,3 +83,20 @@ Run **Tua: Compare Layouts** in VS Code to compare the English dialogue at
 The final case deliberately overflows the note. Edit the
 [cases](tests/layout-preview.json) or [setup](tests/layout-preview.lua)
 to try your own constraints.
+
+## Check layout regressions
+
+From the Tua checkout, with `tua` and `love` on your path (or set `TUA_BIN`
+and `TUA_LOVE` to absolute paths), write a baseline to a new directory.
+Make an edit, then compare against that baseline in a second new directory.
+
+```sh
+node editors/vscode/scripts/layout-regression.js examples/framework/moonpost build target/moonpost-base
+node editors/vscode/scripts/layout-regression.js examples/framework/moonpost build target/moonpost-after target/moonpost-base
+```
+
+Open `index.html` to inspect the captures. `bounds.json` retains node paths,
+positions, shortfalls and raw pixel hashes alongside the PNGs. `changes.json`
+records previous and new bounds and whether rendered pixels changed.
+Exit status 0 means recorded or matched, 1 means differences and 2 means
+a capture failure. A known overflow in both runs is a match.

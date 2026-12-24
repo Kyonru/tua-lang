@@ -154,7 +154,7 @@ padding, the image and the gap. **Width +64 px** shows the shortfall.
 Press **Right** eight times to widen the card from 368 to 432 px and
 watch the warning disappear.
 
-[![VSCodium showing the destination box, 260 px minimum, 196 px available and a 64 px shortfall](../assets/examples/layout-inspector.png){ width="300" }](../assets/examples/layout-inspector.png)
+[![VS Code showing the destination box, 260 px minimum, 196 px available and a 64 px shortfall](../assets/examples/layout-inspector.png){ width="300" }](../assets/examples/layout-inspector.png)
 
 **Required** includes padding and measured content. **Preferred** reserves
 space before fill weights divide the remainder. **Assigned** is the actual
@@ -193,6 +193,19 @@ A game change to the width takes precedence. A trial never writes source.
 Try a single width first. Adjusting a gap changes many children, and hiding
 the inspected box would remove the very control needed to reset it.
 
+### Review a change in source
+
+With the playground's `image` at a temporary width of 100, choose
+**Apply to source…**. Review the 124 → 100 diff and confirm **Apply to
+source**. The editor makes one undoable change in the buffer. Save and
+rerun to use it in a fresh game. Reset only affects the current player.
+
+This action needs a current map and a single inspected player. It accepts
+a direct, one-line local constructor with a literal width, simple scalar
+fields and no width limits. Repeated sites, computed expressions, changed
+documents and ambiguous mappings stay read-only. The editor checks the
+built-in definition again before applying.
+
 ### Compare responsive layouts
 
 Open [Moonpost](../layout.md#run-moonpost) and run **Tua: Compare Layouts**
@@ -214,6 +227,15 @@ hyphens or underscores. The runner calls `love.load`, `love.update(0)` and
 `love.draw` once with audio disabled and a temporary configuration.
 Arrange a visible tree of up to 512 nodes and 32 levels. Opening a file
 or requesting completion never runs this code.
+
+### Check for regressions
+
+Repeat **Compare Layouts** in the same project to see changes from the
+first capture in this editor session. Switching comparison projects or
+reloading the editor resets the baseline. For persistent evidence, use
+the [Moonpost regression workflow](https://github.com/Kyonru/tua-lang/blob/main/examples/framework/moonpost/README.md#check-layout-regressions).
+Compare on the same host, LÖVE version, fonts and renderer. Pixel changes
+can come from rendering differences even when all bounds match.
 
 ### Match a moving or clipped box
 

@@ -152,6 +152,11 @@ jobs:
               --love "$TUA_LOVE" --output "target/framework-ci/$name"
           done
           xvfb-run --auto-servernum node editors/vscode/scripts/layout-inspector-e2e.js
+          export TUA_BIN="$PWD/target/debug/tua"
+          xvfb-run --auto-servernum node editors/vscode/scripts/layout-regression.js \
+            examples/framework/moonpost build target/framework-ci/layout-baseline
+          xvfb-run --auto-servernum node editors/vscode/scripts/layout-regression.js \
+            examples/framework/moonpost build target/framework-ci/layout-repeat target/framework-ci/layout-baseline
       - name: Upload framework qualification logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -176,11 +176,10 @@ and [compares layout costs](headless-layout.md#f810-measurements) on desktop.
 [Live inspection in the editor](headless-layout.md#f8-11) is available
 on the branch. Testing on lower-power hardware remains open.
 
-The [developer experience audit](headless-layout-audit.md) proposes
-[F8.12–F8.19](headless-layout.md#developer-experience). Prioritize trustworthy
-sizing explanations, a direct launch action, navigation between code and
-game, and earlier authoring diagnostics. Evaluate responsive previews and
-reversible property edits after those workflows are reliable.
+The [developer experience audit](headless-layout-audit.md) led to
+[F8.12–F8.19](headless-layout.md#developer-experience). On the branch,
+[run with the inspector](../debugging/inspector.md#inspect-layouts),
+compare native cases and review a temporary width change before applying it.
 
 ## F9 · Networking and multiplayer {#f9-networking-and-multiplayer}
 

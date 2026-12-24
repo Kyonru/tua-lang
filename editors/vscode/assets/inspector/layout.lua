@@ -6,6 +6,22 @@ local function weak(mode)
 end
 local records, nodes, roots, expanded = weak("k"), weak("v"), weak("v"), weak("k")
 local modules = weak("k")
+-- Repeated factories cannot safely be edited as one instance. Saturate the
+-- count, and withhold source editing beyond the site budget.
+local sites, siteCount = {}, 0
+local function trackSite(info)
+  if not info.source or not info.currentline then
+    return
+  end
+  local key = info.source .. ":" .. info.currentline
+  if sites[key] then
+    sites[key] = 2
+  elseif siteCount < 4096 then
+    sites[key] = 1
+    siteCount = siteCount + 1
+  end
+  return key
+end
 local serial, frame, picked = 0, 0, 0
 local selected, picking, installed, pickLimited = nil, false, false, false
 local request, override
@@ -91,6 +107,7 @@ local function constructor(fn, kind)
       records[node] = {
         id = serial,
         source = info.source,
+        site = trackSite(info),
         line = info.currentline,
         arrange = node.arrange,
         stats = {},
@@ -306,6 +323,7 @@ local function details(node, root)
   local shown, clip = presentation(node)
   return {
     target = rectangle(bounds),
+    unique = sites[records[node].site] == 1,
     editable = type(node.setWidth) == "function",
     editError = M.editError,
     original = override and override.original,

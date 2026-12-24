@@ -22,3 +22,15 @@ test("a captured overflow links to its node path with no webview script", () => 
   assert.match(html, /height \+12 px/);
   assert.doesNotMatch(html, /<script/);
 });
+
+test("regressions keep original bounds and distinguish pixel-only changes and restored frames", () => {
+  const { compareLayouts } = require("../../src/inspector/layout-captures");
+  const view = { ...cases[0], pixels: "a", nodes: [{ name: "note", y: 12 }] };
+  const delta = compareLayouts([view], [{ ...view, pixels: "b" }]);
+  assert.equal(delta[0].pixels, true);
+  assert.deepEqual(delta[0].bounds, []);
+  const moved = compareLayouts([view], [{ ...view, nodes: [{ name: "note", y: 18 }] }]);
+  assert.equal(moved[0].bounds[0].before.y, 12);
+  assert.equal(moved[0].bounds[0].after.y, 18);
+  assert.deepEqual(compareLayouts([view], [structuredClone(view)]), []);
+});

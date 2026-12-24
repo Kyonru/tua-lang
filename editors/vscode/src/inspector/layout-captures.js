@@ -82,7 +82,35 @@ end
   return captures;
 }
 
-function captureHtml(captures) {
+function compareLayouts(before, after) {
+  const byId = new Map(before.map(view => [view.id, view]));
+  const changes = [];
+  for (const next of after) {
+    const prior = byId.get(next.id);
+    if (!prior) {
+      changes.push({ id: next.id, added: true });
+      continue;
+    }
+    byId.delete(next.id);
+    const old = new Map(prior.nodes.map(node => [node.name, node]));
+    const bounds = [];
+    for (const node of next.nodes) {
+      const original = old.get(node.name);
+      if (!original || ["x", "y", "width", "height", "dx", "dy"].some(key => node[key] !== original[key])) {
+        bounds.push({ name: node.name, before: original, after: node });
+      }
+      old.delete(node.name);
+    }
+    for (const node of old.values()) bounds.push({ name: node.name, before: node });
+    const pixels = prior.pixels !== next.pixels;
+    const settings = ["locale", "width", "height", "fontScale"].some(key => prior[key] !== next[key]);
+    if (bounds.length || pixels || settings) changes.push({ id: next.id, bounds, pixels, settings });
+  }
+  for (const id of byId.keys()) changes.push({ id, removed: true });
+  return changes;
+}
+
+function captureHtml(captures, changes) {
   const views = captures.map(c => {
     const warnings = c.nodes.filter(node => node.dx > 0 || node.dy > 0);
     const description = `${c.width} × ${c.height} · ${c.locale} · ${c.fontScale}×`;
@@ -93,6 +121,14 @@ function captureHtml(captures) {
       ${messages ? "<ul>" + messages + "</ul>" : "<p>No local overflow</p>"}
       <details><summary>${c.nodes.length} boxes · ${c.id}</summary><table><tr><th>Path</th><th>Position</th><th>Size</th></tr>${rows}</table></details></section>`;
   });
+  const summary = changes == null ? "" : changes.length === 0 ? "<p>Matches the baseline.</p>" :
+    "<p>Changed since baseline</p><ul>" + changes.map(change => {
+      const info = change.added ? "added" : change.removed ? "removed" : [
+        change.settings && "settings", change.pixels && "pixels",
+        change.bounds.length && change.bounds.length + " boxes",
+      ].filter(Boolean).join(" · ");
+      return "<li>" + change.id + " · " + info + "</li>";
+    }).join("") + "</ul>";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <style>body{padding:16px;color:var(--vscode-foreground)}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:24px}
@@ -100,7 +136,7 @@ h2{font-size:1.1em}figure{position:relative;margin:0;overflow:hidden}img{display
 a{position:absolute;outline:3px dashed #ff8f30;outline-offset:-4px;box-shadow:inset 0 0 0 5px #20180e}
 :focus,:target{outline:2px solid var(--vscode-focusBorder)}summary{cursor:pointer}ul{padding-left:16px}li,td{overflow-wrap:anywhere}
 table{width:100%;text-align:left}td,th{padding:4px;border-bottom:1px solid var(--vscode-panel-border)}td+td{white-space:nowrap}</style></head>
-<body><main>${views.join("")}</main></body></html>`;
+<body>${summary}<main>${views.join("")}</main></body></html>`;
 }
 
-module.exports = { captureLayouts, captureHtml, validateCases, parseBounds };
+module.exports = { compareLayouts, captureLayouts, captureHtml, validateCases, parseBounds };

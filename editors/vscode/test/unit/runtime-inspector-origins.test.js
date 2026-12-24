@@ -64,3 +64,56 @@ test("layouts keep launch revisions for collapsed nodes and reject ambiguous mov
   assert.equal(currentOrigin(origin, text.replace("260", "280")), undefined);
   assert.equal(currentOrigin(origin, "-- moved\n" + text, true), undefined);
 });
+
+test("write-back requires a unique mapped width literal, current source and unchanged trial", async t => {
+  const { literalWidth } = require("../../src/inspector/origins");
+  const { layoutEdits } = require("../../src/inspector/layout-edit");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-layout-edit-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, "main.tua");
+  const entry = { session: { cwd: root }, outputDirectory: root };
+  const data = { unique: true, original: 124, originalMode: "fixed", temporary: 100 };
+  function mapped(text) {
+    fs.writeFileSync(sourcePath, text);
+    const sourceHash = require("node:crypto").createHash("sha256").update(text).digest("hex");
+    return new RuntimeOrigins(() => ({ sourceHash, sourcePath, lineMappings: [{ generatedLine: 1, sourceLine: 1 }] }))
+      .describe(entry, { id: 1, kind: "layouts", constructor: "box", source: "@main.lua", line: 1 });
+  }
+  for (const width of ["62 * 2", "computed", "124, minWidth = 110", "124, width = 124", "124 }) local b = Layout.box({ width = 124"]) {
+    const text = "local image = Layout.box({ width = " + width + " })";
+    assert.equal(literalWidth(mapped(text), text, data), undefined);
+  }
+  const text = "local image = Layout.box({ width = 124 })";
+  const origin = mapped(text);
+  assert.equal(literalWidth(origin, "-- edit\n" + text, data), undefined);
+  assert.equal(literalWidth(origin, text, { ...data, unique: false }), undefined);
+  const edit = literalWidth(origin, text, data);
+  assert.equal(text.slice(edit.start, edit.start + edit.length), "124");
+  const document = { version: 1, getText: () => text, offsetAt: p => p, uri: "main.tua" };
+  let applied = 0, preview, provider, live = { origin, data };
+  const vscode = {
+    workspace: {
+      isTrusted: true, openTextDocument: async () => document,
+      registerTextDocumentContentProvider(_, p) { provider = p; return { dispose() {} }; },
+      applyEdit() { applied++; return true; },
+    },
+    Range: class { constructor(_, start, __, end) { Object.assign(this, { start, end }); } },
+    Position: class {}, Uri: { file: s => s, parse: s => s },
+    WorkspaceEdit: class { replace(_, range, value) { assert.equal(value, "100"); assert.equal(range.start, edit.start); } },
+    commands: { executeCommand(command, _, uri) {
+      if (command === "vscode.diff") preview = provider.provideTextDocumentContent(uri);
+      else return [{ uri: "tua:/builtins/Layout.box.luau" }];
+    } },
+    window: { showInformationMessage: () => "Apply to source", showTextDocument() {}, showWarningMessage() {} },
+  };
+  const edits = layoutEdits(vscode);
+  await edits.apply(() => live);
+  assert.equal(preview, text.replace("124", "100"));
+  assert.equal(applied, 1);
+  vscode.window.showInformationMessage = () => { document.version++; return "Apply to source"; };
+  await edits.apply(() => live);
+  vscode.window.showInformationMessage = () => { live = undefined; return "Apply to source"; };
+  await edits.apply(() => live);
+  assert.equal(applied, 1);
+  edits.dispose();
+});

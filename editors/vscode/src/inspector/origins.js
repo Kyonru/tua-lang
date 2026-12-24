@@ -77,6 +77,42 @@ function currentOrigin(origin, text, exact = false) {
   if (binding?.name === origin.name && binding.line === index + 1) return { ...origin, ...binding };
 }
 
+// Limit write-back to a direct local with a simple literal table. This is
+// a textual edit guard. Built-in identity is confirmed by the language server.
+function literalWidth(origin, text, data) {
+  if (!origin?.name || origin.generated || origin.ambiguous || !data?.unique ||
+      data.originalMode !== "fixed" || !Number.isInteger(data.temporary) ||
+      data.temporary < 0 || data.temporary > 65535 || data.temporary === data.original ||
+      !revisions.has(origin) || !currentOrigin(origin, text, true)) return;
+  const line = text.split(/\r?\n/)[origin.line - 1];
+  const call = /^(\s*local\s+(\w+)\s*=\s*Layout\.(\w+)\s*\(\s*\{)([^{}]*)\}\s*\)\s*$/.exec(line);
+  if (!call || call[2] !== origin.name || call[3] !== origin.constructorName) return;
+  const fields = call[4].split(",");
+  let column = call[1].length, literal;
+  for (const field of fields) {
+    const pair = /^(\s*(\w+)\s*=\s*)(\d+(?:\.\d+)?|true|false|"[A-Za-z]+")\s*$/.exec(field);
+    if (!pair && field.trim()) return;
+    if (pair?.[2] === "width") {
+      if (literal || Number(pair[3]) !== data.original) return;
+      literal = { line: origin.line - 1, start: column + pair[1].length, length: pair[3].length,
+        member: call[1].lastIndexOf(".") + 1, value: String(data.temporary) };
+    }
+    if (pair?.[2] === "minWidth" || pair?.[2] === "maxWidth") return;
+    column += field.length + 1;
+  }
+  return literal;
+}
+
+function matchesLaunch(origin, document) {
+  if (!origin || !revisions.has(origin)) return;
+  const text = revisions.get(origin);
+  if (!text) return;
+  if (document) return document.getText() === text ? text : undefined;
+  try {
+    if (fs.statSync(origin.path).size <= 2 * 1024 * 1024 && fs.readFileSync(origin.path, "utf8") === text) return text;
+  } catch { /* Removed source. */ }
+}
+
 class RuntimeOrigins {
   capture(entry) {
     const files = new Map();
@@ -150,4 +186,4 @@ class RuntimeOrigins {
     return result;
   }
 }
-module.exports = { RuntimeOrigins, bindingAtLine, maskSource, currentOrigin };
+module.exports = { RuntimeOrigins, bindingAtLine, maskSource, currentOrigin, literalWidth, matchesLaunch };

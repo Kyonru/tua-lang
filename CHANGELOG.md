@@ -7,7 +7,11 @@ versioning and the [compatibility policy](docs/releases.md#compatibility-policy)
 
 ### Added
 
-- Explain layout sizing, virtual scroll ranges and changed creation sites\n  in the development inspector.\n
+- Run with Layout Inspector, compare native viewport and locale captures,
+  and review a temporary width change before editing source. Check literal
+  layout options with `TL5013` and update individual axes or spacing.
+- Explain layout sizing, virtual scroll ranges and changed creation sites
+  in the development inspector.
 - Use `scope:spawn(factory)` for independent lifetimes or `scope:spawnBatch`
   to share cleanup across static objects. Both roll back on failure. Map
   LDtk `EntityRef` fields with `refs` to connect placements by ID. Night Shift

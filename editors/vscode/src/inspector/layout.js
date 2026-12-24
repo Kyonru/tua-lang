@@ -42,7 +42,7 @@ function details(prefix, data, origin) {
     if (!info) continue;
     const reservation = info.limit === "available";
     const need = reservation ? info.requested : info.required;
-    const cause = reservation ? info.minimum === need ? "min" : "preferred" : "content";
+    const cause = reservation ? info.mode === "fixed" ? "fixed" : info.minimum === need ? "min" : "preferred" : "content";
     const limit = reservation ? info.available : info.assigned;
     row(axis, `${dimension} +${number(excess)} px`,
       `${number(need)} ${cause} · ${number(limit)} ${reservation ? "free" : info.limit}`, "warning");
@@ -132,6 +132,8 @@ function layoutGroup(entry, prefix) {
         description, command: "tua.inspector.layout", arguments: [key, "width", row.id] });
       if (temporary) item.children.push({ id: id + "/reset", label: "Reset width", icon: "discard",
         command: "tua.inspector.layout", arguments: [key, "reset", row.id] });
+      if (temporary && entry.canApplyWidth) item.children.push({ id: id + "/apply", label: "Apply to source…",
+        icon: "diff", command: "tua.inspector.layout", arguments: [key, "apply", row.id] });
       if (data.editError) item.children.push({ id: id + "/failed", label: "Measurement failed · width restored", icon: "warning" });
     }
     if (selected && row.scrollOnly) item.children = item.children.filter(child => child.id !== id + "/Y");

@@ -127,6 +127,7 @@ function registerRuntimeInspector(context, activity) {
     reportError: message => vscode.window.showWarningMessage(message),
   });
   const tree = new InspectorTree(sessions);
+  const edits = require("./layout-edit").layoutEdits(vscode);
   const view = vscode.window.createTreeView("tua.inspector", { treeDataProvider: tree, showCollapseAll: true });
   let toolbarState, lastSelection, revealed;
   async function inspectLayout(target) {
@@ -169,10 +170,23 @@ function registerRuntimeInspector(context, activity) {
     await vscode.commands.executeCommand("tua.inspector.focus");
     if (!entry.connection?.layout("select", choice.id)) return vscode.window.showInformationMessage("Player disconnected.");
   }
+  function singlePlayer(entry) {
+    return ![...sessions.entries.values()].some(other => other !== entry && other.session.active &&
+      other.status === "connected" && other.session.cwd === entry.session.cwd && other.options.categories.includes("layouts"));
+  }
   async function layoutAction(key, action, id) {
     const entry = tree.entry();
     if (!entry || key !== `inspector:${entry.session.id}:layouts:${entry.connectionGeneration}`) return;
     if (entry.status === "connected" && entry.options.categories.includes("layouts")) {
+      if (action === "apply") {
+        return edits.apply(() => {
+          const sample = entry.snapshot?.layouts;
+          if (entry !== tree.entry() || !entry.session.active || entry.status !== "connected" ||
+              key !== "inspector:" + entry.session.id + ":layouts:" + entry.connectionGeneration ||
+              sample?.selected !== id || !sample.detail?.unique || !singlePlayer(entry)) return;
+          return { origin: sample.rows.get(id)?.origin, data: sample.detail };
+        });
+      }
       if (action === "width") {
         const sample = entry.snapshot?.layouts;
         if (sample?.selected !== id || !sample.detail?.editable) return;
@@ -214,8 +228,13 @@ function registerRuntimeInspector(context, activity) {
       const status = !enabled() && !entry.layouts ? "Inspection disabled" : !entry.session.active ? "Ended · last snapshot" : entry.paused ? "Updates paused" : entry.status === "connected" ? "Live" : entry.status === "waiting" ? "Connecting" : entry.status;
       view.message = `${status}${age === undefined || (status === "Live" && age < 2) ? "" : ` · updated ${age}s ago`}`;
     } else view.message = enabled() ? (options().categories.length ? "Launch a Tua run to inspect live runtime objects." : "No inspection categories selected. Use Configure Runtime Inspection.") : undefined;
-    if (updateTree) tree.changed.fire();
     const sample = entry?.snapshot?.layouts;
+    if (entry) {
+      const canApply = sample?.detail?.temporary != null && singlePlayer(entry) && edits.available(sample?.rows.get(sample.selected)?.origin, sample?.detail);
+      if (canApply !== entry.canApplyWidth) updateTree = true;
+      entry.canApplyWidth = canApply;
+    }
+    if (updateTree) tree.changed.fire();
     if (sample && entry.layouts && revealed !== entry) {
       revealed = entry;
       const group = layoutGroup(entry, "inspector:" + entry.session.id);
@@ -238,7 +257,7 @@ function registerRuntimeInspector(context, activity) {
     if (!value) sessions.disconnectAll();
     refresh();
   };
-  const disposables = [tree, view, sessions, sessions.subscribe(refresh),
+  const disposables = [tree, view, sessions, edits, sessions.subscribe(refresh),
     vscode.commands.registerCommand("tua.inspector.layout", layoutAction),
     view.onDidChangeVisibility(({ visible }) => {
       const entry = tree.entry();

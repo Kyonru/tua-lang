@@ -6,10 +6,10 @@ icon: lucide/layout-dashboard
 
 **Proposed for 1.1.0 or later.** This is the implementation plan for
 [F8 on the framework roadmap](framework-beyond-1.0.md#f8-headless-layout-helpers).
-The feature branch implements [F8.1–F8.11](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
+The feature branch implements [F8.1–F8.19](../layout.md), from rectangles to animated hands, directional navigation and layout inspection.
 The editor integration is [opt-in](../debugging/inspector.md#inspect-layouts).
 The [developer experience audit](headless-layout-audit.md) informs the
-[proposed F8.12–F8.19 milestones](#developer-experience).
+[F8.12–F8.19 milestones](#developer-experience).
 
 Let a game describe where things belong and draw them however it likes.
 The first useful result should be a centered pause panel that stays centered
@@ -300,10 +300,11 @@ frame matched the original capture byte for byte.
 
 ## Developer experience
 
-**Proposed work.** The [audit](headless-layout-audit.md) records the
-reproductions, screenshots and design references. Start with reliable
-inspection and source navigation. Evaluate the later API and editing ideas
-against real game workflows before committing to them.
+**Implemented on the feature branch.** The [audit](headless-layout-audit.md)
+records the starting point. Try the [inspector workflow](../debugging/inspector.md#inspect-layouts)
+and the [comparison cases](../debugging/inspector.md#compare-responsive-layouts).
+Width trials and literal edits are intentionally narrow. Testing on
+lower-power hardware and with screen readers remains open.
 
 ### F8.12 · Explain sizing and keep source links accurate {#f8-12}
 
@@ -411,18 +412,29 @@ and a font change. Opening a source file alone must never run project code.
 **Verify** reset, reload and disconnect discard overrides without writing
 source. Confirm ordinary releases contain no editing hooks.
 
+**Scope decision.** Keep width trials as the first supported property.
+Limits and fill weights require a mode-aware reset. Padding has four sides
+and changes text wrapping. Gap and alignment affect multiple siblings.
+Visibility needs a reset control outside the hidden subtree. Keep these
+as follow-ups until each has a clear recovery path.
+
 ### F8.19 · Apply reviewed edits and check visual regressions {#f8-19}
 
 **Medium · Editor workspace edits and replay tools**
 
-- [ ] Offer **Apply to source** only for unambiguous literals with a
+- [x] Offer **Apply to source** only for unambiguous literals with a
   current source mapping. Preview the diff and support normal editor undo.
-- [ ] Compare reproducible captures across the viewport and locale cases
+- [x] Compare reproducible captures across the viewport and locale cases
   from [F8.17](#f8-17). Retain evidence of changed bounds and visuals.
 
 **Verify** applying and undoing one literal edit. Reject stale mappings,
 computed expressions and ambiguous instances. Detect a deliberate layout
 regression and confirm restoring the original clears the comparison.
+
+**Evidence.** A fresh high-contrast VS Code development host applied
+`image` width 124 → 100 and undid the edit. In an isolated Moonpost replay,
+changing the note cap from 460 to 370 changed bounds and pixels only in
+the wide case. Restoring 460 cleared the comparison in all four cases.
 
 ## Performance checks {#performance}
 
