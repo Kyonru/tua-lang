@@ -150,3 +150,26 @@ test("a lazy load from a different build cannot edit the neighboring literal", t
   origins.capture(stale);
   assert.equal(origins.describe(stale, { ...node, revision }), undefined);
 });
+
+test("HUD and weighted boxes resolve while duplicate constructors stay ambiguous", t => {
+  const { currentOrigin } = require("../../src/inspector/origins");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "layout-helpers-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sourcePath = path.join(root, "main.tua");
+  const snippets = JSON.parse(fs.readFileSync(path.join(__dirname, "../../snippets/tua.code-snippets"), "utf8"));
+  const hud = Object.values(snippets).find(item => item.prefix === "layouthud").body[2].replace("$1", "score");
+  const text = [hud, "local label = Layout.box({ width = Layout.fill(2) })",
+    "local a = Layout.box() local b = Layout.box()"].join("\n");
+  fs.writeFileSync(sourcePath, text);
+  const revision = writeGenerated(root, text);
+  const origins = new RuntimeOrigins(() => ({ sourcePath, sourceHash: revision, generatedHash: revision,
+    lineMappings: [1, 2, 3].map(line => ({ generatedLine: line, sourceLine: line })) }));
+  const entry = { outputDirectory: root, session: { cwd: root } };
+  origins.capture(entry);
+  const resolve = (line, constructor) => currentOrigin(origins.describe(entry, {
+    kind: "layouts", revision, source: "@main.lua", id: line, line, constructor,
+  }), text);
+  assert.equal(resolve(1, "row").name, "hud");
+  assert.equal(resolve(2, "box").name, "label");
+  assert.equal(resolve(3, "box"), undefined);
+});

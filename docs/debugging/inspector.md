@@ -166,7 +166,9 @@ virtual grid reports items and scroll range separately from retained boxes.
 A scroll range alone does not tell the editor whether scrolling is enabled.
 
 **Creation site** follows a unique unchanged declaration after line edits.
-If the editor cannot identify it safely, restart the game with fresh maps.
+Calls such as `Layout.fill(2)` inside a box keep their source link. Hot
+reload links use the verified module revision and are read-only. If the
+editor cannot identify the declaration safely, restart with fresh maps.
 
 Expand **Box model** for sizes, padding and the last pass. In **Layout guides…**
 use Space to toggle guides and Enter to confirm. Green shows the parent slot,

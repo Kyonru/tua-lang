@@ -19,12 +19,12 @@ class InspectorSessions {
   }
   subscribe(fn) { this.events.on("change", fn); return { dispose: () => this.events.off("change", fn) }; }
   changed() { if (!this.disposed) this.events.emit("change"); }
-  async launch(session, outputDirectory, layouts = false) {
+  async launch(session, outputDirectory, layouts = false, devSourceMaps) {
     if (!session?.active || (!layouts && !this.enabled()) || this.disposed) return undefined;
     const options = normalizeOptions(this.options());
     if (layouts) options.categories = this.enabled() ? [...new Set([...options.categories, "layouts"])] : ["layouts"];
     if (!options.categories.length) return undefined;
-    const entry = { session, outputDirectory, options, layouts, status: "waiting", paused: false };
+    const entry = { session, outputDirectory, options, layouts, devSourceMaps, status: "waiting", paused: false };
     this.entries.set(session.id, entry); this.changed();
     try {
       if (options.categories.includes("layouts")) this.capture?.(entry);

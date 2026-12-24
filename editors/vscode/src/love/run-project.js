@@ -540,7 +540,7 @@ class LoveProjectTerminal {
     let launchDirectory;
     try {
       this.replayLauncher = this.replay ? createReplayLauncher(this.outputDirectory, this.replayInputPath, this.replay.recording) : undefined;
-      launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory);
+      launchDirectory = this.capture?.launch(this.outputDirectory) || this.replayLauncher?.directory || await this.inspector?.launch(this.session, this.outputDirectory, false, this.devSourceMaps);
       const settings = vscode.workspace.getConfiguration("tua", vscode.Uri?.file?.(this.cwd));
       const liveOutput = settings.get("console.liveOutput", true);
       if (liveOutput && !launchDirectory && fs.existsSync(path.join(this.outputDirectory, "main.lua"))) {

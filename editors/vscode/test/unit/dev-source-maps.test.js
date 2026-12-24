@@ -55,3 +55,27 @@ test("Dev source maps distinguish old and new closures with identical generated 
   assert.equal(revisions.accept(later.parts[0]), true);
   assert.equal(revisions.accept(later.parts[1].replace(/.$/, "A")), false);
 });
+
+test("layout navigation follows verified reload packets and keeps them read-only", t => {
+  const fs = require("node:fs");
+  const { RuntimeOrigins, currentOrigin, literalWidth } = require("../../src/inspector/origins");
+  const cwd = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "layout-reload-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(cwd, "src"));
+  const source = "local player = Layout.box({ width = 124 })";
+  fs.writeFileSync(path.join(cwd, "src/player.tua"), source);
+  const outputDirectory = path.join(cwd, "build");
+  const devSourceMaps = new DevSourceMaps(cwd, outputDirectory);
+  const entry = { session: { cwd }, outputDirectory, devSourceMaps };
+  const origins = new RuntimeOrigins();
+  const revision = packet(1, createHash("sha256").update(source).digest("hex"));
+  const row = { kind: "layouts", source: "@" + revision.chunk, constructor: "box", id: 1, line: 3 };
+  assert.equal(origins.describe(entry, row), undefined);
+  for (const part of revision.parts) assert(devSourceMaps.accept(part));
+  const site = origins.describe(entry, row);
+  assert.equal(currentOrigin(site, source).name, "player");
+  assert.equal(literalWidth(site, source, { unique: true, originalMode: "fixed", original: 124, temporary: 90 }), undefined);
+  const stale = packet(1, "a".repeat(64));
+  for (const part of stale.parts) assert(devSourceMaps.accept(part));
+  assert.equal(origins.describe(entry, { ...row, source: "@" + stale.chunk }), undefined);
+});

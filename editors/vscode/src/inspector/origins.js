@@ -80,7 +80,7 @@ function currentOrigin(origin, text, exact = false) {
 // Limit write-back to a direct local with a simple literal table. This is
 // a textual edit guard. Built-in identity is confirmed by the language server.
 function literalWidth(origin, text, data) {
-  if (!origin?.name || origin.generated || origin.ambiguous || !data?.unique ||
+  if (!origin?.name || origin.generated || origin.hotReload || origin.ambiguous || !data?.unique ||
       data.originalMode !== "fixed" || !Number.isInteger(data.temporary) ||
       data.temporary < 0 || data.temporary > 65535 || data.temporary === data.original ||
       !revisions.has(origin) || !currentOrigin(origin, text, true)) return;
@@ -167,25 +167,33 @@ class RuntimeOrigins {
       if (!inside(entry.outputDirectory, generated) || !generated.endsWith(".lua")) return undefined;
       let file = generated, line = object.line, mapped = false;
       const layout = object.kind === "layouts";
-      const captured = layout && entry.layoutFiles?.get(generated);
-      const map = captured?.map || this.readMap(generated);
-      if (layout && map && (!captured || !object.revision || object.revision !== map.generatedHash)) return;
+      const hotReload = layout && /^tua-rev-[a-f0-9]{32}\.lua$/.test(source);
+      const tagged = hotReload && entry.devSourceMaps?.mapsFor(source, [])[0];
+      if (hotReload && !tagged) return; // The console packet may still be in flight.
+      const captured = layout && entry.layoutFiles?.get(tagged ? tagged.generatedPath : generated);
+      const map = tagged || captured?.map || this.readMap(generated);
+      if (layout && map && !tagged && (!captured || !object.revision || object.revision !== map.generatedHash)) return;
+      if (tagged && !inside(fs.realpathSync(entry.session.cwd), fs.realpathSync(tagged.sourcePath))) return;
       const mapping = map?.lineMappings?.find(item => item.generatedLine === object.line);
       if (mapping && map.sourcePath && inside(entry.session.cwd, map.sourcePath) && fs.existsSync(map.sourcePath)) {
         file = map.sourcePath; line = mapping.sourceLine; mapped = true;
       }
       if (!Number.isSafeInteger(line) || line < 1 || fs.statSync(file).size > 2 * 1024 * 1024) return undefined;
-      const text = captured?.text ?? fs.readFileSync(file, "utf8");
+      const original = mapped && captured && captured.map.sourceHash === map.sourceHash && captured?.map.sourcePath === file;
+      const text = original ? captured.text : fs.readFileSync(file, "utf8");
+      if (tagged && (!mapped || digest(text) !== tagged.sourceHash)) return;
       if (line > text.split("\n").length) return undefined;
       const binding = bindingAtLine(text, line, object.kind, object.constructor);
       result = { path: file, line: binding?.line || line, character: binding?.character || 0,
         name: binding?.name, generated: !mapped, file: path.relative(entry.session.cwd || entry.outputDirectory, file) };
       if (layout) {
-        const known = !mapped || captured;
-        const sameLine = maskSource(text).split("\n")[line - 1].match(/\bLayout\s*\.\s*\w+\s*[({]/g);
+        // Only another constructor of this kind can own the same runtime
+        // row. Layout.fill and a nested box in a row are distinct calls.
+        const calls = maskSource(text).split("\n")[line - 1].matchAll(/\bLayout\s*\.\s*(\w+)\s*[({]/g);
         result.constructorName = object.constructor;
-        result.ambiguous = sameLine?.length > 1;
-        revisions.set(result, known && !result.ambiguous ? text : null);
+        result.ambiguous = [...calls].filter(match => match[1] === object.constructor).length > 1;
+        if (tagged) result.hotReload = true;
+        revisions.set(result, result.ambiguous ? null : text);
       }
     } catch { /* Missing maps or sources must not interrupt live inspection. */ }
     cache.objects.set(key, result);
